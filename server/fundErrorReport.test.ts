@@ -145,8 +145,8 @@ test('NTIP/TB Data Hub is excluded from the daily LINE report', async () => {
   assert.equal(REPORT_FUNDS.some((fund) => fund.id === 'latent_tb_screening'), false);
 });
 
-test('temporarily disabled ANC and fpg_screening funds are excluded from LINE alerts', () => {
-  const excludedFundIds = ['anc', 'anc_ultrasound', 'anc_dental_exam', 'anc_dental_clean', 'fpg_screening'];
+test('temporarily disabled ANC and diabetes screening funds are excluded from LINE alerts', () => {
+  const excludedFundIds = ['anc', 'anc_ultrasound', 'anc_dental_exam', 'anc_dental_clean', 'fpg_screening', 'ncd_screening'];
   assert.ok(excludedFundIds.every((fundId) => !REPORT_FUNDS.some((fund) => fund.id === fundId)));
 
   const sections = excludedFundIds.map((id) => ({

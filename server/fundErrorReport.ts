@@ -34,6 +34,7 @@ export const LINE_ALERT_EXCLUDED_FUND_IDS = new Set([
   'anc_dental_exam',
   'anc_dental_clean',
   'fpg_screening',
+  'ncd_screening',
 ]);
 
 export const isLineAlertExcludedFund = (fundId: string) => LINE_ALERT_EXCLUDED_FUND_IDS.has(fundId);
@@ -70,7 +71,6 @@ export const REPORT_FUNDS: FundSpec[] = [
   { id: 'ttm_steam', name: 'อบไอน้ำสมุนไพร (43 แฟ้ม)' },
   { id: 'ttm_postnatal', name: 'ฟื้นฟูมารดาหลังคลอด (43 แฟ้ม)' },
   { id: 'fecal_fit_test', name: 'คัดกรองมะเร็งลำไส้ใหญ่ Fit Test (43 แฟ้ม)' },
-  { id: 'ncd_screening', name: 'คัดกรองเบาหวานและความดัน NCD (43 แฟ้ม)' },
   { id: 'dspm_screening', name: 'คัดกรองพัฒนาการเด็ก DSPM (43 แฟ้ม)' },
   { id: 'retinopathy_screening', name: 'คัดกรองจอประสาทตาเบาหวาน (43 แฟ้ม)' },
   { id: 'foot_screening', name: 'คัดกรองสุขภาพเท้าเบาหวาน (43 แฟ้ม)' },

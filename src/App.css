@@ -1123,7 +1123,7 @@
   padding: clamp(1.25rem, 3vw, 2.5rem);
   background:
     radial-gradient(circle at 18% 20%, rgba(255, 255, 255, 0.25) 0%, transparent 48%),
-    linear-gradient(135deg, #ebcae9 0%, #eed2ee 50%, #e7c5e6 100%);
+    linear-gradient(135deg, #badbfc 0%, #c3e0fd 50%, #b8d9fa 100%);
 }
 
 .auth-split {
@@ -1137,11 +1137,11 @@
 
 .auth-card {
   width: min(460px, 100%);
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.78);
   border-radius: 26px;
   padding: 2rem 1.85rem 1.6rem;
   background: #ffffff;
-  box-shadow: 0 24px 60px rgba(96, 62, 118, 0.14);
+  box-shadow: 0 24px 60px rgba(30, 64, 175, 0.13);
 }
 
 .auth-card--login {
@@ -1165,8 +1165,8 @@
   width: 44px;
   height: 44px;
   border-radius: 13px;
-  background: #f5f3ff;
-  border: 1px solid #ede9fe;
+  background: #eff6ff;
+  border: 1px solid #dbeafe;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -1246,7 +1246,7 @@
   border: 0;
   background: transparent;
   padding: 0.25rem 0.4rem;
-  color: #7c3aed;
+  color: #2563eb;
   font: inherit;
   font-size: 0.72rem;
   font-weight: 700;
@@ -1276,9 +1276,9 @@
   gap: 0.65rem;
   margin-top: 0.75rem;
   padding: 0.85rem;
-  border: 1px solid #e9d5ff;
+  border: 1px solid #bfdbfe;
   border-radius: 14px;
-  background: #faf5ff;
+  background: #eff6ff;
 }
 
 .auth-server-panel label {
@@ -1293,7 +1293,7 @@
   width: 100%;
   min-height: 40px;
   padding: 0.55rem 0.75rem;
-  border: 1px solid #d8b4fe;
+  border: 1px solid #93c5fd;
   border-radius: 10px;
   background: #fff;
   color: #0f172a;
@@ -1313,8 +1313,8 @@
 }
 
 .auth-server-actions button.is-primary {
-  border-color: #7c3aed;
-  background: #7c3aed;
+  border-color: #2563eb;
+  background: #2563eb;
   color: #fff;
 }
 
@@ -1354,9 +1354,9 @@
 
 .auth-form input:not([type='checkbox']):focus {
   outline: none;
-  border-color: #a855f7;
+  border-color: #3b82f6;
   background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.14);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
 }
 
 .auth-password-field {
@@ -1402,7 +1402,7 @@
 .auth-remember input[type='checkbox'] {
   width: 16px;
   height: 16px;
-  accent-color: #7c3aed;
+  accent-color: #2563eb;
   border-radius: 4px;
   cursor: pointer;
 }

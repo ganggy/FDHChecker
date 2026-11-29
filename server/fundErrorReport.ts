@@ -33,6 +33,7 @@ export const LINE_ALERT_EXCLUDED_FUND_IDS = new Set([
   'anc_ultrasound',
   'anc_dental_exam',
   'anc_dental_clean',
+  'fpg_screening',
 ]);
 
 export const isLineAlertExcludedFund = (fundId: string) => LINE_ALERT_EXCLUDED_FUND_IDS.has(fundId);
@@ -54,7 +55,6 @@ export const REPORT_FUNDS: FundSpec[] = [
   { id: 'contraceptive_pill', name: 'ยาเม็ดคุมกำเนิด' },
   { id: 'condom', name: 'ยาฉีดคุมกำเนิด' },
   { id: 'cacervix', name: 'คัดกรองมะเร็งปากมดลูก' },
-  { id: 'fpg_screening', name: 'คัดกรองเบาหวาน' },
   { id: 'cholesterol_screening', name: 'คัดกรองหัวใจหลอดเลือด' },
   { id: 'anemia_screening', name: 'คัดกรองโลหิตจาง' },
   { id: 'syphilis_screening_male', name: 'คัดกรองซิฟิลิส (ชาย)' },

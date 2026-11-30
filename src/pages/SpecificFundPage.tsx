@@ -176,6 +176,9 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
     const [fpgCompletingVn, setFpgCompletingVn] = useState<string | null>(null);
     const [fpgBulkCompleting, setFpgBulkCompleting] = useState(false);
     const [fpgCompletionMessage, setFpgCompletionMessage] = useState<{ kind: 'success' | 'warning'; text: string } | null>(null);
+    const [ppfsCompletingVn, setPpfsCompletingVn] = useState<string | null>(null);
+    const [ppfsBulkCompleting, setPpfsBulkCompleting] = useState(false);
+    const [ppfsCompletionMessage, setPpfsCompletionMessage] = useState<{ fundId: string; kind: 'success' | 'warning'; text: string } | null>(null);
     const [changeRightCompletingVn, setChangeRightCompletingVn] = useState<string | null>(null);
     const [changeRightBulkCompleting, setChangeRightBulkCompleting] = useState(false);
     const [changeRightCompletionMessage, setChangeRightCompletionMessage] = useState<{ kind: 'success' | 'warning'; text: string } | null>(null);
@@ -1267,19 +1270,24 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
         if (fundId === 'syphilis_screening_male') {
             const isMale = String(item?.sex ?? '').trim() === '1';
             const hasLab = toFlag(item?.has_syphilis_lab) || hasValue(item?.syphilis_lab_names) || hasValue(item?.syphilis_service_names);
-            const isMatched = isMale && hasLab;
+            const hasAdp = item?.has_syphilis_adp !== undefined
+                ? (toFlag(item?.has_syphilis_adp) || /\b(36003|36006)\b/.test(String(item?.syphilis_service_names || '')))
+                : true;
+            const isMatched = isMale && hasLab && hasAdp;
             if (hasLab || isMale) subfunds.push('🧪 คัดกรองซิฟิลิส (ชาย)');
             return buildStatusResult(
                 subfunds,
                 [
                     isMale ? '' : ' เพศชาย',
                     hasLab ? '' : ' Lab/บริการซิฟิลิส 36003 หรือ 36006',
+                    item?.has_syphilis_adp !== undefined && !hasAdp ? ' ADP 36003 หรือ 36006' : '',
                 ].filter(Boolean),
                 hasLab && !isMale ? 'ไม่ใช่ประชาชนทั่วไปเพศชาย' : undefined,
                 isMatched,
                 [
                     isMale ? 'เพศชาย' : '',
-                    hasLab ? 'Lab/บริการซิฟิลิส 36003 หรือ 36006' : '',
+                    hasLab ? 'Lab ซิฟิลิส' : '',
+                    hasAdp ? 'ADP 36003/36006' : '',
                 ].filter(Boolean)
             );
         }
@@ -2326,6 +2334,202 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
             });
         } finally {
             setFpgBulkCompleting(false);
+        }
+    };
+
+    type PpfsAutoFundId = 'anemia_screening' | 'syphilis_screening_male' | 'iron_supplement' | 'ferrokid_child';
+    const PPFS_AUTO_CONFIG: Record<PpfsAutoFundId, {
+        title: string;
+        actionLabel: string;
+        prereqNote: string;
+    }> = {
+        anemia_screening: {
+            title: 'คัดกรองโลหิตจาง',
+            actionLabel: 'Z130 + ADP 13001',
+            prereqNote: 'ช่วงอายุ 6-12 เดือน / 3-6 ปี (Hb/Hct) หรือ 13-24 ปี (CBC)',
+        },
+        syphilis_screening_male: {
+            title: 'คัดกรองซิฟิลิส (ชาย)',
+            actionLabel: 'ADP 36003 หรือ 36006',
+            prereqNote: 'เพศชาย + มีผล Lab ซิฟิลิสจริงใน visit (TPHA→36006, VDRL/RPR→36003)',
+        },
+        iron_supplement: {
+            title: 'เสริมธาตุเหล็ก',
+            actionLabel: 'Z130 + ADP 14001',
+            prereqNote: 'เพศหญิง อายุ 13-45 ปี + มีรายการยาเสริมธาตุเหล็กจริงใน visit',
+        },
+        ferrokid_child: {
+            title: 'เสริมธาตุเหล็กเด็ก (Ferrokid)',
+            actionLabel: 'Diagnosis Z130',
+            prereqNote: 'อายุ 6-12 เดือน + มีรายการยา Ferrokid จริงใน visit',
+        },
+    };
+
+    const isPpfsAutoFund = (fundId: string | null | undefined): fundId is PpfsAutoFundId =>
+        fundId === 'anemia_screening' ||
+        fundId === 'syphilis_screening_male' ||
+        fundId === 'iron_supplement' ||
+        fundId === 'ferrokid_child';
+
+    const getPpfsMissingParts = useCallback((fundId: PpfsAutoFundId, item: any): string[] => {
+        if (fundId === 'anemia_screening') {
+            const hasDiag = toFlag(item?.has_anemia_diag) || hasDiagCodes(item, ['Z130', 'Z138']);
+            const hasAdp = toFlag(item?.has_anemia_adp) || /\b13001\b/.test(String(item?.adp_names || ''));
+            return [!hasDiag ? 'Diagnosis Z130' : '', !hasAdp ? 'ADP 13001' : ''].filter(Boolean);
+        }
+        if (fundId === 'syphilis_screening_male') {
+            const hasAdp = toFlag(item?.has_syphilis_adp) || /\b(36003|36006)\b/.test(String(item?.syphilis_service_names || ''));
+            if (hasAdp) return [];
+            const upperLab = String(item?.syphilis_lab_names || '').toUpperCase();
+            const isVdrlRprOnly =
+                /(^|[^A-Z0-9])(VDRL|RPR)([^A-Z0-9]|$)/.test(upperLab) &&
+                !/TREPONEMA|TREPONEMAL|PALLIDUM|(^|[^A-Z0-9])(TPHA|TPPA)([^A-Z0-9]|$)/.test(upperLab);
+            return [isVdrlRprOnly ? 'ADP 36003' : 'ADP 36006'];
+        }
+        if (fundId === 'iron_supplement') {
+            const hasDiag = toFlag(item?.has_iron_diag) || hasDiagCodes(item, ['Z130']);
+            const hasAdp = toFlag(item?.has_iron_adp) || /\b14001\b/.test(String(item?.adp_names || ''));
+            return [!hasDiag ? 'Diagnosis Z130' : '', !hasAdp ? 'ADP 14001' : ''].filter(Boolean);
+        }
+        const hasDiag = toFlag(item?.has_ferrokid_diag) || hasDiagCodes(item, ['Z130']);
+        return [!hasDiag ? 'Diagnosis Z130' : ''].filter(Boolean);
+    }, []);
+
+    const isPpfsAutoCompletable = useCallback((fundId: string | null | undefined, item: any) => {
+        if (!isPpfsAutoFund(fundId) || item?.eligibility_blocked) return false;
+        const missingParts = getPpfsMissingParts(fundId, item);
+        if (missingParts.length === 0) return false;
+
+        if (fundId === 'anemia_screening') {
+            const ageYears = Number(item?.age_y ?? item?.age ?? -1);
+            const ageMonths = Number(item?.age_month ?? -1);
+            const is13To24 = ageYears >= 13 && ageYears <= 24;
+            const is6To12m = ageMonths >= 6 && ageMonths <= 12;
+            const is3To6 = ageYears >= 3 && ageYears <= 6;
+            if (!is13To24 && !is6To12m && !is3To6) return false;
+            return is13To24 ? toFlag(item?.has_anemia_cbc) : toFlag(item?.has_anemia_hbhct);
+        }
+        if (fundId === 'syphilis_screening_male') {
+            const isMale = String(item?.sex ?? '').trim() === '1';
+            const hasLabResult =
+                toFlag(item?.has_syphilis_lab_result) ||
+                hasValue(item?.syphilis_lab_names) ||
+                hasValue(item?.syphilis_results);
+            return isMale && hasLabResult;
+        }
+        if (fundId === 'iron_supplement') {
+            const hasAge =
+                toFlag(item?.age_eligible) ||
+                (String(item?.sex ?? '').trim() === '2' && Number(item?.age ?? -1) >= 13 && Number(item?.age ?? -1) <= 45);
+            return hasAge && toFlag(item?.has_iron_med);
+        }
+        const ageMonths = Number(item?.age_month ?? -1);
+        const hasAge = toFlag(item?.ferrokid_age_eligible) || (ageMonths >= 6 && ageMonths <= 12);
+        const hasMed = toFlag(item?.has_ferrokid_med) || toFlag(item?.has_ferrokid);
+        return hasAge && hasMed;
+    }, [getPpfsMissingParts]);
+
+    const ppfsAutoCompletableVisits = useMemo(() => {
+        if (!isPpfsAutoFund(activeFund)) return [];
+        return filteredData.filter((item) => isPpfsAutoCompletable(activeFund, item));
+    }, [activeFund, filteredData, isPpfsAutoCompletable]);
+
+    const handlePpfsAutoCompleteOne = async (item: any) => {
+        if (!isPpfsAutoFund(activeFund)) return;
+        const fundId = activeFund;
+        const cfg = PPFS_AUTO_CONFIG[fundId];
+        const vn = String(item?.vn || '').trim();
+        if (!vn) return;
+        const parts = getPpfsMissingParts(fundId, item).join(' และ ');
+        if (!window.confirm(
+            `ยืนยันเติมข้อมูลที่ขาดอัตโนมัติ (${cfg.title}) สำหรับ VN ${vn} (${item.patientName || ''})?\n` +
+            `ระบบจะเติม: ${parts || cfg.actionLabel}\n` +
+            `(ระบบจะตรวจซ้ำเกณฑ์: ${cfg.prereqNote} ก่อนบันทึก)`,
+        )) return;
+
+        setPpfsCompletingVn(vn);
+        setPpfsCompletionMessage(null);
+        try {
+            const res = await fetch(`/api/hosxp/ppfs-screening-completion/${encodeURIComponent(fundId)}/${encodeURIComponent(vn)}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({}),
+            });
+            const payload = await res.json().catch(() => ({}));
+            if (!res.ok || payload?.success === false) {
+                throw new Error(payload?.error || `เติมข้อมูล${cfg.title}อัตโนมัติไม่สำเร็จ`);
+            }
+            const added: string[] = [];
+            if (payload?.result?.insertedDiag) added.push(`Diag ${payload.result.insertedDiag}`);
+            if (payload?.result?.insertedAdp) added.push(`ADP ${payload.result.insertedAdp.adpCode} (${payload.result.insertedAdp.icode})`);
+            setPpfsCompletionMessage({
+                fundId,
+                kind: 'success',
+                text: `✅ เติมข้อมูล VN ${vn} สำเร็จ: ${added.length > 0 ? added.join(' + ') : 'ข้อมูลครบแล้ว'}`,
+            });
+            await fetchFundData();
+        } catch (err) {
+            setPpfsCompletionMessage({
+                fundId,
+                kind: 'warning',
+                text: `⚠️ VN ${vn}: ${err instanceof Error ? err.message : 'เติมข้อมูลไม่สำเร็จ'}`,
+            });
+        } finally {
+            setPpfsCompletingVn(null);
+        }
+    };
+
+    const handlePpfsAutoCompleteBulk = async () => {
+        if (!isPpfsAutoFund(activeFund) || ppfsAutoCompletableVisits.length === 0) return;
+        const fundId = activeFund;
+        const cfg = PPFS_AUTO_CONFIG[fundId];
+        const needDiagCount = ppfsAutoCompletableVisits.filter((it) =>
+            getPpfsMissingParts(fundId, it).some((part) => part.startsWith('Diagnosis')),
+        ).length;
+        const needAdpCount = ppfsAutoCompletableVisits.filter((it) =>
+            getPpfsMissingParts(fundId, it).some((part) => part.startsWith('ADP')),
+        ).length;
+
+        const summaryLines = [
+            needDiagCount > 0 ? `- เติม Diagnosis ที่ขาด: ${needDiagCount} รายการ` : '',
+            needAdpCount > 0 ? `- เติมรหัส ADP ที่ขาด: ${needAdpCount} รายการ` : '',
+        ].filter(Boolean).join('\n');
+
+        if (!window.confirm(
+            `ยืนยันเติมข้อมูล${cfg.title}อัตโนมัติทั้งหมด ${ppfsAutoCompletableVisits.length} รายการ?\n` +
+            `${summaryLines}\n\n` +
+            `(ระบบจะตรวจซ้ำเกณฑ์: ${cfg.prereqNote} ก่อนบันทึกทุกรายการ)`,
+        )) return;
+
+        setPpfsBulkCompleting(true);
+        setPpfsCompletionMessage(null);
+        try {
+            const vns = ppfsAutoCompletableVisits.map((it) => String(it.vn || '').trim()).filter(Boolean);
+            const res = await fetch(`/api/hosxp/ppfs-screening-completion/${encodeURIComponent(fundId)}/bulk`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ vns }),
+            });
+            const payload = await res.json().catch(() => ({}));
+            if (!res.ok || payload?.success === false) {
+                throw new Error(payload?.error || `เติมข้อมูล${cfg.title}อัตโนมัติไม่สำเร็จ`);
+            }
+            const r = payload.result || {};
+            const failedNote = r.failedCount > 0 ? ` | ไม่สำเร็จ ${r.failedCount} รายการ (${r.failed?.[0]?.error || ''})` : '';
+            setPpfsCompletionMessage({
+                fundId,
+                kind: r.failedCount > 0 && r.updatedCount === 0 ? 'warning' : 'success',
+                text: `✅ เติมข้อมูล${cfg.title}สำเร็จ ${r.updatedCount || 0} รายการ (เพิ่ม Diag: ${r.diagAddedCount || 0}, เพิ่ม ADP: ${r.adpAddedCount || 0}, ข้ามที่ครบแล้ว: ${r.skippedCount || 0})${failedNote}`,
+            });
+            await fetchFundData();
+        } catch (err) {
+            setPpfsCompletionMessage({
+                fundId,
+                kind: 'warning',
+                text: `⚠️ ${err instanceof Error ? err.message : 'เติมข้อมูลอัตโนมัติไม่สำเร็จ'}`,
+            });
+        } finally {
+            setPpfsBulkCompleting(false);
         }
     };
 
@@ -3538,6 +3742,58 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                                     onClick={() => void handleFpgAutoCompleteBulk()}
                                 >
                                     {fpgBulkCompleting ? '⏳ กำลังเติมข้อมูลอัตโนมัติ...' : `⚡ เติมข้อมูลที่ขาดอัตโนมัติทั้งหมด (${fpgAutoCompletableVisits.length})`}
+                                </button>
+                            </div>
+                        )}
+                        {isPpfsAutoFund(activeFund) && ppfsCompletionMessage && ppfsCompletionMessage.fundId === activeFund && (
+                            <div className={`alert ${ppfsCompletionMessage.kind === 'success' ? 'alert-success' : 'alert-warning'}`}>
+                                {ppfsCompletionMessage.text}
+                            </div>
+                        )}
+                        {isPpfsAutoFund(activeFund) && !loading && (
+                            <div className="alert" style={{
+                                background: ppfsAutoCompletableVisits.length > 0 ? '#ecfdf5' : '#f8fafc',
+                                borderColor: ppfsAutoCompletableVisits.length > 0 ? '#a7f3d0' : '#cbd5e1',
+                                color: ppfsAutoCompletableVisits.length > 0 ? '#065f46' : '#334155',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                flexWrap: 'wrap',
+                                gap: '12px',
+                                padding: '12px 16px',
+                                borderRadius: '8px',
+                                marginBottom: '16px',
+                            }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                    <span style={{ fontSize: '20px' }}>{ppfsAutoCompletableVisits.length > 0 ? '⚡' : '✅'}</span>
+                                    <div>
+                                        <strong>
+                                            {ppfsAutoCompletableVisits.length > 0
+                                                ? `พบเคส${PPFS_AUTO_CONFIG[activeFund].title}ที่ผ่านเงื่อนไขหลัก (${PPFS_AUTO_CONFIG[activeFund].prereqNote}) แต่ยังขาด ${PPFS_AUTO_CONFIG[activeFund].actionLabel} จำนวน ${ppfsAutoCompletableVisits.length.toLocaleString()} รายการ`
+                                                : `ระบบเติมข้อมูลอัตโนมัติ (${PPFS_AUTO_CONFIG[activeFund].actionLabel}) พร้อมใช้งาน — ช่วงวันที่นี้ไม่มีเคสที่ผ่านเกณฑ์และขาดข้อมูล`}
+                                        </strong>
+                                        {ppfsAutoCompletableVisits.length > 0 && (
+                                            <div style={{ fontSize: '12px', color: '#047857', marginTop: '2px' }}>
+                                                {(() => {
+                                                    const diagNeed = ppfsAutoCompletableVisits.filter((it) => getPpfsMissingParts(activeFund, it).some((p) => p.startsWith('Diagnosis'))).length;
+                                                    const adpNeed = ppfsAutoCompletableVisits.filter((it) => getPpfsMissingParts(activeFund, it).some((p) => p.startsWith('ADP'))).length;
+                                                    return [
+                                                        diagNeed > 0 ? `ขาด Diagnosis: ${diagNeed} รายการ` : '',
+                                                        adpNeed > 0 ? `ขาด ADP: ${adpNeed} รายการ` : '',
+                                                    ].filter(Boolean).join(' · ');
+                                                })()}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="btn btn-success"
+                                    style={{ fontSize: '13px', padding: '8px 14px', fontWeight: 700 }}
+                                    disabled={ppfsBulkCompleting || Boolean(ppfsCompletingVn) || ppfsAutoCompletableVisits.length === 0}
+                                    onClick={() => void handlePpfsAutoCompleteBulk()}
+                                >
+                                    {ppfsBulkCompleting ? '⏳ กำลังเติมข้อมูลอัตโนมัติ...' : `⚡ เติมข้อมูลที่ขาดอัตโนมัติทั้งหมด (${ppfsAutoCompletableVisits.length})`}
                                 </button>
                             </div>
                         )}
@@ -4782,7 +5038,24 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                                                             {item.pdx ? <span className="badge badge-primary">{item.pdx}</span> : '-'}
                                                         </td>
                                                         <td style={{ textAlign: 'center' }}>
-                                                            <span className="badge badge-success">{item.authencode || '-'}</span>
+                                                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                                                                <span className="badge badge-success">{item.authencode || '-'}</span>
+                                                                {isPpfsAutoCompletable('anemia_screening', item) && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-sm btn-success"
+                                                                        style={{ fontSize: 11, padding: '2px 8px', fontWeight: 700 }}
+                                                                        disabled={ppfsBulkCompleting || ppfsCompletingVn === item.vn}
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            void handlePpfsAutoCompleteOne(item);
+                                                                        }}
+                                                                        title="เติม Diagnosis Z130 และ/หรือ ADP 13001 ที่ขาดอัตโนมัติลง HOSxP"
+                                                                    >
+                                                                        {ppfsCompletingVn === item.vn ? '⏳ กำลังเติม...' : '⚡ เติม Auto'}
+                                                                    </button>
+                                                                )}
+                                                            </div>
                                                         </td>
                                                     </>
                                                 )}
@@ -4804,7 +5077,24 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                                                             )}
                                                         </td>
                                                         <td style={{ textAlign: 'center' }}>
-                                                            <span className="badge badge-success">{item.authencode || '-'}</span>
+                                                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                                                                <span className="badge badge-success">{item.authencode || '-'}</span>
+                                                                {isPpfsAutoCompletable('syphilis_screening_male', item) && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-sm btn-success"
+                                                                        style={{ fontSize: 11, padding: '2px 8px', fontWeight: 700 }}
+                                                                        disabled={ppfsBulkCompleting || ppfsCompletingVn === item.vn}
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            void handlePpfsAutoCompleteOne(item);
+                                                                        }}
+                                                                        title="เติม ADP 36003 หรือ 36006 ที่ขาดอัตโนมัติลง HOSxP"
+                                                                    >
+                                                                        {ppfsCompletingVn === item.vn ? '⏳ กำลังเติม...' : '⚡ เติม Auto'}
+                                                                    </button>
+                                                                )}
+                                                            </div>
                                                         </td>
                                                     </>
                                                 )}
@@ -4863,7 +5153,24 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                                                             {item.pdx ? <span className="badge badge-primary">{item.pdx}</span> : '-'}
                                                         </td>
                                                         <td style={{ textAlign: 'center' }}>
-                                                            <span className="badge badge-success">{item.authencode || '-'}</span>
+                                                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                                                                <span className="badge badge-success">{item.authencode || '-'}</span>
+                                                                {isPpfsAutoCompletable(activeFund, item) && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-sm btn-success"
+                                                                        style={{ fontSize: 11, padding: '2px 8px', fontWeight: 700 }}
+                                                                        disabled={ppfsBulkCompleting || ppfsCompletingVn === item.vn}
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            void handlePpfsAutoCompleteOne(item);
+                                                                        }}
+                                                                        title={`เติมข้อมูล ${PPFS_AUTO_CONFIG[activeFund].actionLabel} ที่ขาดอัตโนมัติลง HOSxP`}
+                                                                    >
+                                                                        {ppfsCompletingVn === item.vn ? '⏳ กำลังเติม...' : '⚡ เติม Auto'}
+                                                                    </button>
+                                                                )}
+                                                            </div>
                                                         </td>
                                                     </>
                                                 )}

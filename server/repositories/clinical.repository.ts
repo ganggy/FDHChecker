@@ -70,6 +70,7 @@ import {
   buildDxInSql,
   buildFerrokidMedExistsSql,
   buildFpgLabExistsSql,
+  buildIronSupplementMedExistsSql,
   buildPostIronMedExistsSql,
   buildPregLabExistsSql,
   buildServiceOrLabNameExistsSql,
@@ -1958,6 +1959,22 @@ export const getSpecificFundData = async (
           v.pdx, v.dx0, v.dx1, v.dx2, v.dx3, v.dx4, v.dx5,
           CASE WHEN COALESCE(v.sex, pt.sex) = '1' THEN 'Y' ELSE 'N' END as sex_eligible,
           CASE WHEN ${buildSyphilisScreeningExistsSql('o')} THEN 'Y' ELSE 'N' END as has_syphilis_lab,
+          CASE WHEN EXISTS (
+            SELECT 1 FROM opitemrece oo
+            JOIN s_drugitems sd ON sd.icode = oo.icode
+            WHERE oo.vn = o.vn
+              AND TRIM(COALESCE(sd.nhso_adp_code, '')) IN (${SYPHILIS_SCREENING_ADP_CODES_SQL})
+          ) THEN 'Y' ELSE 'N' END as has_syphilis_adp,
+          CASE WHEN EXISTS (
+            SELECT 1
+            FROM lab_head h
+            JOIN lab_order lo ON h.lab_order_number = lo.lab_order_number
+            JOIN lab_items li ON lo.lab_items_code = li.lab_items_code
+            WHERE h.vn = o.vn
+              AND lo.lab_order_result IS NOT NULL
+              AND lo.lab_order_result <> ''
+              AND UPPER(COALESCE(li.lab_items_name, '')) REGEXP '${SYPHILIS_SCREENING_REGEX}'
+          ) THEN 'Y' ELSE 'N' END as has_syphilis_lab_result,
           (
             SELECT GROUP_CONCAT(DISTINCT li.lab_items_name ORDER BY li.lab_items_name SEPARATOR ', ')
             FROM lab_head h
@@ -2004,19 +2021,6 @@ export const getSpecificFundData = async (
     }
 
     if (fundType === 'iron_supplement') {
-      const ironDIDs = [
-        '202030120137819920381422', '100488000004203120381169', '100489000004320121881267',
-        '100488000004203121781674', '100488000004203120381442', '100488000004203120381013',
-        '100488000004203121781144', '100488000004203120381053', '100488000004203120381144',
-        '100488000004203120381271', '100488000004203120381341', '100488000004203120381626',
-        '100488000004203121881626', '100488000004203121881442', '100488000004203121881553',
-        '100489000004192121881506', '100489000004320120381122', '100489000004320120381506',
-        '100489000004203120381555', '100489000004203120381084', '100489000004203120381144',
-        '100489000004203120381619', '100489000004203120381477', '100489000004203120381544',
-        '100489000004203120381546'
-      ];
-      const ironDidStr = ironDIDs.map(id => `'${id}'`).join(',');
-
       const [rows] = await connection.query(`
         SELECT 
           o.vn, o.hn, 
@@ -2028,12 +2032,7 @@ export const getSpecificFundData = async (
           v.pdx, v.dx0, v.dx1, v.dx2, v.dx3, v.dx4, v.dx5,
           CASE WHEN COALESCE(v.sex, pt.sex) = '2' AND v.age_y BETWEEN 13 AND 45 THEN 'Y' ELSE 'N' END as age_eligible,
           CASE WHEN ${buildDiagnosisMatchSql('o', 'v', IRON_DX_CODES)} THEN 'Y' ELSE 'N' END as has_iron_diag,
-          CASE WHEN EXISTS (
-             SELECT 1 FROM opitemrece oo 
-             LEFT JOIN drugitems d ON d.icode = oo.icode 
-             WHERE oo.vn = o.vn 
-               AND (d.did IN (${ironDidStr}) OR d.name LIKE '%FERROUS%' OR d.name LIKE '%F-TAB%')
-          ) THEN 'Y' ELSE 'N' END as has_iron_med,
+          CASE WHEN ${buildIronSupplementMedExistsSql('o')} THEN 'Y' ELSE 'N' END as has_iron_med,
           CASE WHEN EXISTS (
              SELECT 1 FROM opitemrece oo 
              LEFT JOIN s_drugitems dd ON dd.icode = oo.icode
@@ -2051,12 +2050,7 @@ export const getSpecificFundData = async (
             (
               COALESCE(v.sex, pt.sex) = '2' AND v.age_y BETWEEN 13 AND 45
               AND ${buildDiagnosisMatchSql('o', 'v', IRON_DX_CODES)}
-              AND EXISTS (
-                 SELECT 1 FROM opitemrece oo 
-                 LEFT JOIN drugitems d ON d.icode = oo.icode 
-                 WHERE oo.vn = o.vn 
-                   AND (d.did IN (${ironDidStr}) OR d.name LIKE '%FERROUS%' OR d.name LIKE '%F-TAB%')
-              )
+              AND ${buildIronSupplementMedExistsSql('o')}
             )
             OR EXISTS (
                SELECT 1 FROM opitemrece oo 

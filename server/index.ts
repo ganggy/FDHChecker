@@ -230,6 +230,7 @@ import {
 } from './ancDentalCompletion.js';
 import { completeHerbalDiagnoses, previewHerbalDiagnosisCompletion } from './herbalDiagnosisCompletion.js';
 import { completeFpgScreeningVisit, completeFpgScreeningVisitsBulk } from './fpgScreeningCompletion.js';
+import { completePpfsScreeningVisit, completePpfsScreeningVisitsBulk, isPpfsCompletionFundType } from './ppfsScreeningCompletion.js';
 import { completeChangeRightVisit, completeChangeRightVisitsBulk } from './changeRightCompletion.js';
 import { annualHealthCheckupRouter } from './annualHealthCheckup.js';
 import {
@@ -2674,6 +2675,68 @@ app.post('/api/hosxp/fpg-screening-completion/:vn', async (req: AuthenticatedReq
     return res.status(422).json({
       success: false,
       error: error instanceof Error ? error.message : 'เติมข้อมูลคัดกรองเบาหวานอัตโนมัติไม่สำเร็จ',
+    });
+  }
+});
+
+app.post('/api/hosxp/ppfs-screening-completion/:fundType/bulk', async (req: AuthenticatedRequest, res) => {
+  try {
+    const fundType = String(req.params.fundType || '').trim();
+    if (!isPpfsCompletionFundType(fundType)) {
+      return res.status(400).json({ success: false, error: 'ไม่รองรับการเติมข้อมูลอัตโนมัติสำหรับกองทุนนี้' });
+    }
+    const vns = Array.isArray(req.body?.vns)
+      ? req.body.vns.map((v: unknown) => String(v || '').trim()).filter((v: string) => /^\d{8,15}$/.test(v))
+      : [];
+    if (vns.length === 0) return res.status(400).json({ success: false, error: 'ไม่พบรายการ VN ที่ถูกต้องสำหรับเติมข้อมูล' });
+    const user = req.authUser;
+    if (user && !(user.is_admin || user.group_is_admin)
+      && Array.isArray(user.fund_permissions) && !user.fund_permissions.includes(fundType)) {
+      return res.status(403).json({ success: false, error: 'บัญชีนี้ไม่มีสิทธิ์เข้าถึงกองทุนที่เลือก' });
+    }
+    const result = await completePpfsScreeningVisitsBulk(
+      fundType,
+      vns,
+      { id: user?.id, name: user?.display_name || user?.username },
+      { diagCode: req.body?.diagCode, adpCode: req.body?.adpCode },
+    );
+    clearCache();
+    return res.json({ success: true, result });
+  } catch (error) {
+    console.error('Unable to bulk complete PPFS screening visits:', error);
+    return res.status(422).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'เติมข้อมูลอัตโนมัติไม่สำเร็จ',
+    });
+  }
+});
+
+app.post('/api/hosxp/ppfs-screening-completion/:fundType/:vn', async (req: AuthenticatedRequest, res) => {
+  try {
+    const fundType = String(req.params.fundType || '').trim();
+    if (!isPpfsCompletionFundType(fundType)) {
+      return res.status(400).json({ success: false, error: 'ไม่รองรับการเติมข้อมูลอัตโนมัติสำหรับกองทุนนี้' });
+    }
+    const vn = String(req.params.vn || '').trim();
+    if (!/^\d{8,15}$/.test(vn)) return res.status(400).json({ success: false, error: 'รูปแบบ VN ไม่ถูกต้อง' });
+    const user = req.authUser;
+    if (user && !(user.is_admin || user.group_is_admin)
+      && Array.isArray(user.fund_permissions) && !user.fund_permissions.includes(fundType)) {
+      return res.status(403).json({ success: false, error: 'บัญชีนี้ไม่มีสิทธิ์เข้าถึงกองทุนที่เลือก' });
+    }
+    const result = await completePpfsScreeningVisit(
+      fundType,
+      vn,
+      { id: user?.id, name: user?.display_name || user?.username },
+      { diagCode: req.body?.diagCode, adpCode: req.body?.adpCode },
+    );
+    clearCache();
+    return res.json({ success: true, result });
+  } catch (error) {
+    console.error('Unable to complete PPFS screening visit:', error);
+    return res.status(422).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'เติมข้อมูลอัตโนมัติไม่สำเร็จ',
     });
   }
 });

@@ -21,6 +21,7 @@ import { activeHospitalDatabaseConfig, type HospitalConnection } from '../hospit
 import { readHospitalIdentity } from '../siteProfile.js';
 import { getAppSetting } from './system.repository.js';
 import { normalizeImportCellValue, parseFlexibleDateTime } from '../utils/dataNormalization.js';
+import { classifyNhsoAuthenResponse, formatNhsoServiceDate } from '../nhsoAuthenHelpers.js';
 import { fetchWithTimeout } from '../httpClient.js';
 import { getApVaccineRule, validateApVaccineEligibility } from '../mophVaccineRules.js';
 import { buildFdhTrackRequestPayload, consolidateFdhOopRows, parseFdhTrackResponse, type FdhExportProfile } from '../fdhExport.js';
@@ -290,16 +291,7 @@ const isValidThaiCid = (cid: string) => {
   return checkDigit === Number(cid[12]);
 };
 
-const formatDateOnly = (value: unknown) => {
-  const text = normalizeImportCellValue(value);
-  if (!text) return '';
-  const parsed = new Date(text);
-  if (Number.isNaN(parsed.getTime())) return text;
-  const year = parsed.getFullYear();
-  const month = String(parsed.getMonth() + 1).padStart(2, '0');
-  const day = String(parsed.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
+const formatDateOnly = (value: unknown) => formatNhsoServiceDate(value);
 
 const saveAuthenSyncLog = async (entry: {
   vn: string;
@@ -1686,7 +1678,7 @@ const getNhsoAuthenCandidates = async (startDate: string, endDate: string) => {
   const connection = await getUTFConnection();
   try {
     const [rows] = await connection.query(
-      `SELECT o.vn, pt.cid, o.hn, o.vstdate, o.vsttime,
+      `SELECT o.vn, pt.cid, o.hn, DATE_FORMAT(o.vstdate, '%Y-%m-%d') AS vstdate, o.vsttime,
               TIMESTAMP(o.vstdate, o.vsttime) AS service_datetime,
               (
                 SELECT COUNT(*)
@@ -1719,7 +1711,15 @@ const getNhsoAuthenCandidates = async (startDate: string, endDate: string) => {
   }
 };
 
-const callNhsoAuthenApi = async (baseUrl: string, token: string, cid: string, serviceDate: string) => {
+const sleepMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const callNhsoAuthenApi = async (
+  baseUrl: string,
+  token: string,
+  cid: string,
+  serviceDate: string,
+  preferredHeaderIndex = 0,
+) => {
   const requestUrl = `${baseUrl.replace(/\/+$/, '')}/authencodestatus/api/check-authen-status?personalId=${encodeURIComponent(cid)}&serviceDate=${encodeURIComponent(serviceDate)}`;
   const headerOptions: Array<Record<string, string>> = [
     { Authorization: `Bearer ${token}` },
@@ -1728,26 +1728,79 @@ const callNhsoAuthenApi = async (baseUrl: string, token: string, cid: string, se
     { Authorization: token },
   ];
 
+  const order = [
+    preferredHeaderIndex,
+    ...headerOptions.map((_, idx) => idx).filter((idx) => idx !== preferredHeaderIndex),
+  ];
+
+  let lastStatus = 0;
   let lastPayload: unknown = null;
-  for (const headers of headerOptions) {
-    const response = await fetchWithTimeout(requestUrl, { method: 'GET', headers });
-    const text = await response.text();
-    let payload: unknown = text;
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      payload = text;
-    }
-    lastPayload = payload;
-    if (response.ok && typeof payload === 'object' && payload) {
-      const data = payload as Record<string, unknown>;
-      if ('statusAuthen' in data || 'serviceHistories' in data || 'errors' in data) {
-        return { requestUrl, payload };
+  let lastErrorMessage = 'NHSO API ตอบกลับไม่ถูกต้อง';
+  let lastRateLimited = false;
+  let usedHeaderIndex = preferredHeaderIndex;
+
+  for (const headerIndex of order) {
+    usedHeaderIndex = headerIndex;
+    const headers = headerOptions[headerIndex];
+
+    for (let attempt = 0; attempt <= 2; attempt += 1) {
+      const response = await fetchWithTimeout(requestUrl, { method: 'GET', headers });
+      const text = await response.text();
+      let payload: unknown = text;
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        payload = text;
       }
+
+      lastStatus = response.status;
+      lastPayload = payload;
+      const classified = classifyNhsoAuthenResponse(response.status, payload);
+
+      if (classified.ok) {
+        return {
+          ok: true,
+          status: response.status,
+          rateLimited: false,
+          requestUrl,
+          payload,
+          headerIndex,
+        };
+      }
+
+      lastRateLimited = classified.rateLimited;
+      lastErrorMessage = classified.errorMessage || lastErrorMessage;
+
+      if (classified.rateLimited && attempt < 2) {
+        await sleepMs(1500 * (attempt + 1));
+        continue;
+      }
+
+      if (!classified.shouldTryNextHeader) {
+        return {
+          ok: false,
+          status: lastStatus,
+          rateLimited: lastRateLimited,
+          requestUrl,
+          payload: lastPayload,
+          headerIndex: usedHeaderIndex,
+          errorMessage: lastErrorMessage,
+        };
+      }
+
+      break;
     }
   }
 
-  return { requestUrl, payload: lastPayload };
+  return {
+    ok: false,
+    status: lastStatus,
+    rateLimited: lastRateLimited,
+    requestUrl,
+    payload: lastPayload,
+    headerIndex: usedHeaderIndex,
+    errorMessage: lastErrorMessage,
+  };
 };
 
 const upsertAuthenForVisit = async (entry: {
@@ -1812,6 +1865,9 @@ export const syncNhsoAuthenCodes = async (options: {
     errors: 0,
   };
 
+  let preferredHeaderIndex = 0;
+  let apiCallsMade = 0;
+
   for (const row of candidates) {
     const vn = normalizeImportCellValue(row.vn);
     const cid = normalizeImportCellValue(row.cid);
@@ -1833,8 +1889,33 @@ export const syncNhsoAuthenCodes = async (options: {
       continue;
     }
 
+    if (!vstdate) {
+      summary.errors += 1;
+      await saveAuthenSyncLog({ vn, cid, hn, status: 'error', message: 'ไม่พบวันที่รับบริการ (vstdate) ที่ถูกต้อง' });
+      continue;
+    }
+
     try {
-      const apiResult = await callNhsoAuthenApi(options.baseUrl, options.token, cid, vstdate);
+      if (apiCallsMade > 0) await sleepMs(250);
+      apiCallsMade += 1;
+      const apiResult = await callNhsoAuthenApi(options.baseUrl, options.token, cid, vstdate, preferredHeaderIndex);
+      if (apiResult.ok) {
+        preferredHeaderIndex = apiResult.headerIndex;
+      } else {
+        summary.errors += 1;
+        await saveAuthenSyncLog({
+          vn,
+          cid,
+          hn,
+          vstdate,
+          status: 'error',
+          message: apiResult.errorMessage || 'NHSO API ตอบกลับผิดพลาด',
+          requestUrl: apiResult.requestUrl,
+          responsePayload: apiResult.payload,
+        });
+        continue;
+      }
+
       const payload = apiResult.payload as Record<string, unknown> | null;
       const histories = Array.isArray(payload?.serviceHistories) ? payload?.serviceHistories as Record<string, unknown>[] : [];
 
@@ -1925,7 +2006,7 @@ const getNhsoIpdAuthenCandidates = async (
         AND asl.synced_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
     )`;
     const [rows] = await connection.query(
-      `SELECT i.vn,i.an,i.hn,pt.cid,i.regdate AS vstdate,i.dchdate,
+      `SELECT i.vn,i.an,i.hn,pt.cid,DATE_FORMAT(i.regdate, '%Y-%m-%d') AS vstdate,i.dchdate,
               TIMESTAMP(i.regdate,i.regtime) AS service_datetime
        FROM ipt i
        JOIN patient pt ON pt.hn=i.hn
@@ -1967,6 +2048,8 @@ export const syncNhsoIpdAuthenCodes = async (options: {
     fundCodes:options.fundCodes,
   });
   const summary = { total:candidates.length,updated:0,skipped:0,notFound:0,errors:0 };
+  let preferredHeaderIndex = 0;
+  let apiCallsMade = 0;
   for (const row of candidates) {
     const vn=normalizeImportCellValue(row.vn), an=normalizeImportCellValue(row.an), cid=normalizeImportCellValue(row.cid), hn=normalizeImportCellValue(row.hn), admitDate=formatDateOnly(row.vstdate);
     if (!cid || !isValidThaiCid(cid)) {
@@ -1974,8 +2057,22 @@ export const syncNhsoIpdAuthenCodes = async (options: {
       await saveAuthenSyncLog({vn,cid,hn,vstdate:admitDate,status:'skipped',message:`FDH IPD ${an}: CID ไม่ถูกต้อง`});
       continue;
     }
+    if (!admitDate) {
+      summary.errors+=1;
+      await saveAuthenSyncLog({vn,cid,hn,status:'error',message:`FDH IPD ${an}: ไม่พบวัน Admit ที่ถูกต้อง`});
+      continue;
+    }
     try {
-      const apiResult=await callNhsoAuthenApi(options.baseUrl,options.token,cid,admitDate);
+      if (apiCallsMade > 0) await sleepMs(250);
+      apiCallsMade += 1;
+      const apiResult=await callNhsoAuthenApi(options.baseUrl,options.token,cid,admitDate,preferredHeaderIndex);
+      if (apiResult.ok) {
+        preferredHeaderIndex = apiResult.headerIndex;
+      } else {
+        summary.errors+=1;
+        await saveAuthenSyncLog({vn,cid,hn,vstdate:admitDate,status:'error',message:`FDH IPD ${an}: ${apiResult.errorMessage || 'NHSO API ตอบกลับผิดพลาด'}`,requestUrl:apiResult.requestUrl,responsePayload:apiResult.payload});
+        continue;
+      }
       const payload=apiResult.payload as Record<string,unknown>|null;
       const histories=Array.isArray(payload?.serviceHistories)?payload.serviceHistories as Record<string,unknown>[]:[];
       const matched=histories.find((history)=>{

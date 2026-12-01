@@ -5998,13 +5998,76 @@ app.post('/api/config/nhso-authen-settings', async (req, res) => {
   }
 });
 
+interface AuthenSyncJobState {
+  running: boolean;
+  cancelRequested: boolean;
+  cancelled: boolean;
+  startDate: string;
+  endDate: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  total: number;
+  processed: number;
+  updated: number;
+  skipped: number;
+  duplicates: number;
+  errors: number;
+  currentVn: string | null;
+  currentVstdate: string | null;
+  lastMessage: string | null;
+  error: string | null;
+}
+
+const authenSyncJobState: AuthenSyncJobState = {
+  running: false,
+  cancelRequested: false,
+  cancelled: false,
+  startDate: '',
+  endDate: '',
+  startedAt: null,
+  finishedAt: null,
+  total: 0,
+  processed: 0,
+  updated: 0,
+  skipped: 0,
+  duplicates: 0,
+  errors: 0,
+  currentVn: null,
+  currentVstdate: null,
+  lastMessage: null,
+  error: null,
+};
+
+app.get('/api/nhso/authen/status', (_req, res) => {
+  res.json({ success: true, status: authenSyncJobState });
+});
+
+app.post('/api/nhso/authen/stop', (_req, res) => {
+  if (authenSyncJobState.running) {
+    authenSyncJobState.cancelRequested = true;
+    authenSyncJobState.lastMessage = 'กำลังส่งคำสั่งหยุดการนำเข้า...';
+  }
+  res.json({ success: true, status: authenSyncJobState });
+});
+
 app.post('/api/nhso/authen/sync', async (req, res) => {
   req.setTimeout(0);
   res.setTimeout(0);
   try {
-    const { startDate, endDate } = req.body as { startDate?: string; endDate?: string };
+    const { startDate, endDate, async: runAsync } = req.body as {
+      startDate?: string;
+      endDate?: string;
+      async?: boolean;
+    };
     if (!startDate || !endDate) {
       return res.status(400).json({ success: false, error: 'กรุณาระบุวันที่เริ่มต้นและสิ้นสุด' });
+    }
+    if (authenSyncJobState.running) {
+      return res.status(409).json({
+        success: false,
+        error: 'กำลังนำเข้า Authen Code อยู่แล้ว กรุณารอให้เสร็จหรือกดหยุดก่อน',
+        status: authenSyncJobState,
+      });
     }
 
     const authenConfig = await getResolvedNhsoAuthenConfig();
@@ -6016,15 +6079,81 @@ app.post('/api/nhso/authen/sync', async (req, res) => {
       return res.status(400).json({ success: false, error: 'ยังไม่ได้ตั้งค่า NHSO Token' });
     }
 
-    const summary = await syncNhsoAuthenCodes({
-      token,
-      baseUrl: apiBaseUrl,
-      hospitalCode,
+    Object.assign(authenSyncJobState, {
+      running: true,
+      cancelRequested: false,
+      cancelled: false,
       startDate,
       endDate,
-      maxDays: 0,
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      total: 0,
+      processed: 0,
+      updated: 0,
+      skipped: 0,
+      duplicates: 0,
+      errors: 0,
+      currentVn: null,
+      currentVstdate: null,
+      lastMessage: 'กำลังค้นหารายการที่ยังไม่มี Authen Code จาก HOSxP...',
+      error: null,
     });
-    res.json({ success: true, summary });
+
+    const runSync = async () => {
+      try {
+        const summary = await syncNhsoAuthenCodes({
+          token,
+          baseUrl: apiBaseUrl,
+          hospitalCode,
+          startDate,
+          endDate,
+          maxDays: 0,
+          shouldStop: () => authenSyncJobState.cancelRequested,
+          onProgress: (p) => {
+            authenSyncJobState.total = p.total;
+            authenSyncJobState.processed = p.processed;
+            authenSyncJobState.updated = p.updated;
+            authenSyncJobState.skipped = p.skipped;
+            authenSyncJobState.duplicates = p.duplicates;
+            authenSyncJobState.errors = p.errors;
+            authenSyncJobState.currentVn = p.currentVn;
+            authenSyncJobState.currentVstdate = p.currentVstdate;
+            authenSyncJobState.lastMessage = p.lastMessage;
+            authenSyncJobState.cancelled = Boolean(p.cancelled);
+          },
+        });
+        authenSyncJobState.total = summary.total;
+        authenSyncJobState.processed = summary.processed;
+        authenSyncJobState.updated = summary.updated;
+        authenSyncJobState.skipped = summary.skipped;
+        authenSyncJobState.duplicates = summary.duplicates;
+        authenSyncJobState.errors = summary.errors;
+        authenSyncJobState.cancelled = Boolean(summary.cancelled);
+        authenSyncJobState.lastMessage = summary.cancelled
+          ? `หยุดการนำเข้าแล้ว (${summary.processed}/${summary.total} รายการ)`
+          : `นำเข้า Authen Code เสร็จสิ้น (${summary.processed}/${summary.total} รายการ)`;
+        return summary;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการ sync Authen Code';
+        authenSyncJobState.error = message;
+        authenSyncJobState.lastMessage = `ผิดพลาด: ${message}`;
+        throw err;
+      } finally {
+        authenSyncJobState.running = false;
+        authenSyncJobState.cancelRequested = false;
+        authenSyncJobState.finishedAt = new Date().toISOString();
+      }
+    };
+
+    if (runAsync) {
+      void runSync().catch((error) => {
+        console.error('Background NHSO authen sync failed:', error);
+      });
+      return res.status(202).json({ success: true, started: true, status: authenSyncJobState });
+    }
+
+    const summary = await runSync();
+    res.json({ success: true, summary, status: authenSyncJobState });
   } catch (error) {
     console.error('Error syncing NHSO authen codes:', error);
     res.status(500).json({ success: false, error: error instanceof Error ? error.message : 'เกิดข้อผิดพลาดในการ sync Authen Code' });

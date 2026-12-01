@@ -1838,6 +1838,19 @@ const upsertAuthenForVisit = async (entry: {
   }
 };
 
+export interface NhsoAuthenSyncProgress {
+  total: number;
+  processed: number;
+  updated: number;
+  skipped: number;
+  duplicates: number;
+  errors: number;
+  currentVn: string | null;
+  currentVstdate: string | null;
+  lastMessage: string | null;
+  cancelled?: boolean;
+}
+
 export const syncNhsoAuthenCodes = async (options: {
   token: string;
   baseUrl: string;
@@ -1845,6 +1858,8 @@ export const syncNhsoAuthenCodes = async (options: {
   startDate: string;
   endDate: string;
   maxDays?: number;
+  onProgress?: (progress: NhsoAuthenSyncProgress) => void;
+  shouldStop?: () => boolean;
 }) => {
   const start = new Date(options.startDate);
   const end = new Date(options.endDate);
@@ -1859,16 +1874,47 @@ export const syncNhsoAuthenCodes = async (options: {
   const candidates = await getNhsoAuthenCandidates(options.startDate, options.endDate);
   const summary = {
     total: candidates.length,
+    processed: 0,
     updated: 0,
     skipped: 0,
     duplicates: 0,
     errors: 0,
+    cancelled: false,
   };
+
+  const emitProgress = (currentVn: string | null, currentVstdate: string | null, lastMessage: string | null) => {
+    options.onProgress?.({
+      total: summary.total,
+      processed: summary.processed,
+      updated: summary.updated,
+      skipped: summary.skipped,
+      duplicates: summary.duplicates,
+      errors: summary.errors,
+      currentVn,
+      currentVstdate,
+      lastMessage,
+      cancelled: summary.cancelled,
+    });
+  };
+
+  emitProgress(
+    null,
+    null,
+    candidates.length > 0
+      ? `พบรายการที่ต้องตรวจสอบทั้งหมด ${candidates.length.toLocaleString()} รายการ กำลังเริ่มดึงข้อมูลจาก NHSO...`
+      : 'ไม่พบรายการค้างนำเข้า Authen Code ในช่วงวันที่ที่เลือก',
+  );
 
   let preferredHeaderIndex = 0;
   let apiCallsMade = 0;
 
   for (const row of candidates) {
+    if (options.shouldStop?.()) {
+      summary.cancelled = true;
+      emitProgress(null, null, `หยุดการนำเข้าตามคำขอ (ดำเนินการไปแล้ว ${summary.processed}/${summary.total} รายการ)`);
+      break;
+    }
+
     const vn = normalizeImportCellValue(row.vn);
     const cid = normalizeImportCellValue(row.cid);
     const hn = normalizeImportCellValue(row.hn);
@@ -1877,21 +1923,27 @@ export const syncNhsoAuthenCodes = async (options: {
 
     if (!cid || !isValidThaiCid(cid)) {
       summary.skipped += 1;
+      summary.processed += 1;
       await saveAuthenSyncCancel({ vn, cid, vstdate, reason: 'INVALIDPID' });
       await saveAuthenSyncLog({ vn, cid, hn, vstdate, status: 'skipped', message: 'CID ไม่ถูกต้อง' });
+      emitProgress(vn, vstdate || null, `ข้าม VN ${vn}: CID ไม่ถูกต้อง`);
       continue;
     }
 
     if (visitOrder !== 1) {
       summary.skipped += 1;
+      summary.processed += 1;
       await saveAuthenSyncCancel({ vn, cid, vstdate, reason: 'MULTIVISIT' });
       await saveAuthenSyncLog({ vn, cid, hn, vstdate, status: 'skipped', message: 'ไม่ใช่ visit แรกของวัน' });
+      emitProgress(vn, vstdate || null, `ข้าม VN ${vn}: ไม่ใช่ visit แรกของวัน`);
       continue;
     }
 
     if (!vstdate) {
       summary.errors += 1;
+      summary.processed += 1;
       await saveAuthenSyncLog({ vn, cid, hn, status: 'error', message: 'ไม่พบวันที่รับบริการ (vstdate) ที่ถูกต้อง' });
+      emitProgress(vn, null, `ผิดพลาด VN ${vn}: ไม่พบวันที่รับบริการ`);
       continue;
     }
 
@@ -1903,6 +1955,7 @@ export const syncNhsoAuthenCodes = async (options: {
         preferredHeaderIndex = apiResult.headerIndex;
       } else {
         summary.errors += 1;
+        summary.processed += 1;
         await saveAuthenSyncLog({
           vn,
           cid,
@@ -1913,6 +1966,7 @@ export const syncNhsoAuthenCodes = async (options: {
           requestUrl: apiResult.requestUrl,
           responsePayload: apiResult.payload,
         });
+        emitProgress(vn, vstdate, `ผิดพลาด VN ${vn}: ${apiResult.errorMessage || 'NHSO API ตอบกลับผิดพลาด'}`);
         continue;
       }
 
@@ -1952,12 +2006,15 @@ export const syncNhsoAuthenCodes = async (options: {
             responsePayload: payload,
           });
           summary.updated += 1;
+          summary.processed += 1;
+          emitProgress(vn, vstdate, `อัปเดต VN ${vn} สำเร็จ (${claimCode})`);
           break;
         }
       }
 
       if (!matched) {
         summary.duplicates += 1;
+        summary.processed += 1;
         await saveAuthenSyncCancel({ vn, cid, vstdate, reason: 'NOTFOUND' });
         await saveAuthenSyncLog({
           vn,
@@ -1969,17 +2026,21 @@ export const syncNhsoAuthenCodes = async (options: {
           requestUrl: apiResult.requestUrl,
           responsePayload: payload,
         });
+        emitProgress(vn, vstdate, `ไม่พบ Authen ของ VN ${vn}`);
       }
     } catch (error) {
       summary.errors += 1;
+      summary.processed += 1;
+      const errMsg = error instanceof Error ? error.message : 'Sync authen ไม่สำเร็จ';
       await saveAuthenSyncLog({
         vn,
         cid,
         hn,
         vstdate,
         status: 'error',
-        message: error instanceof Error ? error.message : 'Sync authen ไม่สำเร็จ',
+        message: errMsg,
       });
+      emitProgress(vn, vstdate, `ผิดพลาด VN ${vn}: ${errMsg}`);
     }
   }
 

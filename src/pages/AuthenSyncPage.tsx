@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { formatLocalDateDaysAgo, formatLocalDateInput } from '../utils/dateUtils';
 
 interface NhsoAuthenSettings {
@@ -22,29 +22,82 @@ interface AuthenLogRow {
   synced_at: string;
 }
 
+interface AuthenSyncStatus {
+  running: boolean;
+  cancelRequested: boolean;
+  cancelled: boolean;
+  startDate: string;
+  endDate: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  total: number;
+  processed: number;
+  updated: number;
+  skipped: number;
+  duplicates: number;
+  errors: number;
+  currentVn: string | null;
+  currentVstdate: string | null;
+  lastMessage: string | null;
+  error: string | null;
+}
+
+const formatDuration = (seconds: number) => {
+  const s = Math.max(0, Math.round(seconds));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return m > 0 ? `${m} นาที ${rem} วินาที` : `${rem} วินาที`;
+};
+
 export const AuthenSyncPage: React.FC = () => {
   const [settings, setSettings] = useState<NhsoAuthenSettings>({ environment: 'prd', token: '', apiBaseUrl: 'https://authenucws.nhso.go.th', maxDays: 0 });
   const [startDate, setStartDate] = useState(formatLocalDateDaysAgo(4));
   const [endDate, setEndDate] = useState(formatLocalDateInput());
   const [saving, setSaving] = useState(false);
-  const [syncing, setSyncing] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [logsLoading, setLogsLoading] = useState(false);
-  const [summary, setSummary] = useState<Record<string, number> | null>(null);
+  const [jobStatus, setJobStatus] = useState<AuthenSyncStatus | null>(null);
   const [logs, setLogs] = useState<AuthenLogRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const wasRunningRef = useRef(false);
+  const pollTickRef = useRef(0);
+
+  const syncing = Boolean(jobStatus?.running);
+
+  const fetchLogs = async (showSpinner = false) => {
+    try {
+      if (showSpinner) setLogsLoading(true);
+      const logsRes = await fetch('/api/nhso/authen/logs?limit=100');
+      const logsJson = await logsRes.json();
+      if (logsJson?.success) setLogs(logsJson.data || []);
+    } catch {
+      // ignore background log refresh errors
+    } finally {
+      if (showSpinner) setLogsLoading(false);
+    }
+  };
 
   const loadData = async () => {
     try {
       setLogsLoading(true);
-      const [settingsRes, logsRes] = await Promise.all([
+      const [settingsRes, logsRes, statusRes] = await Promise.all([
         fetch('/api/config/nhso-authen-settings'),
         fetch('/api/nhso/authen/logs?limit=100'),
+        fetch('/api/nhso/authen/status'),
       ]);
       const settingsJson = await settingsRes.json();
       const logsJson = await logsRes.json();
+      const statusJson = await statusRes.json().catch(() => null);
       if (settingsJson?.success) setSettings(settingsJson.data || {});
       if (logsJson?.success) setLogs(logsJson.data || []);
+      if (statusJson?.success && statusJson.status) {
+        const st = statusJson.status as AuthenSyncStatus;
+        if (st.running || st.startedAt) {
+          setJobStatus(st);
+          wasRunningRef.current = Boolean(st.running);
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'โหลดข้อมูล Authen ไม่สำเร็จ');
     } finally {
@@ -55,6 +108,43 @@ export const AuthenSyncPage: React.FC = () => {
   useEffect(() => {
     void loadData();
   }, []);
+
+  useEffect(() => {
+    if (!syncing) return;
+    pollTickRef.current = 0;
+
+    const timer = window.setInterval(async () => {
+      try {
+        pollTickRef.current += 1;
+        const statusRes = await fetch('/api/nhso/authen/status');
+        const statusJson = await statusRes.json();
+        if (!statusJson?.success || !statusJson.status) return;
+        const st = statusJson.status as AuthenSyncStatus;
+        setJobStatus(st);
+
+        if (pollTickRef.current % 3 === 0 || !st.running) {
+          void fetchLogs(false);
+        }
+
+        if (wasRunningRef.current && !st.running) {
+          wasRunningRef.current = false;
+          setStopping(false);
+          if (st.error) {
+            setError(st.error);
+          } else if (st.cancelled) {
+            setSuccess(`หยุดการนำเข้าแล้ว (ดำเนินการไป ${st.processed.toLocaleString()}/${st.total.toLocaleString()} รายการ · อัปเดต ${st.updated.toLocaleString()})`);
+          } else {
+            setSuccess(`Sync Authen Code เสร็จสิ้น (${st.processed.toLocaleString()}/${st.total.toLocaleString()} รายการ · อัปเดต ${st.updated.toLocaleString()})`);
+          }
+          void fetchLogs(false);
+        }
+      } catch {
+        // retry on next tick
+      }
+    }, 1500);
+
+    return () => window.clearInterval(timer);
+  }, [syncing]);
 
   const handleSave = async () => {
     try {
@@ -78,23 +168,38 @@ export const AuthenSyncPage: React.FC = () => {
 
   const handleSync = async () => {
     try {
-      setSyncing(true);
       setError(null);
       setSuccess(null);
       const response = await fetch('/api/nhso/authen/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ startDate, endDate }),
+        body: JSON.stringify({ startDate, endDate, async: true }),
       });
       const json = await response.json();
-      if (!response.ok || !json.success) throw new Error(json.error || 'Sync authen ไม่สำเร็จ');
-      setSummary(json.summary || null);
-      setSuccess('Sync Authen Code เรียบร้อยแล้ว');
-      await loadData();
+      if (!response.ok || !json.success) {
+        if (json?.status) {
+          setJobStatus(json.status);
+          wasRunningRef.current = Boolean(json.status.running);
+        }
+        throw new Error(json.error || 'Sync authen ไม่สำเร็จ');
+      }
+      if (json.status) {
+        setJobStatus(json.status);
+        wasRunningRef.current = Boolean(json.status.running);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sync authen ไม่สำเร็จ');
-    } finally {
-      setSyncing(false);
+    }
+  };
+
+  const handleStop = async () => {
+    try {
+      setStopping(true);
+      const response = await fetch('/api/nhso/authen/stop', { method: 'POST' });
+      const json = await response.json().catch(() => null);
+      if (json?.status) setJobStatus(json.status);
+    } catch {
+      setStopping(false);
     }
   };
 
@@ -103,6 +208,20 @@ export const AuthenSyncPage: React.FC = () => {
       ? `${settings.token.slice(0, 6)}...${settings.token.slice(-4)}`
       : settings.token
     : 'ยังไม่ได้ตั้งค่า';
+
+  const progressPercent = jobStatus && jobStatus.total > 0
+    ? Math.min(100, (jobStatus.processed / jobStatus.total) * 100)
+    : jobStatus?.running
+      ? 0
+      : 100;
+
+  const elapsedSec = jobStatus?.startedAt
+    ? ((jobStatus.finishedAt ? new Date(jobStatus.finishedAt).getTime() : Date.now()) - new Date(jobStatus.startedAt).getTime()) / 1000
+    : 0;
+  const remainingSec =
+    jobStatus?.running && jobStatus.processed > 0 && jobStatus.total > jobStatus.processed
+      ? (elapsedSec / jobStatus.processed) * (jobStatus.total - jobStatus.processed)
+      : null;
 
   return (
     <div className="page-container">
@@ -117,7 +236,7 @@ export const AuthenSyncPage: React.FC = () => {
         <div className="card-body">
           <div className="alert alert-info" style={{ marginBottom: 16 }}>
             <span>ℹ️</span>
-            <span>รองรับการนำเข้า Authen Code ได้ทุกช่วงวันที่แบบไม่จำกัดจำนวนวัน พร้อมระบบหน่วงเวลาอัตโนมัติเพื่อป้องกัน NHSO จำกัดความถี่</span>
+            <span>รองรับการนำเข้า Authen Code ได้ทุกช่วงวันที่แบบไม่จำกัดจำนวนวัน พร้อมแสดงความคืบหน้าแบบเรียลไทม์และระบบหน่วงเวลาอัตโนมัติ</span>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 16 }}>
@@ -129,16 +248,53 @@ export const AuthenSyncPage: React.FC = () => {
                 <div>Base URL: <strong>{settings.apiBaseUrl || '-'}</strong></div>
               </div>
             </div>
-            {summary && (
+            {jobStatus && (
               <div className="card" style={{ padding: 16 }}>
-                <div style={{ fontWeight: 700, marginBottom: 8 }}>ผลการ sync ล่าสุด</div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <span className="badge badge-info">ทั้งหมด {summary.total || 0}</span>
-                  <span className="badge badge-success">อัปเดต {summary.updated || 0}</span>
-                  <span className="badge badge-warning">ข้าม {summary.skipped || 0}</span>
-                  <span className="badge badge-primary">ไม่พบ {summary.duplicates || 0}</span>
-                  <span className="badge badge-danger">ผิดพลาด {summary.errors || 0}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <div style={{ fontWeight: 700 }}>
+                    {jobStatus.running ? '⏳ กำลังนำเข้า Authen Code' : jobStatus.cancelled ? '⏹ หยุดการนำเข้าแล้ว' : '✅ ผลการ sync ล่าสุด'}
+                  </div>
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    {jobStatus.startDate && jobStatus.endDate ? `${jobStatus.startDate} ถึง ${jobStatus.endDate}` : ''}
+                  </span>
                 </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                  <span className="badge badge-info">คืบหน้า {jobStatus.processed.toLocaleString()} / {jobStatus.total.toLocaleString()}</span>
+                  <span className="badge badge-success">อัปเดต {jobStatus.updated.toLocaleString()}</span>
+                  <span className="badge badge-warning">ข้าม {jobStatus.skipped.toLocaleString()}</span>
+                  <span className="badge badge-primary">ไม่พบ {jobStatus.duplicates.toLocaleString()}</span>
+                  <span className="badge badge-danger">ผิดพลาด {jobStatus.errors.toLocaleString()}</span>
+                </div>
+                <div style={{ background: '#e2e8f0', borderRadius: 999, height: 10, overflow: 'hidden', marginBottom: 8 }}>
+                  <div
+                    style={{
+                      width: `${progressPercent.toFixed(1)}%`,
+                      height: '100%',
+                      background: jobStatus.running
+                        ? 'linear-gradient(90deg, #2563eb 0%, #0ea5e9 100%)'
+                        : jobStatus.error
+                          ? '#ef4444'
+                          : '#10b981',
+                      transition: 'width 0.4s ease',
+                    }}
+                  />
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                  <span>
+                    <strong>{progressPercent.toFixed(1)}%</strong>
+                    {jobStatus.currentVstdate ? ` · วันที่กำลังตรวจ: ${jobStatus.currentVstdate}` : ''}
+                    {jobStatus.currentVn ? ` · VN: ${jobStatus.currentVn}` : ''}
+                  </span>
+                  <span>
+                    ใช้เวลา {formatDuration(elapsedSec)}
+                    {remainingSec != null ? ` · เหลือประมาณ ${formatDuration(remainingSec)}` : ''}
+                  </span>
+                </div>
+                {jobStatus.lastMessage && (
+                  <div style={{ fontSize: 12, color: 'var(--text-primary)', marginTop: 6 }}>
+                    {jobStatus.lastMessage}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -176,11 +332,11 @@ export const AuthenSyncPage: React.FC = () => {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 16 }}>
             <div className="form-group">
               <label className="form-label">วันที่เริ่มต้น</label>
-              <input className="form-control" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+              <input className="form-control" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} disabled={syncing} />
             </div>
             <div className="form-group">
               <label className="form-label">วันที่สิ้นสุด</label>
-              <input className="form-control" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+              <input className="form-control" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} disabled={syncing} />
             </div>
           </div>
 
@@ -189,8 +345,15 @@ export const AuthenSyncPage: React.FC = () => {
               {saving ? 'กำลังบันทึก...' : 'บันทึก Token'}
             </button>
             <button className="btn btn-primary" onClick={handleSync} disabled={saving || syncing}>
-              {syncing ? 'กำลัง Sync Authen...' : 'เริ่มนำเข้า Authen Code'}
+              {syncing
+                ? `⏳ กำลัง Sync (${jobStatus?.processed || 0}/${jobStatus?.total || 0})...`
+                : 'เริ่มนำเข้า Authen Code'}
             </button>
+            {syncing && (
+              <button className="btn btn-danger" onClick={handleStop} disabled={stopping || Boolean(jobStatus?.cancelRequested)}>
+                {stopping || jobStatus?.cancelRequested ? 'กำลังหยุด...' : '⏹ หยุดการนำเข้า'}
+              </button>
+            )}
           </div>
         </div>
       </div>

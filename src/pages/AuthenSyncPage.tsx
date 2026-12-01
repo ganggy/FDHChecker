@@ -23,7 +23,7 @@ interface AuthenLogRow {
 }
 
 export const AuthenSyncPage: React.FC = () => {
-  const [settings, setSettings] = useState<NhsoAuthenSettings>({ environment: 'prd', token: '', apiBaseUrl: 'https://authenucws.nhso.go.th', maxDays: 4 });
+  const [settings, setSettings] = useState<NhsoAuthenSettings>({ environment: 'prd', token: '', apiBaseUrl: 'https://authenucws.nhso.go.th', maxDays: 0 });
   const [startDate, setStartDate] = useState(formatLocalDateDaysAgo(4));
   const [endDate, setEndDate] = useState(formatLocalDateInput());
   const [saving, setSaving] = useState(false);
@@ -117,7 +117,7 @@ export const AuthenSyncPage: React.FC = () => {
         <div className="card-body">
           <div className="alert alert-info" style={{ marginBottom: 16 }}>
             <span>ℹ️</span>
-            <span>รอบนี้ผมตั้ง flow ตามโค้ดเดิมของคุณเป็นหลัก และจำกัดช่วงวันที่ไม่เกินจำนวนวันที่กำหนดเพื่อไม่ให้ยิง NHSO หนักเกินไป</span>
+            <span>รองรับการนำเข้า Authen Code ได้ทุกช่วงวันที่แบบไม่จำกัดจำนวนวัน พร้อมระบบหน่วงเวลาอัตโนมัติเพื่อป้องกัน NHSO จำกัดความถี่</span>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 16 }}>
@@ -156,8 +156,8 @@ export const AuthenSyncPage: React.FC = () => {
               <input className="form-control" value={settings.apiBaseUrl || ''} onChange={(e) => setSettings((prev) => ({ ...prev, apiBaseUrl: e.target.value }))} />
             </div>
             <div className="form-group">
-              <label className="form-label">Sync ไม่เกินกี่วัน</label>
-              <input className="form-control" type="number" min={1} max={10} value={settings.maxDays || 4} onChange={(e) => setSettings((prev) => ({ ...prev, maxDays: Number(e.target.value) || 4 }))} />
+              <label className="form-label">ช่วงวันที่นำเข้า</label>
+              <input className="form-control" type="text" value="ไม่จำกัดจำนวนวัน" disabled />
             </div>
           </div>
 

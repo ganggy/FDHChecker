@@ -1852,8 +1852,8 @@ export const syncNhsoAuthenCodes = async (options: {
   if (Number.isNaN(dayDiff) || dayDiff < 0) {
     throw new Error('ช่วงวันที่ไม่ถูกต้อง');
   }
-  if (dayDiff > (options.maxDays ?? 4)) {
-    throw new Error(`ช่วงวันที่มากเกินไป ระบบนี้รองรับไม่เกิน ${options.maxDays ?? 4} วัน`);
+  if (options.maxDays != null && options.maxDays > 0 && dayDiff > options.maxDays) {
+    throw new Error(`ช่วงวันที่มากเกินไป ระบบนี้รองรับไม่เกิน ${options.maxDays} วัน`);
   }
 
   const candidates = await getNhsoAuthenCandidates(options.startDate, options.endDate);
@@ -3498,7 +3498,7 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
           WHEN ro.vn IS NOT NULL THEN '1'
           WHEN UPPER(COALESCE(ept.ucae, '')) = 'A' THEN '2'
           WHEN UPPER(COALESCE(ept.ucae, '')) = 'E' THEN '3'
-          WHEN vp_cr.ucae_code = 'C' THEN '5'
+          WHEN vp_cr.ucae_code = 'C' THEN ''
           ELSE ''
         END AS OPTYPE,
         COALESCE(oi.export_code, '1') AS TYPEIN,

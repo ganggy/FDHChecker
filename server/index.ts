@@ -5981,12 +5981,14 @@ app.get('/api/config/nhso-authen-settings', async (_req, res) => {
 app.post('/api/config/nhso-authen-settings', async (req, res) => {
   try {
     const current = await getResolvedNhsoAuthenConfig();
+    const rawMaxDays = req.body?.maxDays;
+    const parsedMaxDays = rawMaxDays === '' || rawMaxDays == null ? 0 : Math.max(0, Number(rawMaxDays) || 0);
     const payload = {
       ...current,
       environment: req.body?.environment === 'uat' ? 'uat' : 'prd',
       token: preserveSecret(req.body?.token, current.token),
       apiBaseUrl: String(req.body?.apiBaseUrl || current.apiBaseUrl || ''),
-      maxDays: Number(req.body?.maxDays || current.maxDays || 4),
+      maxDays: parsedMaxDays,
     };
     await setAppSetting(NHSO_AUTHEN_SETTINGS_KEY, payload);
     res.json({ success: true, message: 'NHSO authen settings updated successfully' });
@@ -5997,6 +5999,8 @@ app.post('/api/config/nhso-authen-settings', async (req, res) => {
 });
 
 app.post('/api/nhso/authen/sync', async (req, res) => {
+  req.setTimeout(0);
+  res.setTimeout(0);
   try {
     const { startDate, endDate } = req.body as { startDate?: string; endDate?: string };
     if (!startDate || !endDate) {
@@ -6007,7 +6011,6 @@ app.post('/api/nhso/authen/sync', async (req, res) => {
     const token = String(authenConfig.token || '').trim();
     const apiBaseUrl = String(authenConfig.apiBaseUrl || '').trim();
     const hospitalCode = await getResolvedHospitalCode();
-    const maxDays = Number(authenConfig.maxDays || 4);
 
     if (!token) {
       return res.status(400).json({ success: false, error: 'ยังไม่ได้ตั้งค่า NHSO Token' });
@@ -6019,7 +6022,7 @@ app.post('/api/nhso/authen/sync', async (req, res) => {
       hospitalCode,
       startDate,
       endDate,
-      maxDays,
+      maxDays: 0,
     });
     res.json({ success: true, summary });
   } catch (error) {

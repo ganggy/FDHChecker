@@ -6058,10 +6058,11 @@ app.post('/api/nhso/authen/sync', async (req, res) => {
   req.setTimeout(0);
   res.setTimeout(0);
   try {
-    const { startDate, endDate, async: runAsync } = req.body as {
+    const { startDate, endDate, async: runAsync, retryNotFound } = req.body as {
       startDate?: string;
       endDate?: string;
       async?: boolean;
+      retryNotFound?: boolean;
     };
     if (!startDate || !endDate) {
       return res.status(400).json({ success: false, error: 'กรุณาระบุวันที่เริ่มต้นและสิ้นสุด' });
@@ -6112,6 +6113,7 @@ app.post('/api/nhso/authen/sync', async (req, res) => {
           startDate,
           endDate,
           maxDays: 0,
+          retryNotFound: Boolean(retryNotFound),
           shouldStop: () => authenSyncJobState.cancelRequested,
           onProgress: (p) => {
             authenSyncJobState.total = p.total;

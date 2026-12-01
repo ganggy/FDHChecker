@@ -55,6 +55,7 @@ export const AuthenSyncPage: React.FC = () => {
   const [endDate, setEndDate] = useState(formatLocalDateInput());
   const [saving, setSaving] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [retryNotFound, setRetryNotFound] = useState(false);
   const [logsLoading, setLogsLoading] = useState(false);
   const [jobStatus, setJobStatus] = useState<AuthenSyncStatus | null>(null);
   const [logs, setLogs] = useState<AuthenLogRow[]>([]);
@@ -173,7 +174,7 @@ export const AuthenSyncPage: React.FC = () => {
       const response = await fetch('/api/nhso/authen/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ startDate, endDate, async: true }),
+        body: JSON.stringify({ startDate, endDate, async: true, retryNotFound }),
       });
       const json = await response.json();
       if (!response.ok || !json.success) {
@@ -338,6 +339,18 @@ export const AuthenSyncPage: React.FC = () => {
               <label className="form-label">วันที่สิ้นสุด</label>
               <input className="form-control" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} disabled={syncing} />
             </div>
+          </div>
+
+          <div style={{ marginBottom: 14 }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: syncing ? 'not-allowed' : 'pointer', fontSize: 13 }}>
+              <input
+                type="checkbox"
+                checked={retryNotFound}
+                disabled={syncing}
+                onChange={(e) => setRetryNotFound(e.target.checked)}
+              />
+              <span>🔁 <strong>ตรวจซ้ำรายการที่เคยไม่พบ (NOTFOUND)</strong> — ใช้เมื่อห้องบัตรเพิ่งขอ Authen ย้อนหลังให้ผู้ป่วย</span>
+            </label>
           </div>
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

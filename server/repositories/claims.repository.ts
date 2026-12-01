@@ -347,6 +347,16 @@ const saveAuthenSyncCancel = async (entry: { vn: string; cid?: string; vstdate?:
   }
 };
 
+const clearAuthenSyncCancel = async (vn: string) => {
+  const connection = await getRepstmConnection();
+  try {
+    await connection.query(AUTHEN_SYNC_CANCEL_TABLE_SQL);
+    await connection.query(`DELETE FROM authen_sync_cancel WHERE vn = ?`, [vn]);
+  } finally {
+    connection.release();
+  }
+};
+
 export const getAuthenSyncLogs = async (limit = 100): Promise<Record<string, unknown>[]> => {
   const connection = await getRepstmConnection();
   try {
@@ -1674,9 +1684,12 @@ export const getMophClaimDashboardSummary = async (options: {
   }
 };
 
-const getNhsoAuthenCandidates = async (startDate: string, endDate: string) => {
+const getNhsoAuthenCandidates = async (startDate: string, endDate: string, retryNotFound = false) => {
   const connection = await getUTFConnection();
   try {
+    const cancelFilter = retryNotFound
+      ? `WHERE ac.vn = o.vn AND ac.reason <> 'NOTFOUND'`
+      : `WHERE ac.vn = o.vn`;
     const [rows] = await connection.query(
       `SELECT o.vn, pt.cid, o.hn, DATE_FORMAT(o.vstdate, '%Y-%m-%d') AS vstdate, o.vsttime,
               TIMESTAMP(o.vstdate, o.vsttime) AS service_datetime,
@@ -1700,7 +1713,7 @@ const getNhsoAuthenCandidates = async (startDate: string, endDate: string) => {
          AND NOT EXISTS (
             SELECT 1
             FROM ${repstmDatabaseName}.authen_sync_cancel ac
-            WHERE ac.vn = o.vn
+            ${cancelFilter}
          )
        ORDER BY o.vstdate DESC, o.vn DESC`,
       [startDate, endDate]
@@ -1858,6 +1871,7 @@ export const syncNhsoAuthenCodes = async (options: {
   startDate: string;
   endDate: string;
   maxDays?: number;
+  retryNotFound?: boolean;
   onProgress?: (progress: NhsoAuthenSyncProgress) => void;
   shouldStop?: () => boolean;
 }) => {
@@ -1871,7 +1885,7 @@ export const syncNhsoAuthenCodes = async (options: {
     throw new Error(`ช่วงวันที่มากเกินไป ระบบนี้รองรับไม่เกิน ${options.maxDays} วัน`);
   }
 
-  const candidates = await getNhsoAuthenCandidates(options.startDate, options.endDate);
+  const candidates = await getNhsoAuthenCandidates(options.startDate, options.endDate, Boolean(options.retryNotFound));
   const summary = {
     total: candidates.length,
     processed: 0,
@@ -1992,6 +2006,7 @@ export const syncNhsoAuthenCodes = async (options: {
             authenType,
             authenDateTime: parseFlexibleDateTime(serviceDateTime) || `${vstdate} 00:00:00`,
           });
+          await clearAuthenSyncCancel(vn);
           await saveAuthenSyncLog({
             vn,
             cid,

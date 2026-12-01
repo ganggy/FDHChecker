@@ -9,6 +9,14 @@ export type MonitorClaimStage =
   | 'rep_rejected'
   | 'cash_or_other';
 
+export type CatchupReason =
+  | 'ready_to_send'
+  | 'stuck_his'
+  | 'missing_ofc_approve'
+  | 'missing_ep_close'
+  | 'missing_clinical'
+  | 'fdh_rejected';
+
 export interface DailyClaimMonitorEncounter {
   patientType: 'OPD' | 'IPD';
   vn: string;
@@ -32,6 +40,9 @@ export interface DailyClaimMonitorEncounter {
   mainDiagCount: number;
   chargeCount: number;
   hasCloseCode: boolean;
+  hasAuthCode: boolean;
+  authCode: string;
+  missingDrugDidCount: number;
   closeStatus: string;
   fdhStatus: string;
   fdhMessage: string;
@@ -39,6 +50,7 @@ export interface DailyClaimMonitorEncounter {
   repPaidAmount: number;
   stage: MonitorClaimStage;
   stageLabel: string;
+  catchupReason: CatchupReason | null;
   issues: string[];
 }
 
@@ -96,6 +108,11 @@ export interface DailyClaimMonitorSummary {
   repRejectedCount: number;
   cashOrOtherCount: number;
   closeRatePct: number;
+  unsentCount: number;
+  stuckHisCount: number;
+  missingOfcApproveCount: number;
+  catchupReadyCount: number;
+  missingDrugDidCount: number;
 }
 
 export interface DailyClaimMonitorResponse {
@@ -133,6 +150,62 @@ export function classifyFundGroup(hipdataCode: string, pttypeName: string): {
   return { fundGroup: 'OTHER', fundLabel: 'ชำระเงิน / อื่นๆ' };
 }
 
+export function classifyFdhMessageState(fdhStatus: string, fdhMessage: string): 'accepted' | 'rejected' | 'stuck_his' | 'no_claim' | 'unsent' {
+  const combined = `${fdhStatus} ${fdhMessage}`.trim();
+  const upper = combined.toUpperCase();
+
+  if (
+    upper.includes('REJECT') ||
+    upper.includes('DENY') ||
+    upper.includes('FAIL') ||
+    upper.includes('ERROR') ||
+    combined.includes('ปฏิเสธ') ||
+    combined.includes('ล้มเหลว') ||
+    combined.includes('ข้อมูลไม่สมบูรณ์') ||
+    combined.includes('ยกเลิกการเคลม') ||
+    combined.includes('ไม่ผ่าน')
+  ) {
+    return 'rejected';
+  }
+
+  if (combined.includes('ไม่ประสงค์เบิกสปสช')) {
+    return 'no_claim';
+  }
+
+  if (
+    combined.includes('บันทึกข้อมูลจาก his') ||
+    combined.includes('บันทึกข้อมูลจากhis')
+  ) {
+    return 'stuck_his';
+  }
+
+  if (combined.includes('ยังไม่พบข้อมูลใน fdh') || combined.includes('ยังไม่พบข้อมูลใน FDH')) {
+    return 'unsent';
+  }
+
+  if (
+    upper === 'SENT' ||
+    upper.includes('APPROVE') ||
+    upper.includes('PROCESS') ||
+    upper.includes('ACCEPT') ||
+    upper.includes('WAIT') ||
+    upper === 'Y' ||
+    upper === 'SUCCESS' ||
+    upper.includes('COMPLETE') ||
+    combined.includes('อนุมัติ') ||
+    combined.includes('ตัดรอบการเบิกจ่าย') ||
+    combined.includes('สปสช.รับข้อมูล') ||
+    combined.includes('ส่งข้อมูลเข้าสู่ระบบ FDH แล้ว') ||
+    combined.includes('ข้อมูลถูกส่งเข้าสู่ระบบ FDH แล้ว') ||
+    combined.includes('ส่งข้อมูลเข้าสู่ระบบ FDH เสร็จสมบูรณ์') ||
+    combined.includes('ส่งข้อมูลเข้าสู่ระบบ FDH สำเร็จ')
+  ) {
+    return 'accepted';
+  }
+
+  return 'unsent';
+}
+
 export function determineMonitorStage(params: {
   fundGroup: string;
   patientType: 'OPD' | 'IPD';
@@ -142,14 +215,17 @@ export function determineMonitorStage(params: {
   mainDiagCount: number;
   chargeCount: number;
   hasCloseCode: boolean;
+  hasAuthCode?: boolean;
+  missingDrugDidCount?: number;
   closeStatus: string;
   fdhStatus: string;
+  fdhMessage?: string;
   repStatus: string;
-}): { stage: MonitorClaimStage; stageLabel: string; issues: string[] } {
+}): { stage: MonitorClaimStage; stageLabel: string; catchupReason: CatchupReason | null; issues: string[] } {
   const issues: string[] = [];
 
   if (params.fundGroup === 'OTHER' && params.income <= 0) {
-    return { stage: 'cash_or_other', stageLabel: 'ไม่เข้าเงื่อนไขเคลม', issues: [] };
+    return { stage: 'cash_or_other', stageLabel: 'ไม่เข้าเงื่อนไขเคลม', catchupReason: null, issues: [] };
   }
 
   if (!/^\d{13}$/.test(params.cid)) issues.push('ไม่มีเลขบัตรประชาชน 13 หลัก');
@@ -158,55 +234,109 @@ export function determineMonitorStage(params: {
   if (params.chargeCount === 0) issues.push('ไม่มีรายการค่าใช้จ่าย');
   else if (params.income <= 0) issues.push('ยอดค่าใช้จ่ายเป็น 0');
   if (params.closeStatus === 'E') issues.push('ปิดสิทธิ์ NHSO ไม่สำเร็จ (Error)');
+  if ((params.missingDrugDidCount || 0) > 0) {
+    issues.push(`ยาขาดรหัส 24 หลัก (${params.missingDrugDidCount} รายการ — เสี่ยง C-565)`);
+  }
+  const missingOfcApprove =
+    params.patientType === 'OPD' &&
+    params.fundGroup === 'OFC' &&
+    params.hasAuthCode === false;
+  if (missingOfcApprove) {
+    issues.push('OFC ขาด Approve Code KTB (เสี่ยง C-305)');
+  }
 
   // Check REP outcome first (historical reconciliation)
   const repUpper = params.repStatus.toUpperCase();
   if (repUpper === 'REJECT' || repUpper === 'DENY' || repUpper === 'C') {
     issues.push('ติด C / ปฏิเสธจ่ายใน REP');
-    return { stage: 'rep_rejected', stageLabel: 'ติด C / ปฏิเสธจ่าย', issues };
+    return { stage: 'rep_rejected', stageLabel: 'ติด C / ปฏิเสธจ่าย', catchupReason: null, issues };
   }
   if (repUpper === 'PASS' || repUpper === 'PAID' || repUpper === 'A') {
-    return { stage: 'rep_passed', stageLabel: 'ผ่าน REP / ชดเชยแล้ว', issues };
+    return { stage: 'rep_passed', stageLabel: 'ผ่าน REP / ชดเชยแล้ว', catchupReason: null, issues };
   }
 
-  // Check FDH submission status
-  const fdhUpper = params.fdhStatus.toUpperCase();
-  if (
-    fdhUpper.includes('REJECT') ||
-    fdhUpper.includes('DENY') ||
-    fdhUpper.includes('FAIL') ||
-    fdhUpper.includes('ERROR')
-  ) {
-    issues.push(`FDH แจ้งไม่ผ่าน: ${params.fdhStatus}`);
-    return { stage: 'rep_rejected', stageLabel: 'ส่งไม่ผ่าน / รอแก้ไข', issues };
+  // Check FDH submission status (combining code/response + Thai status message)
+  const fdhState = classifyFdhMessageState(params.fdhStatus, params.fdhMessage || '');
+  if (fdhState === 'rejected') {
+    const label = params.fdhMessage || params.fdhStatus;
+    issues.push(`FDH แจ้งไม่ผ่าน: ${label}`);
+    return {
+      stage: 'rep_rejected',
+      stageLabel: 'ส่งไม่ผ่าน / รอแก้ไข',
+      catchupReason: params.fundGroup === 'OTHER' ? null : 'fdh_rejected',
+      issues,
+    };
   }
-  if (
-    fdhUpper === 'SENT' ||
-    fdhUpper.includes('APPROVE') ||
-    fdhUpper.includes('PROCESS') ||
-    fdhUpper.includes('ACCEPT') ||
-    fdhUpper.includes('WAIT') ||
-    fdhUpper === 'Y' ||
-    fdhUpper === 'SUCCESS'
-  ) {
-    return { stage: 'sent', stageLabel: 'ส่งเคลมแล้ว (FDH)', issues };
+  if (fdhState === 'accepted') {
+    return { stage: 'sent', stageLabel: 'ส่งเคลมแล้ว (FDH)', catchupReason: null, issues };
+  }
+  if (fdhState === 'no_claim') {
+    return { stage: 'cash_or_other', stageLabel: 'ไม่ประสงค์เบิก สปสช.', catchupReason: null, issues };
   }
 
   if (params.fundGroup === 'OTHER') {
-    return { stage: 'cash_or_other', stageLabel: 'ชำระเงิน / สิทธิอื่น', issues };
+    return { stage: 'cash_or_other', stageLabel: 'ชำระเงิน / สิทธิอื่น', catchupReason: null, issues };
+  }
+
+  if (fdhState === 'stuck_his') {
+    if (!issues.includes('ค้างสถานะ: บันทึกข้อมูลจาก his (ยังไม่ส่งถึง FDH)')) {
+      issues.push('ค้างสถานะ: บันทึกข้อมูลจาก his (ยังไม่ถึงขั้น สปสช.รับข้อมูล)');
+    }
+    return {
+      stage: missingOfcApprove || params.diagCount === 0 || params.chargeCount === 0 || params.income <= 0 ? 'incomplete' : 'ready',
+      stageLabel: 'ค้างส่ง (บันทึกจาก HIS)',
+      catchupReason: missingOfcApprove ? 'missing_ofc_approve' : 'stuck_his',
+      issues,
+    };
   }
 
   // Clinical / Billing completeness errors
-  if (issues.length > 0) {
-    return { stage: 'incomplete', stageLabel: 'ข้อมูลไม่ครบ / ติด Error', issues };
+  const hasBlockingClinicalIssue =
+    !/^\d{13}$/.test(params.cid) ||
+    params.diagCount === 0 ||
+    params.mainDiagCount === 0 ||
+    params.chargeCount === 0 ||
+    params.income <= 0 ||
+    params.closeStatus === 'E';
+
+  if (missingOfcApprove) {
+    return {
+      stage: 'incomplete',
+      stageLabel: 'ขาด Approve Code (OFC)',
+      catchupReason: 'missing_ofc_approve',
+      issues,
+    };
   }
 
-  // OPD UCS/OFC/LGO requires close right EP code (SSS does not require NHSO close right)
-  if (params.patientType === 'OPD' && params.fundGroup !== 'SSS' && !params.hasCloseCode) {
-    return { stage: 'pending_close', stageLabel: 'รอปิดสิทธิ์ NHSO', issues: ['ยังไม่มีรหัสปิดสิทธิ์ (EP)'] };
+  if (hasBlockingClinicalIssue || issues.length > 0 && params.missingDrugDidCount && !params.diagCount) {
+    return {
+      stage: 'incomplete',
+      stageLabel: 'ข้อมูลไม่ครบ / ติด Error',
+      catchupReason: 'missing_clinical',
+      issues,
+    };
   }
 
-  return { stage: 'ready', stageLabel: 'พร้อมส่งเคลม', issues: [] };
+  // OPD UCS/LGO requires close right EP code (OFC checks Approve Code above, SSS does not require NHSO close right)
+  if (params.patientType === 'OPD' && (params.fundGroup === 'UCS' || params.fundGroup === 'LGO') && !params.hasCloseCode) {
+    return {
+      stage: 'pending_close',
+      stageLabel: 'รอปิดสิทธิ์ NHSO',
+      catchupReason: 'missing_ep_close',
+      issues: [...issues, 'ยังไม่มีรหัสปิดสิทธิ์ (EP)'],
+    };
+  }
+
+  if (hasBlockingClinicalIssue) {
+    return { stage: 'incomplete', stageLabel: 'ข้อมูลไม่ครบ / ติด Error', catchupReason: 'missing_clinical', issues };
+  }
+
+  return {
+    stage: 'ready',
+    stageLabel: 'พร้อมส่งเคลม',
+    catchupReason: 'ready_to_send',
+    issues,
+  };
 }
 
 export async function getDailyClaimMonitor(options: {
@@ -247,6 +377,24 @@ export async function getDailyClaimMonitor(options: {
            (SELECT COUNT(*) FROM ovstdiag od WHERE od.vn = o.vn) AS diag_count,
            (SELECT COUNT(*) FROM ovstdiag od WHERE od.vn = o.vn AND od.diagtype = '1') AS main_diag_count,
            (SELECT COUNT(*) FROM opitemrece oi WHERE oi.vn = o.vn) AS charge_count,
+           (
+             SELECT COUNT(*)
+             FROM opitemrece oi
+             JOIN drugitems di ON di.icode = oi.icode
+             LEFT JOIN s_drugitems sdi ON sdi.icode = oi.icode
+             WHERE oi.vn = o.vn
+               AND COALESCE(NULLIF(TRIM(sdi.did), ''), NULLIF(TRIM(di.did), ''), '') = ''
+           ) AS missing_drug_did_count,
+           CASE WHEN EXISTS (
+             SELECT 1 FROM visit_pttype vp WHERE vp.vn = o.vn AND TRIM(IFNULL(vp.auth_code, '')) <> ''
+           ) OR EXISTS (
+             SELECT 1 FROM authenhos ah WHERE ah.vn = o.vn AND TRIM(IFNULL(ah.claim_code, '')) <> ''
+           ) THEN 1 ELSE 0 END AS has_auth_code,
+           COALESCE(
+             (SELECT TRIM(vp.auth_code) FROM visit_pttype vp WHERE vp.vn = o.vn AND TRIM(IFNULL(vp.auth_code, '')) <> '' LIMIT 1),
+             (SELECT TRIM(ah.claim_code) FROM authenhos ah WHERE ah.vn = o.vn AND TRIM(IFNULL(ah.claim_code, '')) <> '' LIMIT 1),
+             ''
+           ) AS auth_code,
            CASE WHEN EXISTS (
              SELECT 1 FROM nhso_confirm_privilege ncp WHERE ncp.vn = o.vn AND ncp.nhso_status = 'Y' AND ncp.nhso_authen_code REGEXP '^EP'
            ) OR EXISTS (
@@ -311,10 +459,36 @@ export async function getDailyClaimMonitor(options: {
            (SELECT COUNT(*) FROM iptdiag idg WHERE idg.an = i.an) AS diag_count,
            (SELECT COUNT(*) FROM iptdiag idg WHERE idg.an = i.an AND idg.diagtype = '1') AS main_diag_count,
            (SELECT COUNT(*) FROM opitemrece oi WHERE oi.an = i.an) AS charge_count,
+           (
+             SELECT COUNT(*)
+             FROM opitemrece oi
+             JOIN drugitems di ON di.icode = oi.icode
+             LEFT JOIN s_drugitems sdi ON sdi.icode = oi.icode
+             WHERE oi.an = i.an
+               AND COALESCE(NULLIF(TRIM(sdi.did), ''), NULLIF(TRIM(di.did), ''), '') = ''
+           ) AS missing_drug_did_count,
+           1 AS has_auth_code,
+           COALESCE(
+             (SELECT TRIM(ah.claim_code) FROM authenhos ah WHERE ah.vn IN (i.vn, i.an) AND TRIM(IFNULL(ah.claim_code, '')) <> '' LIMIT 1),
+             (SELECT TRIM(vp.auth_code) FROM visit_pttype vp WHERE vp.vn = i.vn AND TRIM(IFNULL(vp.auth_code, '')) <> '' LIMIT 1),
+             ''
+           ) AS auth_code,
            1 AS has_close_code,
            'Y' AS close_status,
-           '' AS hos_fdh_status,
-           '' AS hos_fdh_message
+           COALESCE((
+             SELECT fcs.fdh_claim_status_response
+             FROM fdh_claim_status fcs
+             WHERE fcs.vn IN (i.vn, i.an)
+             ORDER BY fcs.fdh_claim_status_id DESC
+             LIMIT 1
+           ), '') AS hos_fdh_status,
+           COALESCE((
+             SELECT fcs.fdh_claim_status_message
+             FROM fdh_claim_status fcs
+             WHERE fcs.vn IN (i.vn, i.an)
+             ORDER BY fcs.fdh_claim_status_id DESC
+             LIMIT 1
+           ), '') AS hos_fdh_message
          FROM ipt i
          LEFT JOIN patient pt ON pt.hn = i.hn
          LEFT JOIN pttype ptt ON ptt.pttype = i.pttype
@@ -444,6 +618,9 @@ export async function getDailyClaimMonitor(options: {
       const mainDiagCount = num(r.main_diag_count);
       const chargeCount = num(r.charge_count);
       const hasCloseCode = yes(r.has_close_code);
+      const hasAuthCode = yes(r.has_auth_code);
+      const authCode = text(r.auth_code);
+      const missingDrugDidCount = num(r.missing_drug_did_count);
       const closeStatus = text(r.close_status);
       const cid = text(r.cid);
 
@@ -454,7 +631,7 @@ export async function getDailyClaimMonitor(options: {
       const repStatus = repInfo?.status || '';
       const repPaidAmount = repInfo?.paidAmount || 0;
 
-      const { stage, stageLabel, issues } = determineMonitorStage({
+      const { stage, stageLabel, catchupReason, issues } = determineMonitorStage({
         fundGroup,
         patientType,
         income,
@@ -463,8 +640,11 @@ export async function getDailyClaimMonitor(options: {
         mainDiagCount,
         chargeCount,
         hasCloseCode,
+        hasAuthCode,
+        missingDrugDidCount,
         closeStatus,
         fdhStatus,
+        fdhMessage,
         repStatus,
       });
 
@@ -491,6 +671,9 @@ export async function getDailyClaimMonitor(options: {
         mainDiagCount,
         chargeCount,
         hasCloseCode,
+        hasAuthCode,
+        authCode,
+        missingDrugDidCount,
         closeStatus,
         fdhStatus,
         fdhMessage,
@@ -498,6 +681,7 @@ export async function getDailyClaimMonitor(options: {
         repPaidAmount,
         stage,
         stageLabel,
+        catchupReason,
         issues,
       });
     }
@@ -519,6 +703,11 @@ export async function getDailyClaimMonitor(options: {
       repRejectedCount: 0,
       cashOrOtherCount: 0,
       closeRatePct: 0,
+      unsentCount: 0,
+      stuckHisCount: 0,
+      missingOfcApproveCount: 0,
+      catchupReadyCount: 0,
+      missingDrugDidCount: 0,
     };
 
     const fundMap = new Map<string, DailyClaimFundSummary>();
@@ -534,6 +723,12 @@ export async function getDailyClaimMonitor(options: {
       summary.totalIncome += enc.income;
       summary.totalClaimable += enc.claimableAmount;
       summary.totalRepPaid += enc.repPaidAmount;
+
+      if (enc.catchupReason) summary.unsentCount++;
+      if (enc.catchupReason === 'stuck_his') summary.stuckHisCount++;
+      if (enc.catchupReason === 'missing_ofc_approve') summary.missingOfcApproveCount++;
+      if (enc.catchupReason === 'ready_to_send' || enc.catchupReason === 'stuck_his') summary.catchupReadyCount++;
+      if (enc.missingDrugDidCount > 0 && enc.fundGroup !== 'OTHER') summary.missingDrugDidCount++;
 
       if (enc.patientType === 'OPD' && enc.fundGroup !== 'OTHER' && enc.fundGroup !== 'SSS') {
         opdClaimableTargetCount++;

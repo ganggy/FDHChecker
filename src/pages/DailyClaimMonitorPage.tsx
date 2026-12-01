@@ -11,6 +11,14 @@ export type MonitorClaimStage =
   | 'rep_rejected'
   | 'cash_or_other';
 
+export type CatchupReason =
+  | 'ready_to_send'
+  | 'stuck_his'
+  | 'missing_ofc_approve'
+  | 'missing_ep_close'
+  | 'missing_clinical'
+  | 'fdh_rejected';
+
 export interface DailyClaimMonitorEncounter {
   patientType: 'OPD' | 'IPD';
   vn: string;
@@ -34,6 +42,9 @@ export interface DailyClaimMonitorEncounter {
   mainDiagCount: number;
   chargeCount: number;
   hasCloseCode: boolean;
+  hasAuthCode: boolean;
+  authCode: string;
+  missingDrugDidCount: number;
   closeStatus: string;
   fdhStatus: string;
   fdhMessage: string;
@@ -41,6 +52,7 @@ export interface DailyClaimMonitorEncounter {
   repPaidAmount: number;
   stage: MonitorClaimStage;
   stageLabel: string;
+  catchupReason: CatchupReason | null;
   issues: string[];
 }
 
@@ -98,6 +110,11 @@ export interface DailyClaimMonitorSummary {
   repRejectedCount: number;
   cashOrOtherCount: number;
   closeRatePct: number;
+  unsentCount: number;
+  stuckHisCount: number;
+  missingOfcApproveCount: number;
+  catchupReadyCount: number;
+  missingDrugDidCount: number;
 }
 
 export interface DailyClaimMonitorResponse {
@@ -145,8 +162,12 @@ export const DailyClaimMonitorPage: React.FC = () => {
   const [patientType, setPatientType] = useState<string>('ALL');
 
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<'encounters' | 'funds' | 'departments' | 'history'>('encounters');
+  const [activeTab, setActiveTab] = useState<'encounters' | 'catchup' | 'funds' | 'departments' | 'history'>('encounters');
   const [stageFilter, setStageFilter] = useState<string>('ALL');
+  const [catchupFilter, setCatchupFilter] = useState<string>('ALL');
+  const [selectedCatchupVns, setSelectedCatchupVns] = useState<string[]>([]);
+  const [submittingCatchup, setSubmittingCatchup] = useState<boolean>(false);
+  const [catchupResult, setCatchupResult] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
 
@@ -242,6 +263,115 @@ export const DailyClaimMonitorPage: React.FC = () => {
       return true;
     });
   }, [data?.encounters, stageFilter, deptFilter, searchTerm]);
+
+  const catchupEncounters = useMemo(() => {
+    if (!data?.encounters) return [];
+    return data.encounters.filter((enc) => enc.catchupReason != null);
+  }, [data?.encounters]);
+
+  const filteredCatchupEncounters = useMemo(() => {
+    return catchupEncounters.filter((enc) => {
+      if (catchupFilter !== 'ALL' && enc.catchupReason !== catchupFilter) return false;
+      if (deptFilter !== 'ALL' && (enc.departmentCode || enc.departmentName) !== deptFilter) return false;
+      if (searchTerm.trim()) {
+        const q = searchTerm.trim().toLowerCase();
+        const hit =
+          enc.hn.toLowerCase().includes(q) ||
+          enc.vn.toLowerCase().includes(q) ||
+          enc.an.toLowerCase().includes(q) ||
+          enc.patientName.toLowerCase().includes(q) ||
+          enc.pttypeName.toLowerCase().includes(q) ||
+          enc.issues.some((i) => i.toLowerCase().includes(q));
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [catchupEncounters, catchupFilter, deptFilter, searchTerm]);
+
+  const sendableCatchupVns = useMemo(
+    () =>
+      filteredCatchupEncounters
+        .filter((e) => e.patientType === 'OPD' && (e.catchupReason === 'ready_to_send' || e.catchupReason === 'stuck_his'))
+        .map((e) => e.vn)
+        .filter(Boolean),
+    [filteredCatchupEncounters],
+  );
+
+  const visibleSelectedCatchupVns = useMemo(() => {
+    const allowed = new Set(sendableCatchupVns);
+    return selectedCatchupVns.filter((vn) => allowed.has(vn));
+  }, [selectedCatchupVns, sendableCatchupVns]);
+
+  const toggleCatchupVn = (vn: string) => {
+    setSelectedCatchupVns((prev) => (prev.includes(vn) ? prev.filter((item) => item !== vn) : [...prev, vn]));
+  };
+
+  const toggleSelectAllSendableCatchup = () => {
+    if (sendableCatchupVns.length === 0) return;
+    const allSelected = sendableCatchupVns.every((vn) => visibleSelectedCatchupVns.includes(vn));
+    setSelectedCatchupVns(allSelected ? [] : sendableCatchupVns);
+  };
+
+  const handleSubmitCatchupVns = async () => {
+    if (visibleSelectedCatchupVns.length === 0) return;
+    if (!window.confirm(
+      `ยืนยันส่งเก็บตก ${visibleSelectedCatchupVns.length} Visit (OPD) เข้าสู่ระบบ FDH ผ่าน API?\n\nระบบจะอัปเดตสถานะ FDH หลังส่งเสร็จโดยอัตโนมัติ`,
+    )) return;
+
+    setSubmittingCatchup(true);
+    setCatchupResult(null);
+    let totalSubmitted = 0;
+    const submittedVns: string[] = [];
+    try {
+      const batchSize = 50;
+      for (let i = 0; i < visibleSelectedCatchupVns.length; i += batchSize) {
+        const chunkVns = visibleSelectedCatchupVns.slice(i, i + batchSize);
+        const uucByVn = Object.fromEntries(chunkVns.map((vn) => [vn, '1']));
+        const res = await fetch('/api/fdh/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            vns: chunkVns,
+            patientType: 'OPD',
+            profile: 'standard',
+            uucByVn,
+            confirm: true,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.success) {
+          const detail = Array.isArray(json.validation?.errors) && json.validation.errors.length > 0
+            ? `: ${String(json.validation.errors[0]?.message || '')}`
+            : '';
+          throw new Error((json.error || json.message || 'ส่งข้อมูลไป FDH API ไม่สำเร็จ') + detail);
+        }
+        totalSubmitted += Number(json.submittedVisits || chunkVns.length);
+        submittedVns.push(...chunkVns);
+      }
+
+      if (submittedVns.length > 0) {
+        await fetch('/api/fdh/track-vns', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ vns: submittedVns }),
+        }).catch(() => undefined);
+      }
+
+      setCatchupResult({
+        kind: 'success',
+        text: `✅ ส่งเก็บตก FDH สำเร็จ ${totalSubmitted} Visit และอัปเดตสถานะเรียบร้อยแล้ว`,
+      });
+      setSelectedCatchupVns([]);
+      await fetchOverview();
+    } catch (err) {
+      setCatchupResult({
+        kind: 'error',
+        text: `⚠️ ${err instanceof Error ? err.message : 'ส่งข้อมูลเก็บตกไม่สำเร็จ'}`,
+      });
+    } finally {
+      setSubmittingCatchup(false);
+    }
+  };
 
   const handleExportExcel = () => {
     if (!data) return;
@@ -448,13 +578,15 @@ export const DailyClaimMonitorPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="dcm-kpi-card kpi-ready" onClick={() => { setActiveTab('encounters'); setStageFilter('ready'); }}>
+            <div className="dcm-kpi-card kpi-ready" onClick={() => { setActiveTab('catchup'); setCatchupFilter('ALL'); }}>
               <div className="kpi-top">
-                <span className="kpi-title">พร้อมส่งเคลม</span>
-                <span className="kpi-icon">✅</span>
+                <span className="kpi-title">ค้างส่ง / เก็บตก FDH</span>
+                <span className="kpi-icon">🚀</span>
               </div>
-              <div className="kpi-num text-primary">{formatNumber(data.summary.readyCount)} <small>เคส</small></div>
-              <div className="kpi-sub">ข้อมูล Diag/Charge/ปิดสิทธิ์ ครบถ้วน</div>
+              <div className="kpi-num text-primary">{formatNumber(data.summary.unsentCount)} <small>เคส</small></div>
+              <div className="kpi-sub">
+                พร้อมส่ง: <strong>{formatNumber(data.summary.catchupReadyCount)}</strong> | OFC ขาด KTB: <strong className="text-warn">{formatNumber(data.summary.missingOfcApproveCount)}</strong>
+              </div>
             </div>
 
             <div className="dcm-kpi-card kpi-sent" onClick={() => { setActiveTab('encounters'); setStageFilter('sent'); }}>
@@ -534,6 +666,13 @@ export const DailyClaimMonitorPage: React.FC = () => {
               onClick={() => setActiveTab('encounters')}
             >
               📋 รายการเคสทั้งหมด ({filteredEncounters.length})
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'catchup' ? 'active' : ''}
+              onClick={() => setActiveTab('catchup')}
+            >
+              🚀 เก็บตกค้างส่ง FDH ({catchupEncounters.length})
             </button>
             <button
               type="button"
@@ -685,7 +824,148 @@ export const DailyClaimMonitorPage: React.FC = () => {
             </div>
           )}
 
-          {/* Tab 2: Fund Breakdown */}
+          {/* Tab 2: Unsent Catch-up Queue */}
+          {activeTab === 'catchup' && (
+            <div className="dcm-tab-pane">
+              <div className="dcm-table-controls" style={{ flexWrap: 'wrap', gap: 10 }}>
+                <div className="dcm-search-input">
+                  <span>🔎</span>
+                  <input
+                    type="text"
+                    placeholder="ค้นหา HN, VN, ชื่อ-สกุล หรือสาเหตุ..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                  />
+                </div>
+                <select value={catchupFilter} onChange={(e) => setCatchupFilter(e.target.value)}>
+                  <option value="ALL">ทุกสาเหตุค้างส่ง ({catchupEncounters.length})</option>
+                  <option value="ready_to_send">✅ พร้อมส่ง FDH ทันที ({catchupEncounters.filter((e) => e.catchupReason === 'ready_to_send').length})</option>
+                  <option value="stuck_his">⏳ ค้างบันทึกจาก HIS ({catchupEncounters.filter((e) => e.catchupReason === 'stuck_his').length})</option>
+                  <option value="missing_ofc_approve">🏦 OFC ขาด Approve Code KTB ({catchupEncounters.filter((e) => e.catchupReason === 'missing_ofc_approve').length})</option>
+                  <option value="missing_ep_close">🪪 รอปิดสิทธิ์ NHSO EP ({catchupEncounters.filter((e) => e.catchupReason === 'missing_ep_close').length})</option>
+                  <option value="missing_clinical">🩺 ข้อมูลคลินิก/ค่าใช้จ่ายไม่ครบ ({catchupEncounters.filter((e) => e.catchupReason === 'missing_clinical').length})</option>
+                  <option value="fdh_rejected">🔴 FDH ปฏิเสธ/ไม่สมบูรณ์ ({catchupEncounters.filter((e) => e.catchupReason === 'fdh_rejected').length})</option>
+                </select>
+                {sendableCatchupVns.length > 0 && (
+                  <button
+                    type="button"
+                    className="dcm-btn-refresh"
+                    onClick={toggleSelectAllSendableCatchup}
+                  >
+                    {sendableCatchupVns.every((vn) => visibleSelectedCatchupVns.includes(vn))
+                      ? `ยกเลิกเลือกทั้งหมด (${sendableCatchupVns.length})`
+                      : `☑️ เลือกเคสพร้อมส่งทั้งหมด (${sendableCatchupVns.length})`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="dcm-btn-excel"
+                  disabled={submittingCatchup || visibleSelectedCatchupVns.length === 0}
+                  onClick={() => void handleSubmitCatchupVns()}
+                >
+                  {submittingCatchup
+                    ? '⏳ กำลังส่ง FDH...'
+                    : `🚀 ส่ง FDH เก็บตกที่เลือก (${visibleSelectedCatchupVns.length})`}
+                </button>
+              </div>
+
+              {catchupResult && (
+                <div className={catchupResult.kind === 'error' ? 'dcm-alert-error' : 'alert alert-success'} style={{ marginBottom: 12 }}>
+                  {catchupResult.text}
+                </div>
+              )}
+
+              <div className="dcm-table-wrap">
+                <table className="dcm-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 40, textAlign: 'center' }}>เลือก</th>
+                      <th>ประเภท</th>
+                      <th>วัน-เวลา</th>
+                      <th>VN / AN</th>
+                      <th>HN / ชื่อผู้ป่วย</th>
+                      <th>สิทธิ / กองทุน</th>
+                      <th className="text-right">ยอดค่ารักษา</th>
+                      <th className="text-center">สถานะ FDH เดิม</th>
+                      <th>สาเหตุค้างส่ง / แนวทางแก้ไข</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredCatchupEncounters.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="dcm-no-data">✅ ไม่พบรายการค้างส่ง FDH ในช่วงวันที่นี้</td>
+                      </tr>
+                    ) : (
+                      filteredCatchupEncounters.slice(0, 500).map((enc) => {
+                        const canSubmitOpd =
+                          enc.patientType === 'OPD' &&
+                          (enc.catchupReason === 'ready_to_send' || enc.catchupReason === 'stuck_his');
+                        const reasonLabel =
+                          enc.catchupReason === 'ready_to_send' ? '✅ พร้อมส่ง API ทันที'
+                          : enc.catchupReason === 'stuck_his' ? '⏳ ค้างบันทึกจาก HIS'
+                          : enc.catchupReason === 'missing_ofc_approve' ? '🏦 OFC ขาด Approve Code KTB'
+                          : enc.catchupReason === 'missing_ep_close' ? '🪪 รอปิดสิทธิ์ NHSO (EP)'
+                          : enc.catchupReason === 'fdh_rejected' ? '🔴 FDH ปฏิเสธ/ไม่สมบูรณ์'
+                          : '🩺 ข้อมูลคลินิกไม่ครบ';
+                        return (
+                          <tr key={`catchup-${enc.patientType}-${enc.an || enc.vn}`} className={`row-stage-${enc.stage}`}>
+                            <td className="text-center">
+                              {canSubmitOpd ? (
+                                <input
+                                  type="checkbox"
+                                  checked={visibleSelectedCatchupVns.includes(enc.vn)}
+                                  onChange={() => toggleCatchupVn(enc.vn)}
+                                />
+                              ) : (
+                                <span className="text-muted">-</span>
+                              )}
+                            </td>
+                            <td>
+                              <span className={`type-badge type-${enc.patientType.toLowerCase()}`}>{enc.patientType}</span>
+                            </td>
+                            <td className="nowrap">
+                              <div>{enc.serviceDate}</div>
+                              <small className="text-muted">{enc.serviceTime}</small>
+                            </td>
+                            <td className="nowrap">
+                              <code>{enc.an || enc.vn}</code>
+                              {enc.an && <div><small className="text-muted">VN: {enc.vn}</small></div>}
+                            </td>
+                            <td>
+                              <div><strong>{enc.hn}</strong></div>
+                              <div>{enc.patientName}</div>
+                            </td>
+                            <td>
+                              <div><span className={`fund-badge fund-${enc.fundGroup.toLowerCase()}`}>{enc.fundGroup}</span></div>
+                              <small className="text-muted">{enc.pttype} - {enc.pttypeName}</small>
+                            </td>
+                            <td className="text-right nowrap">
+                              <strong>{formatCurrency(enc.income)}</strong>
+                            </td>
+                            <td className="text-center">
+                              <small className="text-muted">{enc.fdhMessage || enc.fdhStatus || 'ยังไม่พบใน FDH'}</small>
+                            </td>
+                            <td>
+                              <div><strong>{reasonLabel}</strong></div>
+                              {enc.issues.length > 0 && (
+                                <ul className="dcm-issue-list">
+                                  {enc.issues.map((iss, i) => (
+                                    <li key={i}>{iss}</li>
+                                  ))}
+                                </ul>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Tab 3: Fund Breakdown */}
           {activeTab === 'funds' && (
             <div className="dcm-tab-pane">
               <div className="dcm-table-wrap">

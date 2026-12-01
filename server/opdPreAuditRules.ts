@@ -140,6 +140,44 @@ export const evaluateOpdPreAudit = (row: Record<string, unknown>): OpdPreAuditIs
     });
   }
 
+  // กฎลดติด C เพิ่มเติมจากสถิติ REP จริง:
+  // 1) C-305: สิทธิ OFC (ข้าราชการจ่ายตรง ไม่รวม LGO) ต้องมี Approve Code KTB/EDC
+  const isOfcOnly = hipdataCode === 'OFC' || hipdataCode === 'CSCD'
+    || (/\b(ofc|cscd)\b|ข้าราชการ|เบิกจ่ายตรง/.test(fundText) && !/\blgo\b|อปท|องค์กรปกครองส่วนท้องถิ่น/.test(fundText));
+  const hasAuthOrApproveField =
+    row.approve_code !== undefined || row.current_auth_code !== undefined || row.authen_code !== undefined;
+  const authOrApproveValue = String(row.approve_code ?? row.current_auth_code ?? row.authen_code ?? '').trim();
+  if (isOfcOnly && hasAuthOrApproveField && !authOrApproveValue) {
+    issues.push({
+      code: 'OPD-C305',
+      message: 'สิทธิ OFC ขาด Approve Code KTB/EDC — เสี่ยงติด C-305 (ให้นำเข้า Approve Code KTB ก่อนส่งออก)',
+      severity: 'blocking',
+    });
+  }
+
+  // 2) C-565: รายการยาไม่มีรหัสยา 24 หลัก (drugitems.did) ใน HOSxP
+  const missingDrugDidCount = count(row.missing_drug_did_count);
+  if (missingDrugDidCount > 0) {
+    issues.push({
+      code: 'OPD-C565',
+      message: `พบยา ${missingDrugDidCount} รายการที่ยังไม่มีรหัส 24 หลัก (drugitems.did) ใน HOSxP — เสี่ยงติด C-565`,
+      severity: 'blocking',
+    });
+  }
+
+  // 3) C-804: สิทธิ UCS/WEL ที่เข้าเกณฑ์เบิกแต่ยังไม่มีรหัสปิดสิทธิ์ EP
+  const isUcsWel = hipdataCode === 'UCS' || hipdataCode === 'WEL' || /บัตรทอง/.test(fundText);
+  if (isUcsWel && row.has_close !== undefined && !enabled(row.has_close) && enabled(row.is_special_fund ?? row.isPotentialClaim ?? true)) {
+    const closeCheckRequested = row.has_close !== undefined && (row.requires_close_ep === undefined || enabled(row.requires_close_ep));
+    if (closeCheckRequested && (row.requires_close_ep !== undefined || enabled(row.has_authen))) {
+      issues.push({
+        code: 'OPD-C804',
+        message: 'สิทธิ UCS/WEL ยังไม่มีรหัสปิดสิทธิ์ NHSO (EP) — เสี่ยงติด C-804',
+        severity: 'warning',
+      });
+    }
+  }
+
   return issues;
 };
 

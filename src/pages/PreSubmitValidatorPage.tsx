@@ -44,6 +44,11 @@ const ISSUE_FILE_MAP: Record<string, string[]> = {
   'OPD-DX01': ['ODX'],
   'OPD-DX02': ['ODX'],
   'OPD-DX03': ['ODX'],
+  'ER-OFC-APPROVE': ['INS'],
+  'OPD-C305': ['INS'],
+  'ER-C565': ['DRU'],
+  'OPD-C565': ['DRU'],
+  'OPD-C804': ['INS'],
 };
 
 const FILE_LABELS: Record<string, string> = {
@@ -100,9 +105,14 @@ const ISSUE_LABELS: Record<string, string> = {
   'OPD-DX01': 'รหัสวินิจฉัยกลุ่ม S มีน้อยกว่า 5 หลัก',
   'OPD-DX02': 'วินิจฉัยอุบัติเหตุ/บาดเจ็บ (S/T) ขาดรหัสสาเหตุภายนอก (V,W,X,Y) (C-232)',
   'OPD-DX03': 'ห้ามใช้รหัสสาเหตุภายนอก (V,W,X,Y) เป็นโรคหลัก (PDX) (C-801)',
+  'ER-OFC-APPROVE': 'OFC ขาด Approve Code KTB/EDC (เสี่ยงติด C-305)',
+  'OPD-C305': 'OFC ขาด Approve Code KTB/EDC (เสี่ยงติด C-305)',
+  'ER-C565': 'รายการยาขาดรหัส 24 หลัก drugitems.did (เสี่ยงติด C-565)',
+  'OPD-C565': 'รายการยาขาดรหัส 24 หลัก drugitems.did (เสี่ยงติด C-565)',
+  'OPD-C804': 'สิทธิ UCS/WEL ยังไม่มีรหัสปิดสิทธิ์ EP (เสี่ยงติด C-804)',
 };
 
-const OPD_BLOCKING_CODES = new Set(['OPD-LAB01', 'OPD-CHG01', 'OPD-CHG03', 'OPD-CHG04', 'OPD-CHG05', 'OPD-DRU01', 'OPD-TM01', 'ER-853']);
+const OPD_BLOCKING_CODES = new Set(['OPD-LAB01', 'OPD-CHG01', 'OPD-CHG03', 'OPD-CHG04', 'OPD-CHG05', 'OPD-DRU01', 'OPD-TM01', 'ER-853', 'OPD-C305', 'ER-OFC-APPROVE', 'OPD-C565', 'ER-C565']);
 const extractIssueCode = (issue: string) => issue.split(':')[0]?.trim() || issue.trim();
 const isCritical = (issue: string) => {
   const code = extractIssueCode(issue);

@@ -102,3 +102,33 @@ test('OPD audit catches secondary S/T injury lacking V/W/X/Y and blocks V/W/X/Y 
   });
   assert.equal(externalAsPdx.some((i) => i.code === 'OPD-DX03' && i.severity === 'blocking'), true);
 });
+
+test('OPD audit catches REP C-305 (OFC missing approve code), C-565 (missing drug did), and C-804 (UCS missing EP)', () => {
+  const ofcMissingApprove = evaluateOpdPreAudit({
+    has_provider: 1,
+    has_clinical_note: 1,
+    hipdata_code: 'OFC',
+    approve_code: '',
+    missing_drug_did_count: 2,
+  });
+  assert.equal(ofcMissingApprove.some((i) => i.code === 'OPD-C305' && i.severity === 'blocking'), true);
+  assert.equal(ofcMissingApprove.some((i) => i.code === 'OPD-C565' && i.severity === 'blocking'), true);
+
+  const lgoNoApprove = evaluateOpdPreAudit({
+    has_provider: 1,
+    has_clinical_note: 1,
+    hipdata_code: 'LGO',
+    approve_code: '',
+    missing_drug_did_count: 0,
+  });
+  assert.equal(lgoNoApprove.some((i) => i.code === 'OPD-C305'), false);
+
+  const ucsMissingClose = evaluateOpdPreAudit({
+    has_provider: 1,
+    has_clinical_note: 1,
+    hipdata_code: 'UCS',
+    has_authen: 1,
+    has_close: 0,
+  });
+  assert.equal(ucsMissingClose.some((i) => i.code === 'OPD-C804' && i.severity === 'warning'), true);
+});

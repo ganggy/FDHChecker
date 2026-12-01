@@ -2797,6 +2797,14 @@ export const getCheckData = async (
         ) as close_status,
 
         
+        (
+          SELECT COUNT(*)
+          FROM opitemrece oo_did
+          JOIN drugitems di_did ON di_did.icode = oo_did.icode
+          LEFT JOIN s_drugitems sdi_did ON sdi_did.icode = oo_did.icode
+          WHERE oo_did.vn = ovst.vn
+            AND COALESCE(NULLIF(TRIM(sdi_did.did), ''), NULLIF(TRIM(di_did.did), ''), '') = ''
+        ) AS missing_drug_did_count,
         CASE WHEN (pttype.name LIKE '%อุบัติเหตุ%' OR ovst.pt_subtype = '7') THEN 'OP AE' ELSE '' END as project_code
         
       FROM ovst
@@ -3319,7 +3327,15 @@ export const getEligibleVisits = async (
          WHERE prev_o.hn = ovst.hn
            AND prev_o.vn <> ovst.vn
            AND REPLACE(UPPER(prev_dx.icd10), '.', '') IN ('Z515', 'Z718')
-        ) as prior_palliative_date
+        ) as prior_palliative_date,
+        (
+          SELECT COUNT(*)
+          FROM opitemrece oo_did
+          JOIN drugitems di_did ON di_did.icode = oo_did.icode
+          LEFT JOIN s_drugitems sdi_did ON sdi_did.icode = oo_did.icode
+          WHERE oo_did.vn = ovst.vn
+            AND COALESCE(NULLIF(TRIM(sdi_did.did), ''), NULLIF(TRIM(di_did.did), ''), '') = ''
+        ) AS missing_drug_did_count
 
       FROM ovst
       LEFT JOIN patient pt ON ovst.hn = pt.hn

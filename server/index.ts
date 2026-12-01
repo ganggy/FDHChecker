@@ -3000,7 +3000,11 @@ app.all('/api/hosxp/eligible-visits', async (req, res) => {
       const palliativeAuthenReady = !item.an && hasPalliativeAuthenReady(item);
 
       if (!item.an && isWaitingOfcApprove(item)) {
-        issues.push('ER-OFC-APPROVE: รอ Approve code OFC (นำเข้าและบันทึกรหัสก่อนส่งออก)');
+        issues.push('ER-OFC-APPROVE: รอ Approve code OFC (นำเข้า Approve Code KTB ก่อนส่งออก — ป้องกันติด C-305)');
+        if (status === 'ready') status = 'pending';
+      }
+      if (Number(item.missing_drug_did_count || 0) > 0) {
+        issues.push(`ER-C565: พบยา ${Number(item.missing_drug_did_count)} รายการขาดรหัส 24 หลัก (drugitems.did) ใน HOSxP — เสี่ยงติด C-565`);
         if (status === 'ready') status = 'pending';
       }
       // OFC requires approval; LGO does not require approval code; neither requires NHSO EP close-right.

@@ -1,19 +1,22 @@
-import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyFundGroup, determineMonitorStage } from './dailyClaimMonitorService.js';
+import assert from 'node:assert/strict';
+import { classifyFdhMessageState, determineMonitorStage } from './dailyClaimMonitorService.js';
+import { buildDailyWorkOverviewMessages, classifyDailyWorkVisits, type DailyWorkVisit } from './dailyWorkOverview.js';
 
-test('classifyFundGroup categorizes UCS, OFC, SSS, LGO, OTHER accurately', () => {
-  assert.equal(classifyFundGroup('UCS', 'บัตรทอง').fundGroup, 'UCS');
-  assert.equal(classifyFundGroup('WEL', 'ผู้มีรายได้น้อย').fundGroup, 'UCS');
-  assert.equal(classifyFundGroup('OFC', 'ข้าราชการเบิกตรง').fundGroup, 'OFC');
-  assert.equal(classifyFundGroup('SSS', 'ประกันสังคม').fundGroup, 'SSS');
-  assert.equal(classifyFundGroup('LGO', 'สิทธิ อปท.').fundGroup, 'LGO');
-  assert.equal(classifyFundGroup('CASH', 'ชำระเงินเอง').fundGroup, 'OTHER');
+test('classifyFdhMessageState distinguishes accepted, stuck_his, no_claim, rejected, and unsent Thai statuses', () => {
+  assert.equal(classifyFdhMessageState('', 'อนุมัติ'), 'accepted');
+  assert.equal(classifyFdhMessageState('', 'ตัดรอบการเบิกจ่าย'), 'accepted');
+  assert.equal(classifyFdhMessageState('', 'สปสช.รับข้อมูล'), 'accepted');
+  assert.equal(classifyFdhMessageState('ข้อมูลถูกส่งเข้าสู่ระบบ FDH แล้ว', ''), 'accepted');
+  assert.equal(classifyFdhMessageState('', 'บันทึกข้อมูลจาก his'), 'stuck_his');
+  assert.equal(classifyFdhMessageState('', 'ไม่ประสงค์เบิกสปสช.'), 'no_claim');
+  assert.equal(classifyFdhMessageState('', 'ปฏิเสธ'), 'rejected');
+  assert.equal(classifyFdhMessageState('', 'ข้อมูลไม่สมบูรณ์'), 'rejected');
+  assert.equal(classifyFdhMessageState('', 'ยังไม่พบข้อมูลใน FDH'), 'unsent');
 });
 
-test('determineMonitorStage prioritizes REP outcomes, then FDH status, then clinical/close completeness', () => {
-  // REP Passed
-  const passed = determineMonitorStage({
+test('determineMonitorStage classifies unsent catch-up reasons accurately', () => {
+  const ready = determineMonitorStage({
     fundGroup: 'UCS',
     patientType: 'OPD',
     income: 500,
@@ -22,14 +25,16 @@ test('determineMonitorStage prioritizes REP outcomes, then FDH status, then clin
     mainDiagCount: 1,
     chargeCount: 2,
     hasCloseCode: true,
+    hasAuthCode: true,
     closeStatus: 'Y',
-    fdhStatus: 'SENT',
-    repStatus: 'PASS',
+    fdhStatus: '',
+    fdhMessage: 'ยังไม่พบข้อมูลใน FDH',
+    repStatus: '',
   });
-  assert.equal(passed.stage, 'rep_passed');
+  assert.equal(ready.stage, 'ready');
+  assert.equal(ready.catchupReason, 'ready_to_send');
 
-  // REP Rejected
-  const rejected = determineMonitorStage({
+  const stuckHis = determineMonitorStage({
     fundGroup: 'UCS',
     patientType: 'OPD',
     income: 500,
@@ -38,58 +43,94 @@ test('determineMonitorStage prioritizes REP outcomes, then FDH status, then clin
     mainDiagCount: 1,
     chargeCount: 2,
     hasCloseCode: true,
+    hasAuthCode: true,
     closeStatus: 'Y',
-    fdhStatus: 'SENT',
-    repStatus: 'REJECT',
+    fdhStatus: '',
+    fdhMessage: 'บันทึกข้อมูลจาก his',
+    repStatus: '',
   });
-  assert.equal(rejected.stage, 'rep_rejected');
+  assert.equal(stuckHis.catchupReason, 'stuck_his');
 
-  // Pending Close for UCS OPD
-  const pendingClose = determineMonitorStage({
-    fundGroup: 'UCS',
+  const ofcMissingApprove = determineMonitorStage({
+    fundGroup: 'OFC',
     patientType: 'OPD',
-    income: 500,
+    income: 800,
     cid: '1234567890123',
     diagCount: 1,
     mainDiagCount: 1,
     chargeCount: 2,
     hasCloseCode: false,
+    hasAuthCode: false,
     closeStatus: '',
     fdhStatus: '',
+    fdhMessage: 'ยังไม่พบข้อมูลใน FDH',
     repStatus: '',
   });
-  assert.equal(pendingClose.stage, 'pending_close');
+  assert.equal(ofcMissingApprove.catchupReason, 'missing_ofc_approve');
+  assert.ok(ofcMissingApprove.issues.some((i) => i.includes('C-305')));
 
-  // SSS OPD does not require NHSO close code -> ready immediately when diag/charge complete
-  const sssReady = determineMonitorStage({
-    fundGroup: 'SSS',
+  const noClaim = determineMonitorStage({
+    fundGroup: 'UCS',
     patientType: 'OPD',
-    income: 500,
+    income: 300,
     cid: '1234567890123',
     diagCount: 1,
     mainDiagCount: 1,
-    chargeCount: 2,
+    chargeCount: 1,
     hasCloseCode: false,
+    hasAuthCode: true,
     closeStatus: '',
     fdhStatus: '',
+    fdhMessage: 'ไม่ประสงค์เบิกสปสช.',
     repStatus: '',
   });
-  assert.equal(sssReady.stage, 'ready');
+  assert.equal(noClaim.catchupReason, null);
+});
 
-  // Incomplete due to missing diag
-  const incomplete = determineMonitorStage({
-    fundGroup: 'UCS',
-    patientType: 'OPD',
-    income: 500,
-    cid: '1234567890123',
-    diagCount: 0,
-    mainDiagCount: 0,
-    chargeCount: 2,
-    hasCloseCode: true,
-    closeStatus: 'Y',
-    fdhStatus: '',
-    repStatus: '',
+test('dailyWorkOverview includes unsent FDH, stuck HIS, missing OFC approve, and missing drug did in LINE summary', () => {
+  const visits: DailyWorkVisit[] = [
+    {
+      vn: '6912010001',
+      hn: '00001',
+      serviceDate: '2026-12-01',
+      pttype: '30',
+      hipdataCode: 'OFC',
+      diagCount: 1,
+      mainDiagCount: 1,
+      chargeCount: 1,
+      totalCharge: 400,
+      hasCloseCode: false,
+      hasAuthCode: false,
+      fdhMessage: 'ยังไม่พบข้อมูลใน FDH',
+      missingDrugDidCount: 1,
+      closeStatus: '',
+    },
+    {
+      vn: '6912010002',
+      hn: '00002',
+      serviceDate: '2026-12-01',
+      pttype: '89',
+      hipdataCode: 'UCS',
+      diagCount: 1,
+      mainDiagCount: 1,
+      chargeCount: 1,
+      totalCharge: 250,
+      hasCloseCode: true,
+      hasAuthCode: true,
+      fdhMessage: 'บันทึกข้อมูลจาก his',
+      missingDrugDidCount: 0,
+      closeStatus: 'Y',
+    },
+  ];
+  const overview = classifyDailyWorkVisits(visits, '2026-12-01');
+  assert.deepEqual(overview.claimWatchSummary, {
+    unsentFdhPatients: 2,
+    stuckHisPatients: 1,
+    missingOfcApprovePatients: 1,
+    missingDrugDidPatients: 1,
   });
-  assert.equal(incomplete.stage, 'incomplete');
-  assert.ok(incomplete.issues.includes('ยังไม่ลง DIAG'));
+  const [msg] = buildDailyWorkOverviewMessages(overview);
+  assert.ok(msg.includes('ยังไม่พบข้อมูลใน FDH: 2 คน (ค้างจาก HIS: 1 คน)'));
+  assert.ok(msg.includes('ข้าราชการ OFC ขาด Approve Code KTB: 1 คน'));
+  assert.ok(msg.includes('ยาขาดรหัส 24 หลัก (เสี่ยง C-565): 1 คน'));
 });

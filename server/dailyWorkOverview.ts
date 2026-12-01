@@ -13,6 +13,9 @@ export type DailyWorkVisit = {
   chargeCount: number;
   totalCharge: number;
   hasCloseCode: boolean;
+  hasAuthCode?: boolean;
+  fdhMessage?: string;
+  missingDrugDidCount?: number;
   closeStatus: string;
   departmentCode?: string;
   departmentName?: string;
@@ -34,6 +37,13 @@ export type DailyWorkCategory = {
   visits: DailyWorkVisit[];
 };
 
+export type DailyWorkClaimWatchSummary = {
+  unsentFdhPatients: number;
+  stuckHisPatients: number;
+  missingOfcApprovePatients: number;
+  missingDrugDidPatients: number;
+};
+
 export type DailyWorkOverview = {
   reportDate: string;
   totalVisits: number;
@@ -41,6 +51,7 @@ export type DailyWorkOverview = {
   affectedVisits: number;
   affectedPatients: number;
   categories: DailyWorkCategory[];
+  claimWatchSummary?: DailyWorkClaimWatchSummary;
 };
 
 const OVERVIEW_STATE_KEY = 'line_daily_work_overview_state';
@@ -61,6 +72,41 @@ export const classifyDailyWorkVisits = (visits: DailyWorkVisit[], reportDate: st
   const categories = categorySpecs.map(({ match, ...category }) => ({ ...category, visits: visits.filter(match) }));
   const affected = new Set(categories.flatMap((category) => category.visits.map((visit) => visit.vn)));
   const affectedPatients = new Set(categories.flatMap((category) => category.visits.map((visit) => visit.hn).filter(Boolean)));
+
+  const claimableRights = new Set(['UCS', 'WEL', 'OFC', 'LGO', 'SSS', 'CSCD']);
+  const unsentPatients = new Set<string>();
+  const stuckHisPatients = new Set<string>();
+  const missingOfcPatients = new Set<string>();
+  const missingDidPatients = new Set<string>();
+
+  for (const visit of visits) {
+    const hip = visit.hipdataCode.toUpperCase();
+    if (!claimableRights.has(hip) || visit.totalCharge <= 0) continue;
+    const key = visit.hn || visit.vn;
+    const msg = text(visit.fdhMessage);
+    if (hip === 'OFC' && visit.hasAuthCode === false) {
+      missingOfcPatients.add(key);
+    }
+    if ((visit.missingDrugDidCount || 0) > 0) {
+      missingDidPatients.add(key);
+    }
+    const isStuckHis = msg.includes('บันทึกข้อมูลจาก his') || msg.includes('บันทึกข้อมูลจากhis');
+    const isReachedFdh =
+      msg.includes('อนุมัติ') ||
+      msg.includes('ตัดรอบการเบิกจ่าย') ||
+      msg.includes('สปสช.รับข้อมูล') ||
+      msg.includes('ไม่ประสงค์เบิกสปสช') ||
+      msg.includes('เสร็จสมบูรณ์') ||
+      msg.includes('ข้อมูลถูกส่งเข้าสู่ระบบ FDH แล้ว') ||
+      msg.includes('ส่งข้อมูลเข้าสู่ระบบ FDH สำเร็จ');
+    if (isStuckHis) {
+      stuckHisPatients.add(key);
+      unsentPatients.add(key);
+    } else if (!isReachedFdh && visit.fdhMessage !== undefined) {
+      unsentPatients.add(key);
+    }
+  }
+
   return {
     reportDate,
     totalVisits: visits.length,
@@ -68,6 +114,12 @@ export const classifyDailyWorkVisits = (visits: DailyWorkVisit[], reportDate: st
     affectedVisits: affected.size,
     affectedPatients: affectedPatients.size,
     categories,
+    claimWatchSummary: {
+      unsentFdhPatients: unsentPatients.size,
+      stuckHisPatients: stuckHisPatients.size,
+      missingOfcApprovePatients: missingOfcPatients.size,
+      missingDrugDidPatients: missingDidPatients.size,
+    },
   };
 };
 
@@ -99,7 +151,27 @@ export const queryDailyWorkOverview = async (reportDate: string) => {
            WHERE ncp.vn = o.vn
            ORDER BY ncp.nhso_confirm_privilege_id DESC
            LIMIT 1
-         ), '') AS close_status
+         ), '') AS close_status,
+         CASE WHEN EXISTS (
+           SELECT 1 FROM visit_pttype vp WHERE vp.vn = o.vn AND TRIM(IFNULL(vp.auth_code, '')) <> ''
+         ) OR EXISTS (
+           SELECT 1 FROM authenhos ah WHERE ah.vn = o.vn AND TRIM(IFNULL(ah.claim_code, '')) <> ''
+         ) THEN 1 ELSE 0 END AS has_auth_code,
+         COALESCE((
+           SELECT fcs.fdh_claim_status_message
+           FROM fdh_claim_status fcs
+           WHERE fcs.vn = o.vn
+           ORDER BY fcs.fdh_claim_status_id DESC
+           LIMIT 1
+         ), '') AS fdh_message,
+         (
+           SELECT COUNT(*)
+           FROM opitemrece oi
+           JOIN drugitems di ON di.icode = oi.icode
+           LEFT JOIN s_drugitems sdi ON sdi.icode = oi.icode
+           WHERE oi.vn = o.vn
+             AND COALESCE(NULLIF(TRIM(sdi.did), ''), NULLIF(TRIM(di.did), ''), '') = ''
+         ) AS missing_drug_did_count
          ,COALESCE(o.main_dep, '') AS department_code
          ,COALESCE(k.department, '') AS department_name
        FROM ovst o
@@ -123,6 +195,9 @@ export const queryDailyWorkOverview = async (reportDate: string) => {
         chargeCount: num(item.charge_count),
         totalCharge: num(item.total_charge),
         hasCloseCode: yes(item.has_close_code),
+        hasAuthCode: yes(item.has_auth_code),
+        fdhMessage: text(item.fdh_message),
+        missingDrugDidCount: num(item.missing_drug_did_count),
         closeStatus: text(item.close_status),
         departmentCode: text(item.department_code),
         departmentName: text(item.department_name),
@@ -140,6 +215,27 @@ const uniquePatientCount = (category: DailyWorkCategory) => new Set(category.vis
 
 export const buildDailyWorkOverviewMessages = (overview: DailyWorkOverview) => {
   const activeCategories = overview.categories.filter((category) => category.visits.length > 0);
+  const watch = overview.claimWatchSummary;
+  const watchLines = watch && (
+    watch.unsentFdhPatients > 0 ||
+    watch.missingOfcApprovePatients > 0 ||
+    watch.missingDrugDidPatients > 0
+  )
+    ? [
+        '',
+        '📌 ติดตามส่งเคลม / ลดติด C:',
+        ...(watch.unsentFdhPatients > 0
+          ? [`• ยังไม่พบข้อมูลใน FDH: ${watch.unsentFdhPatients} คน${watch.stuckHisPatients > 0 ? ` (ค้างจาก HIS: ${watch.stuckHisPatients} คน)` : ''}`]
+          : []),
+        ...(watch.missingOfcApprovePatients > 0
+          ? [`• ข้าราชการ OFC ขาด Approve Code KTB: ${watch.missingOfcApprovePatients} คน`]
+          : []),
+        ...(watch.missingDrugDidPatients > 0
+          ? [`• ยาขาดรหัส 24 หลัก (เสี่ยง C-565): ${watch.missingDrugDidPatients} คน`]
+          : []),
+      ]
+    : [];
+
   const summary = [
     '📊 ภาพรวมงานประจำวัน',
     `วันที่ ${overview.reportDate}`,
@@ -149,6 +245,7 @@ export const buildDailyWorkOverviewMessages = (overview: DailyWorkOverview) => {
     ...(activeCategories.length > 0
       ? activeCategories.map((category) => `${categoryIcon(category)} ${category.label}: ${uniquePatientCount(category)} คน`)
       : ['✅ ไม่พบรายการผิดปกติ']),
+    ...watchLines,
     '',
     'ตรวจสอบความสมบรูณ์ เวชระเบียนทุกครั้ง ก่อนส่งเบิก นะคะทุกคน 😊',
   ].join('\n');

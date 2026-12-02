@@ -157,15 +157,14 @@ function formatNumber(val: number | undefined | null): string {
 function resolveCatchupUuc(enc: DailyClaimMonitorEncounter): '1' | '2' {
   const hip = (enc.hipdataCode || '').trim().toUpperCase();
   const pt = (enc.pttype || '').trim();
-  const name = (enc.pttypeName || '').toLowerCase();
-  if (
-    enc.fundGroup === 'SSS'
-    || hip === 'SSS'
-    || pt === '10'
-    || pt === '83'
-    || name.includes('ประกันสังคม')
-    || name.includes('ชำระเงินครบ')
-  ) {
+  const name = (enc.pttypeName || '').trim().toLowerCase();
+  if (pt === '10' || pt === '83' || name.includes('ชำระเงินครบ')) {
+    return '2';
+  }
+  if (hip === 'UCS' || hip === 'WEL' || name.startsWith('pp_')) {
+    return '1';
+  }
+  if (enc.fundGroup === 'SSS' || hip === 'SSS' || name.includes('ประกันสังคม')) {
     return '2';
   }
   return '1';

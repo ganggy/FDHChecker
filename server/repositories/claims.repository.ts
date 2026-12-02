@@ -3566,7 +3566,11 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
         CASE
           WHEN o.pttype = '93' THEN '2'
           WHEN UPPER(TRIM(COALESCE(ptt_uuc.hipdata_code, ''))) = 'SSS'
-            OR LOWER(COALESCE(ptt_uuc.name, '')) LIKE '%ประกันสังคม%'
+            OR (
+              UPPER(TRIM(COALESCE(ptt_uuc.hipdata_code, ''))) NOT IN ('UCS', 'WEL')
+              AND UPPER(TRIM(COALESCE(ptt_uuc.name, ''))) NOT LIKE 'PP_%'
+              AND LOWER(COALESCE(ptt_uuc.name, '')) LIKE '%ประกันสังคม%'
+            )
             OR o.pttype IN ('10', '83') THEN '2'
           WHEN vp_cr.ucae_code = 'C' THEN '1'
           WHEN ro.vn IS NOT NULL AND (

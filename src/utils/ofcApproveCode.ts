@@ -3,7 +3,15 @@ import businessRules from '../config/business_rules.json';
 type RightRow = { hipdata_code?: unknown; fund?: unknown; pttype?: unknown; hipdata_desc?: unknown };
 const codes = new Set([...businessRules.insurance_mapping.OFC_LGO.hipdata_codes, 'OFC', 'LGO', 'CSCD', 'A1'].map((code) => code.toUpperCase()));
 
+export const isPpServiceRight = (row: RightRow): boolean => {
+    const code = String(row.hipdata_code || '').trim().toUpperCase();
+    const name = `${row.fund || ''} ${row.pttype || ''} ${row.hipdata_desc || ''}`.trim().toLowerCase();
+    if (['UCS', 'WEL', 'UC'].includes(code)) return true;
+    return /(?:^|[\s:_-])pp(?:[_-]|$)/.test(name);
+};
+
 export const isLgoRight = (row: RightRow): boolean => {
+    if (isPpServiceRight(row)) return false;
     const code = String(row.hipdata_code || '').trim().toUpperCase();
     const name = `${row.fund || ''} ${row.pttype || ''} ${row.hipdata_desc || ''}`.toLowerCase();
     return code === 'LGO'
@@ -11,7 +19,7 @@ export const isLgoRight = (row: RightRow): boolean => {
 };
 
 export const isOfcRight = (row: RightRow): boolean => {
-    if (isLgoRight(row)) return false;
+    if (isPpServiceRight(row) || isLgoRight(row)) return false;
     const code = String(row.hipdata_code || '').trim().toUpperCase();
     const name = `${row.fund || ''} ${row.pttype || ''} ${row.hipdata_desc || ''}`.toLowerCase();
     return ['OFC', 'CSCD', 'A1'].includes(code)
@@ -19,6 +27,7 @@ export const isOfcRight = (row: RightRow): boolean => {
 };
 
 export const isOfcLgoRight = (row: RightRow) => {
+    if (isPpServiceRight(row)) return false;
     const code = String(row.hipdata_code || '').trim().toUpperCase();
     const name = `${row.fund || ''} ${row.pttype || ''} ${row.hipdata_desc || ''}`.toLowerCase();
     return codes.has(code)

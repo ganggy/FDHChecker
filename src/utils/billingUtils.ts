@@ -232,7 +232,7 @@ export const evaluateBillingLogic = (item: any) => {
         && (hipdataCodeUpper === 'LGO' || /อปท|องค์กรปกครองส่วนท้องถิ่น|ท้องถิ่น|\blgo\b/.test(hipdataTextLower));
     const isOFC_LGO = !isPaidInFull && !isSelfPaidMotorInsurance && !isExplicitUcs
         && (ofcCodes.has(hipdataCodeUpper) || hasAnyKeyword(hipdataTextLower, ofcKeywords));
-    const isSSS = !isOFC_LGO && (sssCodes.has(hipdataCodeUpper) || hasAnyKeyword(hipdataTextLower, sssKeywords));
+    const isSSS = !isOFC_LGO && !isExplicitUcs && (sssCodes.has(hipdataCodeUpper) || hasAnyKeyword(hipdataTextLower, sssKeywords));
     const hasWalkinFlag = toBool(item?.has_walkin) || toBool(item?.is_walkin_pttype);
     const isUCS = (!isOFC_LGO && !isSSS && (ucsCodes.has(hipdataCodeUpper) || hasAnyKeyword(hipdataTextLower, ucsKeywords))) || hasWalkinFlag;
     const isUuc2ExportOnly = isSSS || isPaidInFull || isSelfPaidMotorInsurance;

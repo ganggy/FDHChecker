@@ -141,9 +141,10 @@ export const evaluateOpdPreAudit = (row: Record<string, unknown>): OpdPreAuditIs
   }
 
   // กฎลดติด C เพิ่มเติมจากสถิติ REP จริง:
-  // 1) C-305: สิทธิ OFC (ข้าราชการจ่ายตรง ไม่รวม LGO) ต้องมี Approve Code KTB/EDC
-  const isOfcOnly = hipdataCode === 'OFC' || hipdataCode === 'CSCD'
-    || (/\b(ofc|cscd)\b|ข้าราชการ|เบิกจ่ายตรง/.test(fundText) && !/\blgo\b|อปท|องค์กรปกครองส่วนท้องถิ่น/.test(fundText));
+  // 1) C-305: สิทธิ OFC (ข้าราชการจ่ายตรง ไม่รวม LGO และไม่รวมสิทธิ PP_ / UCS) ต้องมี Approve Code KTB/EDC
+  const isPpOrUcs = hipdataCode === 'UCS' || hipdataCode === 'WEL' || /(?:^|[\s:_-])pp(?:[_-]|$)/.test(fundText);
+  const isOfcOnly = !isPpOrUcs && (hipdataCode === 'OFC' || hipdataCode === 'CSCD'
+    || (/\b(ofc|cscd)\b|ข้าราชการ|เบิกจ่ายตรง/.test(fundText) && !/\blgo\b|อปท|องค์กรปกครองส่วนท้องถิ่น/.test(fundText)));
   const hasAuthOrApproveField =
     row.approve_code !== undefined || row.current_auth_code !== undefined || row.authen_code !== undefined;
   const authOrApproveValue = String(row.approve_code ?? row.current_auth_code ?? row.authen_code ?? '').trim();

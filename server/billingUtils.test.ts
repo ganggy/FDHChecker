@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { evaluateBillingLogic } from '../src/utils/billingUtils.js';
+import { isWaitingOfcApprove } from '../src/utils/ofcApproveCode.js';
 import { filterSpecificFundRows, hasTraditionalMedicineDiagnosis } from '../src/utils/specificFundRules.js';
 import {
   ANC_DENTAL_CLEAN_PROCEDURE_CODES,
@@ -121,6 +122,29 @@ test('CSCD does not require EP close while LGO OPD requires EP close and remains
 
   assert.equal(ppLgoResult.isUUC1, false);
   assert.equal(ppLgoResult.billingStatusLabel, 'UUC2 ไม่ประสงค์เบิก');
+
+  const ppOfcResult = evaluateBillingLogic({
+    ...opdVisit,
+    main_diag: 'J00',
+    pttype_code: '09',
+    hipdata_code: 'UCS',
+    fund: 'PP_OFC',
+  });
+
+  assert.equal(ppOfcResult.isUUC1, false);
+  assert.equal(ppOfcResult.billingStatusLabel, 'UUC2 ไม่ประสงค์เบิก');
+  assert.equal(isWaitingOfcApprove({ pttype: '09', hipdata_code: 'UCS', fund: 'PP_OFC', approve_code: '' }), false);
+
+  const ppSssResult = evaluateBillingLogic({
+    ...opdVisit,
+    main_diag: 'J00',
+    pttype_code: '14',
+    hipdata_code: 'UCS',
+    fund: 'PP_ประกันสังคมในเครือข่าย',
+  });
+
+  assert.equal(ppSssResult.isUUC1, false);
+  assert.equal(ppSssResult.billingStatusLabel, 'UUC2 ไม่ประสงค์เบิก');
 });
 
 test('OPD Palliative with Authen Code is ready without a close EP', () => {

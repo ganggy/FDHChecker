@@ -154,6 +154,23 @@ function formatNumber(val: number | undefined | null): string {
   return val.toLocaleString('th-TH');
 }
 
+function resolveCatchupUuc(enc: DailyClaimMonitorEncounter): '1' | '2' {
+  const hip = (enc.hipdataCode || '').trim().toUpperCase();
+  const pt = (enc.pttype || '').trim();
+  const name = (enc.pttypeName || '').toLowerCase();
+  if (
+    enc.fundGroup === 'SSS'
+    || hip === 'SSS'
+    || pt === '10'
+    || pt === '83'
+    || name.includes('ประกันสังคม')
+    || name.includes('ชำระเงินครบ')
+  ) {
+    return '2';
+  }
+  return '1';
+}
+
 export const DailyClaimMonitorPage: React.FC = () => {
   const todayIso = useMemo(() => getLocalTodayIso(), []);
   const [startDate, setStartDate] = useState<string>(todayIso);
@@ -314,8 +331,21 @@ export const DailyClaimMonitorPage: React.FC = () => {
 
   const handleSubmitCatchupVns = async () => {
     if (visibleSelectedCatchupVns.length === 0) return;
+    const encounterByVn = new Map<string, DailyClaimMonitorEncounter>(
+      catchupEncounters.map((enc) => [enc.vn, enc]),
+    );
+    let uuc1Count = 0;
+    let uuc2Count = 0;
+    for (const vn of visibleSelectedCatchupVns) {
+      const enc = encounterByVn.get(vn);
+      if (enc && resolveCatchupUuc(enc) === '2') uuc2Count += 1;
+      else uuc1Count += 1;
+    }
+    const splitNote = uuc2Count > 0
+      ? `\n(UUC=1 ขอเบิก ${uuc1Count} รายการ / UUC=2 ส่งข้อมูลไม่ขอเบิก เช่น SSS ${uuc2Count} รายการ)`
+      : '';
     if (!window.confirm(
-      `ยืนยันส่งเก็บตก ${visibleSelectedCatchupVns.length} Visit (OPD) เข้าสู่ระบบ FDH ผ่าน API?\n\nระบบจะอัปเดตสถานะ FDH หลังส่งเสร็จโดยอัตโนมัติ`,
+      `ยืนยันส่งเก็บตก ${visibleSelectedCatchupVns.length} Visit (OPD) เข้าสู่ระบบ FDH ผ่าน API?${splitNote}\n\nระบบจะอัปเดตสถานะ FDH หลังส่งเสร็จโดยอัตโนมัติ`,
     )) return;
 
     setSubmittingCatchup(true);
@@ -326,7 +356,12 @@ export const DailyClaimMonitorPage: React.FC = () => {
       const batchSize = 50;
       for (let i = 0; i < visibleSelectedCatchupVns.length; i += batchSize) {
         const chunkVns = visibleSelectedCatchupVns.slice(i, i + batchSize);
-        const uucByVn = Object.fromEntries(chunkVns.map((vn) => [vn, '1']));
+        const uucByVn = Object.fromEntries(
+          chunkVns.map((vn) => {
+            const enc = encounterByVn.get(vn);
+            return [vn, enc ? resolveCatchupUuc(enc) : '1'];
+          }),
+        );
         const res = await fetch('/api/fdh/submit', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -936,7 +971,12 @@ export const DailyClaimMonitorPage: React.FC = () => {
                               <div>{enc.patientName}</div>
                             </td>
                             <td>
-                              <div><span className={`fund-badge fund-${enc.fundGroup.toLowerCase()}`}>{enc.fundGroup}</span></div>
+                              <div>
+                                <span className={`fund-badge fund-${enc.fundGroup.toLowerCase()}`}>{enc.fundGroup}</span>
+                                {enc.patientType === 'OPD' && resolveCatchupUuc(enc) === '2' && (
+                                  <span className="badge-warn" style={{ marginLeft: 4 }}>UUC=2</span>
+                                )}
+                              </div>
                               <small className="text-muted">{enc.pttype} - {enc.pttypeName}</small>
                             </td>
                             <td className="text-right nowrap">

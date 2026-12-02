@@ -3563,6 +3563,9 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
         o.vn AS SEQ,
         CASE
           WHEN o.pttype = '93' THEN '2'
+          WHEN UPPER(TRIM(COALESCE(ptt_uuc.hipdata_code, ''))) = 'SSS'
+            OR LOWER(COALESCE(ptt_uuc.name, '')) LIKE '%ประกันสังคม%'
+            OR o.pttype IN ('10', '83') THEN '2'
           WHEN vp_cr.ucae_code = 'C' THEN '1'
           WHEN ro.vn IS NOT NULL AND (
             o.hospmain = (SELECT hospitalcode FROM opdconfig LIMIT 1)
@@ -3596,6 +3599,7 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
         COALESCE(oi.export_code, '1') AS TYPEIN,
         COALESCE(oo.export_code, '') AS TYPEOUT
       FROM ovst o
+      LEFT JOIN pttype ptt_uuc ON ptt_uuc.pttype = o.pttype
       LEFT JOIN opdscreen s ON o.vn = s.vn
       LEFT JOIN spclty sp ON sp.spclty = o.spclty
       LEFT JOIN ovstist oi ON oi.ovstist = o.ovstist

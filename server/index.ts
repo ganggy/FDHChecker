@@ -4825,6 +4825,127 @@ app.post('/api/reconciliation/rep-sheet-zero/batch-fix', async (req, res) => {
   }
 });
 
+// Helper to resolve ovst.vn for REP/Deny rows (handles AN-only IPD rows or AN stored in vn column)
+const resolveRepDenyVisitIds = async <T extends { visitKey?: string; vn?: string; an?: string }>(
+  rawItems: T[],
+) => {
+  const capped = rawItems.slice(0, 100);
+  const candidateAns = Array.from(new Set(
+    capped.flatMap((it) => [String(it.an || '').trim(), String(it.vn || '').trim()]).filter(Boolean),
+  ));
+  const candidateVns = Array.from(new Set(
+    capped.map((it) => String(it.vn || '').trim()).filter(Boolean),
+  ));
+
+  const anToVn = new Map<string, string>();
+  const existingVns = new Set<string>();
+  if (candidateAns.length > 0 || candidateVns.length > 0) {
+    const connection = await getUTFConnection();
+    try {
+      if (candidateAns.length > 0) {
+        const [iptRows] = await connection.query(
+          `SELECT an, vn FROM ipt WHERE an IN (?) AND vn IS NOT NULL AND TRIM(vn) <> ''`,
+          [candidateAns],
+        );
+        if (Array.isArray(iptRows)) {
+          for (const row of iptRows as Array<{ an?: string; vn?: string }>) {
+            const an = String(row.an || '').trim();
+            const vn = String(row.vn || '').trim();
+            if (an && vn) anToVn.set(an, vn);
+          }
+        }
+      }
+      if (candidateVns.length > 0) {
+        const [ovstRows] = await connection.query(
+          `SELECT vn FROM ovst WHERE vn IN (?)`,
+          [candidateVns],
+        );
+        if (Array.isArray(ovstRows)) {
+          for (const row of ovstRows as Array<{ vn?: string }>) {
+            const vn = String(row.vn || '').trim();
+            if (vn) existingVns.add(vn);
+          }
+        }
+      }
+    } finally {
+      connection.release();
+    }
+  }
+
+  return { capped, anToVn, existingVns };
+};
+
+app.post('/api/reconciliation/rep-deny/resolve-vns', async (req, res) => {
+  try {
+    const items = Array.isArray(req.body?.items) ? req.body.items as Array<{ visitKey: string; vn?: string; an?: string }> : [];
+    const { capped, anToVn, existingVns } = await resolveRepDenyVisitIds(items);
+    const resolved: Record<string, string> = {};
+    for (const item of capped) {
+      const visitKey = String(item.visitKey || '').trim();
+      const rawAn = String(item.an || '').trim();
+      const rawVn = String(item.vn || '').trim();
+      const vn = (rawAn && anToVn.get(rawAn))
+        || (rawVn && existingVns.has(rawVn) ? rawVn : '')
+        || (rawVn && anToVn.get(rawVn))
+        || rawVn;
+      if (visitKey && vn) resolved[visitKey] = vn;
+    }
+    return res.json({ success: true, data: resolved });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'ค้นหา VN จาก HOSxP ไม่สำเร็จ';
+    return res.status(500).json({ success: false, error: message });
+  }
+});
+
+app.post('/api/reconciliation/rep-deny/detect-batch', async (req, res) => {
+  try {
+    const items = Array.isArray(req.body?.items)
+      ? req.body.items as Array<{ visitKey: string; vn?: string; an?: string; hn?: string; errorcode?: string; verifycode?: string }>
+      : [];
+    const { capped, anToVn, existingVns } = await resolveRepDenyVisitIds(items);
+    const resultsByVisitKey: Record<string, {
+      visitKey: string;
+      resolvedVn: string;
+      an: string;
+      canAutoFix: boolean;
+      opportunities: Array<{ fixType: string; title: string; detail: string; autoFixable: boolean }>;
+    }> = {};
+
+    for (const item of capped) {
+      const visitKey = String(item.visitKey || '').trim();
+      if (!visitKey) continue;
+      const rawAn = String(item.an || '').trim();
+      const rawVn = String(item.vn || '').trim();
+      const resolvedVn = (rawAn && anToVn.get(rawAn))
+        || (rawVn && existingVns.has(rawVn) ? rawVn : '')
+        || (rawVn && anToVn.get(rawVn))
+        || rawVn;
+      const effectiveAn = rawAn || (rawVn && anToVn.has(rawVn) ? rawVn : '');
+
+      const detected = await detectRepSheetZeroFix({
+        vn: resolvedVn,
+        an: effectiveAn || undefined,
+        hn: item.hn,
+        errorcode: item.errorcode,
+        verifycode: item.verifycode,
+      });
+
+      resultsByVisitKey[visitKey] = {
+        visitKey,
+        resolvedVn: detected.vn || resolvedVn,
+        an: effectiveAn,
+        canAutoFix: detected.canAutoFix,
+        opportunities: detected.opportunities,
+      };
+    }
+
+    return res.json({ success: true, data: resultsByVisitKey });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'ตรวจหาแนวทางแก้ไขอัตโนมัติไม่สำเร็จ';
+    return res.status(500).json({ success: false, error: message });
+  }
+});
+
 // Resolution endpoints for REP Data Sheet 0
 app.post('/api/reconciliation/rep-sheet-zero/resolve', async (req, res) => {
   try {

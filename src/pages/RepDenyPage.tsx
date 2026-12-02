@@ -196,6 +196,30 @@ const getBadgeClass = (category: RepCategory) => {
 
 const getDisplayDate = (value?: string) => (value ? String(value).replace('T', ' ').slice(0, 19) : '-');
 
+const isIpdRow = (row: RepRow): boolean => {
+  const ptype = normalizeText(row.patient_type).toUpperCase();
+  return Boolean(normalizeText(row.an) && !normalizeText(row.vn))
+    || ptype === 'IP'
+    || ptype === 'IPD'
+    || ptype.includes('ผู้ป่วยใน')
+    || Boolean(normalizeText(row.dchdate));
+};
+
+interface DetectFixOpportunity {
+  fixType: string;
+  title: string;
+  detail: string;
+  autoFixable: boolean;
+}
+
+interface DetectFixEntry {
+  visitKey: string;
+  resolvedVn: string;
+  an: string;
+  canAutoFix: boolean;
+  opportunities: DetectFixOpportunity[];
+}
+
 const getGuideForCategory = (category: Exclude<RepCategory, 'all'>): RepGuide => DEFAULT_GUIDE[category];
 
 type TrackingFilter = 'unresolved' | 'urgent_sla' | 'expired_sla' | 'resolved' | 'cancelled' | 'all';
@@ -298,6 +322,14 @@ export const RepDenyPage: React.FC = () => {
   const [notesDraft, setNotesDraft] = useState('');
   const [lastSaved, setLastSaved] = useState<string | null>(null);
   const [errorCatalog, setErrorCatalog] = useState<Record<string, RepErrorCatalogEntry>>({});
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [detectMap, setDetectMap] = useState<Record<string, DetectFixEntry>>({});
+  const [detectingBatch, setDetectingBatch] = useState(false);
+  const [fixingBatch, setFixingBatch] = useState(false);
+  const [fixingKey, setFixingKey] = useState<string | null>(null);
+  const [submittingFdh, setSubmittingFdh] = useState(false);
+  const [exportingZip, setExportingZip] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | null>(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -520,6 +552,294 @@ export const RepDenyPage: React.FC = () => {
     setNotesDraft(notes.codeNotes?.all || '');
   };
 
+  const selectableRows = useMemo(
+    () => visibleRows.filter((item) => item.status === 'unresolved' && Boolean(normalizeText(item.latest.vn) || normalizeText(item.latest.an))),
+    [visibleRows],
+  );
+
+  const visibleSelectedItems = useMemo(() => {
+    const allowed = new Set(selectableRows.map((item) => item.visitKey));
+    return selectedKeys.filter((key) => allowed.has(key));
+  }, [selectableRows, selectedKeys]);
+
+  const toggleSelectKey = (visitKey: string) => {
+    setSelectedKeys((prev) => (prev.includes(visitKey) ? prev.filter((k) => k !== visitKey) : [...prev, visitKey]));
+  };
+
+  const toggleSelectFirst50 = () => {
+    const first50 = selectableRows.slice(0, 50).map((item) => item.visitKey);
+    if (first50.length === 0) return;
+    const allSelected = first50.every((key) => visibleSelectedItems.includes(key));
+    setSelectedKeys(allSelected ? [] : first50);
+  };
+
+  const resolveItemsByVisitKey = async (targetItems: RepTrackingItem[]) => {
+    const needResolve = targetItems.filter((item) => !detectMap[item.visitKey]?.resolvedVn);
+    let resolvedByBackend: Record<string, string> = {};
+    if (needResolve.length > 0) {
+      const resp = await fetch('/api/reconciliation/rep-deny/resolve-vns', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: needResolve.map((item) => ({
+            visitKey: item.visitKey,
+            vn: normalizeText(item.latest.vn),
+            an: normalizeText(item.latest.an),
+          })),
+        }),
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (resp.ok && json.success && json.data) {
+        resolvedByBackend = json.data as Record<string, string>;
+      }
+    }
+    return targetItems.map((item) => {
+      const cached = detectMap[item.visitKey];
+      const vn = cached?.resolvedVn || resolvedByBackend[item.visitKey] || normalizeText(item.latest.vn);
+      const an = cached?.an || normalizeText(item.latest.an);
+      return { item, vn, an, patientType: isIpdRow(item.latest) ? 'IPD' as const : 'OPD' as const };
+    });
+  };
+
+  const detectAutoFixForItems = async (targetItems: RepTrackingItem[], selectFixable: boolean) => {
+    if (targetItems.length === 0) return;
+    setDetectingBatch(true);
+    setActionFeedback(null);
+    try {
+      const capped = targetItems.slice(0, 100);
+      const resp = await fetch('/api/reconciliation/rep-deny/detect-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: capped.map((item) => ({
+            visitKey: item.visitKey,
+            vn: normalizeText(item.latest.vn),
+            an: normalizeText(item.latest.an),
+            hn: normalizeText(item.latest.hn),
+            errorcode: normalizeText(item.latest.errorcode),
+            verifycode: normalizeText(item.latest.verifycode),
+          })),
+        }),
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok || !json.success) {
+        throw new Error(json.error || 'ตรวจสอบรายการแก้ Auto ไม่สำเร็จ');
+      }
+      const nextEntries = (json.data || {}) as Record<string, DetectFixEntry>;
+      setDetectMap((prev) => ({ ...prev, ...nextEntries }));
+      const fixableKeys = Object.values(nextEntries).filter((entry) => entry.canAutoFix).map((entry) => entry.visitKey);
+      if (selectFixable && fixableKeys.length > 0) {
+        setSelectedKeys(fixableKeys);
+      }
+      setActionFeedback({
+        kind: fixableKeys.length > 0 ? 'success' : 'info',
+        text: `ตรวจสอบ ${capped.length} รายการแล้ว: พบเคสที่แก้ Auto ได้ ${fixableKeys.length} รายการ${selectFixable && fixableKeys.length > 0 ? ' (เลือกให้อัตโนมัติแล้ว)' : ''}`,
+      });
+    } catch (err) {
+      setActionFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'ตรวจสอบรายการแก้ Auto ไม่สำเร็จ',
+      });
+    } finally {
+      setDetectingBatch(false);
+    }
+  };
+
+  const handleBatchDetect = async () => {
+    const selectedSet = new Set(visibleSelectedItems);
+    const targets = selectedSet.size > 0
+      ? selectableRows.filter((item) => selectedSet.has(item.visitKey))
+      : selectableRows.slice(0, 50);
+    await detectAutoFixForItems(targets, selectedSet.size === 0);
+  };
+
+  const handleSingleAutoFix = async (item: RepTrackingItem) => {
+    setFixingKey(item.visitKey);
+    setActionFeedback(null);
+    try {
+      const resolved = (await resolveItemsByVisitKey([item]))[0];
+      const resp = await fetch('/api/reconciliation/rep-sheet-zero/apply-fix', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vn: resolved.vn,
+          an: resolved.an || undefined,
+          fixType: 'ALL',
+        }),
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok || !json.success) {
+        throw new Error(json.error || 'แก้ไขอัตโนมัติไม่สำเร็จ');
+      }
+      const result = json.data as { success?: boolean; message?: string; actionsApplied?: string[] };
+      setActionFeedback({
+        kind: result?.success ? 'success' : 'info',
+        text: `${resolved.vn || resolved.an}: ${result?.message || 'ดำเนินการแล้ว'}`,
+      });
+      await detectAutoFixForItems([item], false);
+    } catch (err) {
+      setActionFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'แก้ไขอัตโนมัติไม่สำเร็จ',
+      });
+    } finally {
+      setFixingKey(null);
+    }
+  };
+
+  const handleBatchAutoFix = async () => {
+    const selectedSet = new Set(visibleSelectedItems);
+    const targets = selectableRows.filter((item) => selectedSet.has(item.visitKey));
+    if (targets.length === 0) return;
+    if (!window.confirm(`ยืนยันแก้ไขอัตโนมัติใน HOSxP สำหรับ ${targets.length} รายการที่เลือก?`)) return;
+
+    setFixingBatch(true);
+    setActionFeedback(null);
+    try {
+      const resolvedTargets = await resolveItemsByVisitKey(targets);
+      const resp = await fetch('/api/reconciliation/rep-sheet-zero/batch-fix', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: resolvedTargets.map((t) => ({ vn: t.vn, an: t.an || undefined })),
+        }),
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok || !json.success) {
+        throw new Error(json.error || 'แก้ไขแบบกลุ่มไม่สำเร็จ');
+      }
+      const result = json.data as { total?: number; fixedCount?: number };
+      setActionFeedback({
+        kind: (result?.fixedCount || 0) > 0 ? 'success' : 'info',
+        text: `แก้ไขอัตโนมัติสำเร็จ ${result?.fixedCount || 0} จาก ${result?.total || targets.length} รายการ (สามารถกด "ส่งใหม่ FDH" หรือ "ส่งออก 16 แฟ้ม" ต่อได้ทันที)`,
+      });
+      await detectAutoFixForItems(targets, false);
+    } catch (err) {
+      setActionFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'แก้ไขแบบกลุ่มไม่สำเร็จ',
+      });
+    } finally {
+      setFixingBatch(false);
+    }
+  };
+
+  const handleSubmitFdh = async () => {
+    const selectedSet = new Set(visibleSelectedItems);
+    const targets = selectableRows.filter((item) => selectedSet.has(item.visitKey));
+    if (targets.length === 0) return;
+
+    const expiredCount = targets.filter((t) => {
+      const days = calculateAppealSla(t.latest.senddate || t.latest.created_at);
+      return days !== null && days < 0;
+    }).length;
+    const expiredNote = expiredCount > 0 ? `\n⚠️ หมายเหตุ: มี ${expiredCount} รายการที่เกินอายุความอุทธรณ์ 60 วันแล้ว` : '';
+    if (!window.confirm(`ยืนยันส่งใหม่ ${targets.length} รายการเข้าสู่ระบบ FDH ผ่าน API?${expiredNote}`)) return;
+
+    setSubmittingFdh(true);
+    setActionFeedback(null);
+    try {
+      const resolved = await resolveItemsByVisitKey(targets);
+      const opdVns = Array.from(new Set(resolved.filter((r) => r.patientType === 'OPD' && r.vn).map((r) => r.vn)));
+      const ipdVns = Array.from(new Set(resolved.filter((r) => r.patientType === 'IPD' && r.vn).map((r) => r.vn)));
+      const unresolvedCount = resolved.filter((r) => !r.vn).length;
+
+      let totalSubmitted = 0;
+      const sendByType = async (vns: string[], patientType: 'OPD' | 'IPD') => {
+        for (let i = 0; i < vns.length; i += 50) {
+          const chunk = vns.slice(i, i + 50);
+          const resp = await fetch('/api/fdh/submit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              vns: chunk,
+              patientType,
+              profile: 'standard',
+              confirm: true,
+            }),
+          });
+          const json = await resp.json().catch(() => ({}));
+          if (!resp.ok || !json.success) {
+            const detail = Array.isArray(json.validation?.errors) && json.validation.errors.length > 0
+              ? `: ${String(json.validation.errors[0]?.message || '')}`
+              : '';
+            throw new Error((json.error || `ส่ง ${patientType} เข้า FDH ไม่สำเร็จ`) + detail);
+          }
+          totalSubmitted += Number(json.submittedVisits || chunk.length);
+        }
+      };
+
+      if (opdVns.length > 0) await sendByType(opdVns, 'OPD');
+      if (ipdVns.length > 0) await sendByType(ipdVns, 'IPD');
+
+      setActionFeedback({
+        kind: 'success',
+        text: `ส่งใหม่เข้า FDH สำเร็จ ${totalSubmitted} รายการ (OPD ${opdVns.length}, IPD ${ipdVns.length}${unresolvedCount > 0 ? `, ไม่พบ VN ใน HOSxP ${unresolvedCount}` : ''})`,
+      });
+      await loadData();
+    } catch (err) {
+      setActionFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'ส่งใหม่เข้า FDH ไม่สำเร็จ',
+      });
+    } finally {
+      setSubmittingFdh(false);
+    }
+  };
+
+  const handleExportZip = async () => {
+    const selectedSet = new Set(visibleSelectedItems);
+    const targets = selectableRows.filter((item) => selectedSet.has(item.visitKey));
+    if (targets.length === 0) return;
+
+    setExportingZip(true);
+    setActionFeedback(null);
+    try {
+      const resolved = await resolveItemsByVisitKey(targets);
+      const opdVns = Array.from(new Set(resolved.filter((r) => r.patientType === 'OPD' && r.vn).map((r) => r.vn)));
+      const ipdVns = Array.from(new Set(resolved.filter((r) => r.patientType === 'IPD' && r.vn).map((r) => r.vn)));
+
+      const downloadByType = async (vns: string[], patientType: 'OPD' | 'IPD') => {
+        const resp = await fetch('/api/fdh/export-zip', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ vns, patientType, profile: 'standard' }),
+        });
+        if (!resp.ok) {
+          const json = await resp.json().catch(() => ({}));
+          const detail = Array.isArray(json.validation?.errors) && json.validation.errors.length > 0
+            ? `: ${String(json.validation.errors[0]?.message || '')}`
+            : '';
+          throw new Error((json.error || `ส่งออก ZIP ${patientType} ไม่สำเร็จ`) + detail);
+        }
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `FDH_RepDeny_${patientType}_${formatLocalDateStamp()}.zip`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      };
+
+      if (opdVns.length > 0) await downloadByType(opdVns, 'OPD');
+      if (ipdVns.length > 0) await downloadByType(ipdVns, 'IPD');
+
+      setActionFeedback({
+        kind: 'success',
+        text: `ส่งออก 16 แฟ้ม ZIP สำเร็จ (OPD ${opdVns.length} รายการ, IPD ${ipdVns.length} รายการ)`,
+      });
+    } catch (err) {
+      setActionFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'ส่งออก 16 แฟ้ม ZIP ไม่สำเร็จ',
+      });
+    } finally {
+      setExportingZip(false);
+    }
+  };
+
   return (
     <div className="page-container">
       <div className="page-header repdeny-hero">
@@ -737,16 +1057,83 @@ export const RepDenyPage: React.FC = () => {
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
-        <div className="card-header">
-          <div className="card-title">ประวัติ Visit ที่เคยติด C / Deny</div>
-          <span className="badge badge-info">{visibleRows.length.toLocaleString()} รายการ</span>
+        <div className="card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="card-title">ประวัติ Visit ที่เคยติด C / Deny</div>
+            <span className="badge badge-info">{visibleRows.length.toLocaleString()} รายการ</span>
+            {visibleSelectedItems.length > 0 && (
+              <span className="badge badge-primary">เลือก {visibleSelectedItems.length.toLocaleString()} รายการ</span>
+            )}
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={selectableRows.length === 0 || detectingBatch || fixingBatch || submittingFdh || exportingZip}
+              onClick={toggleSelectFirst50}
+            >
+              {selectableRows.slice(0, 50).length > 0 && selectableRows.slice(0, 50).every((item) => visibleSelectedItems.includes(item.visitKey))
+                ? 'ยกเลิกเลือก'
+                : `☑️ เลือกที่ยังไม่สำเร็จ (สูงสุด ${Math.min(50, selectableRows.length)})`}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={selectableRows.length === 0 || detectingBatch || fixingBatch || submittingFdh || exportingZip}
+              onClick={() => void handleBatchDetect()}
+            >
+              {detectingBatch ? '⏳ กำลังตรวจ...' : '🔍 ตรวจเคสที่แก้ Auto ได้'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={visibleSelectedItems.length === 0 || detectingBatch || fixingBatch || submittingFdh || exportingZip}
+              onClick={() => void handleBatchAutoFix()}
+            >
+              {fixingBatch ? '⏳ กำลังแก้ Auto...' : `⚡ แก้ไขอัตโนมัติ (${visibleSelectedItems.length})`}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ background: '#059669', borderColor: '#059669' }}
+              disabled={visibleSelectedItems.length === 0 || detectingBatch || fixingBatch || submittingFdh || exportingZip}
+              onClick={() => void handleSubmitFdh()}
+            >
+              {submittingFdh ? '⏳ กำลังส่ง FDH...' : `🚀 ส่งใหม่ FDH (${visibleSelectedItems.length})`}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={visibleSelectedItems.length === 0 || detectingBatch || fixingBatch || submittingFdh || exportingZip}
+              onClick={() => void handleExportZip()}
+            >
+              {exportingZip ? '⏳ กำลังสร้าง ZIP...' : '📦 ส่งออก 16 แฟ้ม'}
+            </button>
+          </div>
         </div>
+        {actionFeedback && (
+          <div
+            className={actionFeedback.kind === 'error' ? 'alert alert-danger' : actionFeedback.kind === 'success' ? 'alert alert-success' : 'alert alert-info'}
+            style={{ margin: '12px 16px 0' }}
+          >
+            {actionFeedback.text}
+          </div>
+        )}
         <div className="card-body" style={{ padding: 0 }}>
           {visibleRows.length > 0 ? (
             <div className="modal-table-wrap repdeny-table-wrap">
               <table className="data-table workflow-readable-table repdeny-readable-table">
                 <thead>
                   <tr>
+                    <th style={{ width: 38, textAlign: 'center' }}>
+                      <input
+                        type="checkbox"
+                        disabled={selectableRows.length === 0}
+                        checked={selectableRows.slice(0, 50).length > 0 && selectableRows.slice(0, 50).every((item) => visibleSelectedItems.includes(item.visitKey))}
+                        onChange={toggleSelectFirst50}
+                        title="เลือกสูงสุด 50 รายการที่ยังไม่สำเร็จ"
+                      />
+                    </th>
                     <th>สถานะล่าสุด</th>
                     <th>อายุความอุทธรณ์ (60 วัน)</th>
                     <th>REP</th>
@@ -764,14 +1151,29 @@ export const RepDenyPage: React.FC = () => {
                     <th>ชดเชย</th>
                     <th>Income</th>
                     <th>Diff</th>
+                    <th>จัดการ (Auto-Fix)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visibleRows.map((item) => {
                     const row = item.latest;
                     const codes = splitCodes(row.errorcode);
+                    const canSelect = item.status === 'unresolved' && Boolean(normalizeText(row.vn) || normalizeText(row.an));
+                    const detected = detectMap[item.visitKey];
+                    const oppTooltip = detected?.opportunities?.map((o) => o.title).join(' | ') || '';
                     return (
                       <tr key={item.visitKey}>
+                        <td className="table-cell-nowrap" style={{ textAlign: 'center' }}>
+                          {canSelect ? (
+                            <input
+                              type="checkbox"
+                              checked={visibleSelectedItems.includes(item.visitKey)}
+                              onChange={() => toggleSelectKey(item.visitKey)}
+                            />
+                          ) : (
+                            <span className="text-muted">-</span>
+                          )}
+                        </td>
                         <td className="table-cell-nowrap">
                           <span className={`badge ${item.status === 'resolved' ? 'badge-success' : item.status === 'cancelled' ? 'badge-secondary' : 'badge-danger'}`}>
                             {item.status === 'resolved' ? 'แก้สำเร็จ' : item.status === 'cancelled' ? 'ยกเลิกเบิก' : 'ยังไม่สำเร็จ'}
@@ -827,6 +1229,43 @@ export const RepDenyPage: React.FC = () => {
                         <td className="table-cell-nowrap workflow-money-cell">{row.compensated != null ? Number(row.compensated).toLocaleString() : '-'}</td>
                         <td className="table-cell-nowrap workflow-money-cell">{row.income != null ? Number(row.income).toLocaleString() : '-'}</td>
                         <td className="table-cell-nowrap workflow-money-cell">{row.diff != null ? Number(row.diff).toLocaleString() : '-'}</td>
+                        <td className="table-cell-nowrap">
+                          {!canSelect ? (
+                            <span className="text-muted">-</span>
+                          ) : detected ? (
+                            detected.canAutoFix ? (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span className="badge badge-success" title={oppTooltip}>
+                                  ⚡ แก้ได้ ({detected.opportunities.length})
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn btn-primary"
+                                  style={{ padding: '2px 8px', fontSize: 11 }}
+                                  disabled={fixingKey === item.visitKey || fixingBatch}
+                                  onClick={() => void handleSingleAutoFix(item)}
+                                  title={oppTooltip}
+                                >
+                                  {fixingKey === item.visitKey ? '⏳...' : 'แก้เลย'}
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="badge badge-secondary" title="ไม่เข้าเงื่อนไข Auto-Fix ต้องตรวจสอบ/แก้ไขใน HOSxP">
+                                แก้เองใน HOSxP
+                              </span>
+                            )
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              style={{ padding: '2px 8px', fontSize: 11 }}
+                              disabled={detectingBatch}
+                              onClick={() => void detectAutoFixForItems([item], false)}
+                            >
+                              🔍 ตรวจ
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}

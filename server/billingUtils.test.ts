@@ -75,7 +75,7 @@ test('normal OFC remains a UUC1 whole-visit claim without requiring EP close', (
   assert.equal(result.specialFundNotes.some((note: string) => note.includes('ยังไม่ปิดสิทธิ')), false);
 });
 
-test('CSCD and LGO do not require EP close and remain whole-visit claims', () => {
+test('CSCD does not require EP close while LGO OPD requires EP close and remains a whole-visit claim', () => {
   const cscdResult = evaluateBillingLogic({
     ...opdVisit,
     pttype_code: '30',
@@ -87,16 +87,40 @@ test('CSCD and LGO do not require EP close and remain whole-visit claims', () =>
   assert.equal(cscdResult.billingStatusLabel, 'เบิกได้ทั้ง Visit (OFC/LGO)');
   assert.equal(cscdResult.specialFundNotes.some((note: string) => note.includes('ยังไม่ปิดสิทธิ')), false);
 
-  const lgoResult = evaluateBillingLogic({
+  const lgoMissingEp = evaluateBillingLogic({
     ...opdVisit,
     pttype_code: '21',
     hipdata_code: 'LGO',
     fund: 'สิทธิกองทุนบุคลากรองค์การปกครองส่วนท้องถิ่น (อปท.)',
+    has_close: 0,
   });
 
-  assert.equal(lgoResult.isUUC1, true);
-  assert.equal(lgoResult.billingStatusLabel, 'เบิกได้ทั้ง Visit (OFC/LGO)');
-  assert.equal(lgoResult.specialFundNotes.some((note: string) => note.includes('ยังไม่ปิดสิทธิ')), false);
+  assert.equal(lgoMissingEp.isUUC1, true);
+  assert.equal(lgoMissingEp.billingStatusLabel, 'UUC1 รอปิดสิทธิ (EP)');
+  assert.equal(lgoMissingEp.specialFundNotes.some((note: string) => note.includes('ยังไม่ปิดสิทธิ')), true);
+
+  const lgoClosed = evaluateBillingLogic({
+    ...opdVisit,
+    pttype_code: '21',
+    hipdata_code: 'LGO',
+    fund: 'สิทธิกองทุนบุคลากรองค์การปกครองส่วนท้องถิ่น (อปท.)',
+    has_close: 1,
+  });
+
+  assert.equal(lgoClosed.isUUC1, true);
+  assert.equal(lgoClosed.billingStatusLabel, 'เบิกได้ทั้ง Visit (OFC/LGO)');
+  assert.equal(lgoClosed.specialFundNotes.some((note: string) => note.includes('ปิดสิทธิแล้ว (EP)')), true);
+
+  const ppLgoResult = evaluateBillingLogic({
+    ...opdVisit,
+    main_diag: 'J00',
+    pttype_code: '13',
+    hipdata_code: 'UCS',
+    fund: 'PP_อปท.',
+  });
+
+  assert.equal(ppLgoResult.isUUC1, false);
+  assert.equal(ppLgoResult.billingStatusLabel, 'UUC2 ไม่ประสงค์เบิก');
 });
 
 test('OPD Palliative with Authen Code is ready without a close EP', () => {

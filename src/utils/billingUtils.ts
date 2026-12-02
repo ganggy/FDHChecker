@@ -227,7 +227,10 @@ export const evaluateBillingLogic = (item: any) => {
     // HOSxP maps "ชำระเงินครบ" to HIPDATA A1, which is also present in the
     // OFC/LGO mapping. The concrete HOSxP right must win so it is exported as
     // UUC2 instead of being mistaken for a whole-visit UUC1 claim.
-    const isOFC_LGO = !isPaidInFull && !isSelfPaidMotorInsurance
+    const isExplicitUcs = ucsCodes.has(hipdataCodeUpper);
+    const isLGO = !isPaidInFull && !isSelfPaidMotorInsurance && !isExplicitUcs
+        && (hipdataCodeUpper === 'LGO' || /อปท|องค์กรปกครองส่วนท้องถิ่น|ท้องถิ่น|\blgo\b/.test(hipdataTextLower));
+    const isOFC_LGO = !isPaidInFull && !isSelfPaidMotorInsurance && !isExplicitUcs
         && (ofcCodes.has(hipdataCodeUpper) || hasAnyKeyword(hipdataTextLower, ofcKeywords));
     const isSSS = !isOFC_LGO && (sssCodes.has(hipdataCodeUpper) || hasAnyKeyword(hipdataTextLower, sssKeywords));
     const hasWalkinFlag = toBool(item?.has_walkin) || toBool(item?.is_walkin_pttype);
@@ -736,7 +739,7 @@ export const evaluateBillingLogic = (item: any) => {
 
     if (item?.serviceType !== 'ผู้ป่วยใน' && toBool(item?.has_close)) {
         fundNotes.push({ label: '🔐 ปิดสิทธิแล้ว (EP)', kind: 'ep', group: 'other' });
-    } else if (item?.serviceType !== 'ผู้ป่วยใน' && isUUC1 && !isOFC_LGO) {
+    } else if (item?.serviceType !== 'ผู้ป่วยใน' && isUUC1 && (!isOFC_LGO || isLGO)) {
         fundNotes.push({ label: '🔐 ยังไม่ปิดสิทธิ (EP)', kind: 'ep', group: 'other' });
         billingStatusLabel = 'UUC1 รอปิดสิทธิ (EP)';
     }

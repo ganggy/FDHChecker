@@ -150,6 +150,7 @@ export const getNhsoAutoCloseCandidates = async (options: {
        LEFT JOIN nhso_confirm_privilege ncp ON ncp.vn = o.vn
        WHERE o.vstdate BETWEEN DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND CURDATE()
          AND (o.an IS NULL OR o.an = '')
+         AND UPPER(TRIM(IFNULL(ptt.hipdata_code, ''))) IN ('UCS', 'LGO', 'WEL')
          AND (TRIM(COALESCE(ost.name, '')) IN ('กลับบ้าน', 'ตรวจแล้ว') OR o.ovstost IN ('99', '999') OR o.cur_dep = '999')
          AND o.ovstost NOT IN ('01', '02', '03', '04', '05', '09', '52', '54')
          AND pt.cid IS NOT NULL AND CHAR_LENGTH(TRIM(pt.cid)) = 13

@@ -131,4 +131,20 @@ test('OPD audit catches REP C-305 (OFC missing approve code), C-565 (missing dru
     has_close: 0,
   });
   assert.equal(ucsMissingClose.some((i) => i.code === 'OPD-C804' && i.severity === 'warning'), true);
+
+  const lgoMissingClose = evaluateOpdPreAudit({
+    has_provider: 1,
+    has_clinical_note: 1,
+    hipdata_code: 'LGO',
+    has_close: 0,
+  });
+  assert.equal(lgoMissingClose.some((i) => i.code === 'OPD-C804' && i.severity === 'warning'), true);
+
+  const lgoHasClose = evaluateOpdPreAudit({
+    has_provider: 1,
+    has_clinical_note: 1,
+    hipdata_code: 'LGO',
+    has_close: 1,
+  });
+  assert.equal(lgoHasClose.some((i) => i.code === 'OPD-C804'), false);
 });

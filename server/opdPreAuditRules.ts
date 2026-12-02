@@ -165,14 +165,15 @@ export const evaluateOpdPreAudit = (row: Record<string, unknown>): OpdPreAuditIs
     });
   }
 
-  // 3) C-804: สิทธิ UCS/WEL ที่เข้าเกณฑ์เบิกแต่ยังไม่มีรหัสปิดสิทธิ์ EP
+  // 3) C-804: สิทธิ UCS/WEL/LGO ที่เข้าเกณฑ์เบิกแต่ยังไม่มีรหัสปิดสิทธิ์ EP
   const isUcsWel = hipdataCode === 'UCS' || hipdataCode === 'WEL' || /บัตรทอง/.test(fundText);
-  if (isUcsWel && row.has_close !== undefined && !enabled(row.has_close) && enabled(row.is_special_fund ?? row.isPotentialClaim ?? true)) {
+  const isLgo = !isUcsWel && (hipdataCode === 'LGO' || /\blgo\b|อปท|องค์กรปกครองส่วนท้องถิ่น/.test(fundText));
+  if ((isUcsWel || isLgo) && row.has_close !== undefined && !enabled(row.has_close) && enabled(row.is_special_fund ?? row.isPotentialClaim ?? true)) {
     const closeCheckRequested = row.has_close !== undefined && (row.requires_close_ep === undefined || enabled(row.requires_close_ep));
-    if (closeCheckRequested && (row.requires_close_ep !== undefined || enabled(row.has_authen))) {
+    if (closeCheckRequested && (isLgo || row.requires_close_ep !== undefined || enabled(row.has_authen))) {
       issues.push({
         code: 'OPD-C804',
-        message: 'สิทธิ UCS/WEL ยังไม่มีรหัสปิดสิทธิ์ NHSO (EP) — เสี่ยงติด C-804',
+        message: 'สิทธิ UCS/WEL/LGO ยังไม่มีรหัสปิดสิทธิ์ NHSO (EP) — เสี่ยงติด C-804',
         severity: 'warning',
       });
     }

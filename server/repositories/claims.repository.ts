@@ -440,8 +440,10 @@ export const getNhsoClosePrivilegeCandidates = async (options: {
     }
 
     if (options.mainInscl && options.mainInscl !== 'all') {
-      whereConditions.push(`IFNULL(ptt.hipdata_code, '') = ?`);
-      params.push(options.mainInscl);
+      whereConditions.push(`UPPER(TRIM(IFNULL(ptt.hipdata_code, ''))) = ?`);
+      params.push(options.mainInscl.trim().toUpperCase());
+    } else {
+      whereConditions.push(`UPPER(TRIM(IFNULL(ptt.hipdata_code, ''))) IN ('UCS', 'LGO', 'WEL')`);
     }
 
     if (options.search?.trim()) {

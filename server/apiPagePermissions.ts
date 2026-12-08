@@ -62,10 +62,10 @@ const apiPageRules: ApiPageRule[] = [
   { pattern: /^\/hosxp\/ipd(\/|$)/, pages: ['ipd', 'ipdClaimMonitor'] },
   { pattern: /^\/hosxp(\/|$)/, pages: ['staff', 'fdh', 'specific', 'fundFdh', 'fund43', 'fundKtb', 'fundOther', 'monitor', 'fsMonitor', 'ipd', 'ipdClaimMonitor', 'ucOutsideCup', 'repSheetZeroAudit', 'stmZeroAudit', 'reconciliation', 'preValidator', 'workQueue', 'rejectTracking'] },
   { pattern: /^\/icd9(\/|$)/, pages: ['icd9Lookup', 'staff', 'fdh', 'specific', 'fundFdh', 'fund43', 'fundKtb', 'fundOther', 'monitor', 'fsMonitor', 'ipd', 'ipdClaimMonitor', 'ucOutsideCup', 'settings', 'hospitalReports'] },
-  { pattern: /^\/daily-claim-monitor(\/|$)/, pages: ['dailyClaimMonitor'] },
+  { pattern: /^\/daily-claim-monitor(\/|$)/, pages: ['dailyClaimMonitor', 'staff', 'workQueue', 'executiveMonitor'] },
   { pattern: /^\/sss(\/|$)/, pages: ['sssExport', 'sssRepStm'] },
   { pattern: /^\/ssj-rawserv(\/|$)/, pages: ['ssjRawServ'] },
-  { pattern: /^\/unit-cost(\/|$)/, pages: ['unitCostProfit'] },
+  { pattern: /^\/unit-cost(\/|$)/, pages: ['unitCostProfit', 'hsubPayment', 'pcuHerbal', 'receivable'] },
   { pattern: /^\/collaboration(\/|$)/, pages: ['collaboration'] },
 ];
 export function canAccessApiPage(path: string, method: string, user: { is_admin?: boolean | number; group_is_admin?: boolean | number; menu_permissions?: unknown }) {

@@ -7985,7 +7985,7 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
     for (const period of periods) {
       const { yearCE, yearBE, monthNum, monthTh } = parsePeriod(period);
       const periodFiles: Record<string, unknown>[] = [];
-      let scraped: Record<string, unknown>[] = [];
+      const scraped: Record<string, unknown>[] = [];
       let usedUrl = '';
       let pageTitle = '';
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AI_PROMPT_EXAMPLES, AI_PROMPT_TEMPLATE } from '../config/aiPromptExamples';
+import { LlmWikiPanel } from '../components/LlmWikiPanel';
 import './AiReportWorkspacePage.css';
 import '../components/AiPromptExamples.css';
 
@@ -74,6 +75,7 @@ export function AiReportWorkspacePage() {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [model, setModel] = useState('Local AI');
   const [error, setError] = useState('');
+  const [workspaceView, setWorkspaceView] = useState<'chat' | 'wiki'>('chat');
   const conversationId = useRef(createConversationId());
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -172,11 +174,18 @@ export function AiReportWorkspacePage() {
     <main className="ai-report-page">
       <aside className="ai-report-sidebar">
         <div className="ai-report-brand"><span>✨</span><div><strong>FDH AI Report</strong><small>รายงานจากข้อมูลจริง</small></div></div>
-        <button type="button" className="ai-report-new" onClick={() => void reset()}>＋ บทสนทนาใหม่</button>
+        <button type="button" className="ai-report-new" onClick={() => { setWorkspaceView('chat'); void reset(); }}>＋ บทสนทนาใหม่</button>
+        <button
+          type="button"
+          className={`ai-report-new ${workspaceView === 'wiki' ? 'is-active' : ''}`}
+          onClick={() => setWorkspaceView((current) => (current === 'wiki' ? 'chat' : 'wiki'))}
+        >
+          {workspaceView === 'wiki' ? '💬 กลับไปหน้าแชตรายงาน' : '🧠 คลังความรู้ AI (LLM Wiki)'}
+        </button>
         <div className="ai-report-sidebar-section">
           <span className="ai-report-sidebar-label">ต้นแบบพร้อมใช้</span>
           {suggestedReports.map((report) => (
-            <button type="button" className="ai-report-template" key={report.title} onClick={() => void send(report.prompt)} disabled={loading || !authenticated}>
+            <button type="button" className="ai-report-template" key={report.title} onClick={() => { setWorkspaceView('chat'); void send(report.prompt); }} disabled={loading || !authenticated}>
               <span>{report.icon}</span><div><strong>{report.title}</strong><small>{report.description}</small></div>
             </button>
           ))}
@@ -190,9 +199,37 @@ export function AiReportWorkspacePage() {
       <section className="ai-report-chat">
         <header className="ai-report-topbar">
           <div><h1>ผู้ช่วยจัดทำรายงาน FDHChecker</h1><p>บอกข้อมูล ช่วงเวลา เงื่อนไข และรูปแบบไฟล์ได้เหมือนคุยกับผู้ช่วย</p></div>
-          <div className={`ai-report-model ${authenticated ? 'is-ready' : ''}`}><i />{model} · {authenticated ? 'พร้อมใช้งาน' : 'ยังไม่เชื่อมต่อ'}</div>
+          <div className="ai-report-topbar-actions">
+            <div className="ai-report-view-switch" role="tablist" aria-label="สลับมุมมอง AI Workspace">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceView === 'chat'}
+                className={workspaceView === 'chat' ? 'is-active' : ''}
+                onClick={() => setWorkspaceView('chat')}
+              >
+                💬 แชตรายงาน
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceView === 'wiki'}
+                className={workspaceView === 'wiki' ? 'is-active' : ''}
+                onClick={() => setWorkspaceView('wiki')}
+              >
+                🧠 คลังความรู้ AI (Wiki)
+              </button>
+            </div>
+            <div className={`ai-report-model ${authenticated ? 'is-ready' : ''}`}><i />{model} · {authenticated ? 'พร้อมใช้งาน' : 'ยังไม่เชื่อมต่อ'}</div>
+          </div>
         </header>
 
+        {workspaceView === 'wiki' ? (
+          <div className="ai-report-wiki-shell">
+            <LlmWikiPanel embedded />
+          </div>
+        ) : (
+        <>
         <div className="ai-report-thread">
           {!messages.length && (
             <section className="ai-report-welcome">
@@ -262,6 +299,8 @@ export function AiReportWorkspacePage() {
           </div></div>
           <p>ข้อมูลสุขภาพเป็นความลับ โปรดดาวน์โหลดและใช้งานตามสิทธิ์ที่ได้รับ</p>
         </footer>
+        </>
+        )}
       </section>
     </main>
   );

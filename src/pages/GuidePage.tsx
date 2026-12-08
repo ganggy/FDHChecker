@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { FUND_DEFINITIONS } from '../config/fundDefinitions';
 import { buildFundOperationalGuide } from '../config/fundOperationalGuideCatalog';
 import { formatPalliativeIcd10, PALLIATIVE_DIAGNOSIS_CODE_COUNT, PALLIATIVE_DIAGNOSIS_GROUPS } from '../config/palliativeDiagnosisCatalog';
+import { LlmWikiPanel } from '../components/LlmWikiPanel';
 
 interface FundGuide {
     id: string;
@@ -481,6 +482,7 @@ const ChecklistBlock: React.FC<{ title: string; items: string[]; color: string; 
 export const GuidePage: React.FC = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [copiedPathGuideId, setCopiedPathGuideId] = useState<string | null>(null);
+    const [activeSection, setActiveSection] = useState<'guides' | 'wiki'>('guides');
 
     const copyReferencePath = async (guideId: string, path: string) => {
         try {
@@ -526,6 +528,30 @@ export const GuidePage: React.FC = () => {
                 <div>
                     <h1 className="page-title">📚 คู่มือการใช้งานและเงื่อนไขกองทุน (Knowledge Base)</h1>
                     <p className="page-subtitle">คู่มือการใช้งานระบบ FDH Checker, รหัส Diag, ข้อมูลที่ต้องคีย์ และเงื่อนไขการพิมพ์รายงานบัญชีลูกหนี้สิทธิ์</p>
+                    <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }} role="tablist" aria-label="หมวดคู่มือและคลังความรู้">
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeSection === 'guides'}
+                            className={`btn btn-sm ${activeSection === 'guides' ? 'btn-primary' : 'btn-secondary'}`}
+                            onClick={() => setActiveSection('guides')}
+                            style={{ padding: '7px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer' }}
+                        >
+                            📖 คู่มือกองทุน &amp; Checklist
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeSection === 'wiki'}
+                            className={`btn btn-sm ${activeSection === 'wiki' ? 'btn-primary' : 'btn-secondary'}`}
+                            onClick={() => setActiveSection('wiki')}
+                            style={{ padding: '7px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer' }}
+                        >
+                            🧠 คลังความรู้ AI (LLM Wiki)
+                        </button>
+                    </div>
+                    {activeSection === 'guides' && (
+                    <>
                     <div style={{ marginTop: 12, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                         <a
                             href="/manual_system_overview.html?v=20260930"
@@ -570,7 +596,10 @@ export const GuidePage: React.FC = () => {
                             style={{ width: '100%', height: '75vh', minHeight: 400, border: 0 }}
                         />
                     </details>
+                    </>
+                    )}
                 </div>
+                {activeSection === 'guides' && (
                 <div style={{ maxWidth: 400 }}>
                     <div style={{ position: 'relative' }}>
                         <span style={{ position: 'absolute', left: 12, top: 10, fontSize: 14 }}>🔍</span>
@@ -584,8 +613,13 @@ export const GuidePage: React.FC = () => {
                         />
                     </div>
                 </div>
+                )}
             </div>
 
+            {activeSection === 'wiki' ? (
+                <LlmWikiPanel />
+            ) : (
+            <>
             <section style={{ marginBottom: 28 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
                     <div>
@@ -728,6 +762,8 @@ export const GuidePage: React.FC = () => {
                     <h3>ไม่พบข้อมูลเงื่อนไขกองทุนที่ค้นหา</h3>
                     <p>ลองเปลี่ยนคำค้นหาเป็นชื่อโรค, ตัวย่อ (เช่น CXR, HepC) หรือ รหัส ICD-10 (เช่น C34)</p>
                 </div>
+            )}
+            </>
             )}
         </div>
     );

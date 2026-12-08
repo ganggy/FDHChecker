@@ -2,6 +2,7 @@ type ApiPageRule = { pattern: RegExp; pages?: string[]; adminOnly?: boolean; aut
 const apiPageRules: ApiPageRule[] = [
   { pattern: /^\/admin(\/|$)/, adminOnly: true },
   { pattern: /^\/ai(\/|$)/, authenticated: true },
+  { pattern: /^\/wiki(\/|$)/, pages: ['aiReports', 'guide', 'settings'] },
   { pattern: /^\/config\/(hospital-options|app-settings)(\/|$)/, authenticated: true },
   { pattern: /^\/uuc1-tracking(\/|$)/, pages: ['uuc1Tracking'] },
   { pattern: /^\/rep-daily-summary(\/|$)/, pages: ['repDailySummary'] },

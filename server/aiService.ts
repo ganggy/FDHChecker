@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { VaultKnowledgeBase, type VaultMatch } from './vaultKnowledge.js';
+import { invalidateWikiSearchCache, queryWiki } from './llmWikiService.js';
 import { getAppSetting } from './repositories/system.repository.js';
 
 export type AiProvider = 'ollama' | 'openai' | 'gemini';
@@ -115,11 +116,39 @@ const requestTimeoutMs = () => Math.max(5_000, Number(process.env.AI_TIMEOUT_MS)
 const responseCacheMs = () => Math.max(0, Number(process.env.AI_RESPONSE_CACHE_MS) || 5 * 60_000);
 const responseCacheMax = () => Math.max(1, Number(process.env.AI_RESPONSE_CACHE_MAX) || 100);
 
+class HybridWikiVaultKnowledgeBase extends VaultKnowledgeBase {
+  override async reindex(force = false) {
+    if (force) invalidateWikiSearchCache();
+    return super.reindex(force);
+  }
+
+  override async search(query: string, limit = 5): Promise<VaultMatch[]> {
+    const [wikiResult, legacyMatches] = await Promise.all([
+      queryWiki(query, { limit, includeLegacy: true }).catch(() => ({ matches: [] as VaultMatch[] })),
+      super.search(query, limit).catch(() => [] as VaultMatch[]),
+    ]);
+
+    const merged = new Map<string, VaultMatch>();
+    for (const match of [...wikiResult.matches, ...legacyMatches]) {
+      const normalizedSource = match.source.replace(/\\/g, '/');
+      const key = `${normalizedSource}\u0000${match.heading.trim().toLowerCase()}`;
+      const existing = merged.get(key);
+      if (!existing || match.score > existing.score) {
+        merged.set(key, { ...match, source: normalizedSource });
+      }
+    }
+
+    return Array.from(merged.values())
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit);
+  }
+}
+
 let vault: VaultKnowledgeBase | null = null;
 const responseCache = new Map<string, { text: string; expiresAt: number }>();
 export const getKnowledgeVault = () => {
   if (!vault) {
-    vault = new VaultKnowledgeBase(
+    vault = new HybridWikiVaultKnowledgeBase(
       path.resolve(process.env.KSP_VAULT_PATH || process.env.VAULT_PATH || defaultVaultPath),
       Number(process.env.VAULT_CACHE_MS) || 5 * 60_000,
       Number(process.env.VAULT_MAX_FILE_BYTES) || 2_500_000,
@@ -127,6 +156,10 @@ export const getKnowledgeVault = () => {
   }
   return vault;
 };
+
+export const searchAiKnowledge = async (question: string, limit = 5): Promise<VaultMatch[]> => (
+  getKnowledgeVault().search(question, limit)
+);
 
 const SYSTEM_INSTRUCTIONS = [
   'คุณคือผู้ช่วยภาษาไทยของระบบ FDHChecker',

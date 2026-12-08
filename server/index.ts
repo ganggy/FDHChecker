@@ -143,6 +143,14 @@ import {
 } from './requestSafety.js';
 import { claimTrackingRouter } from './routes/claimTrackingRoutes.js';
 import { aiRouter } from './aiRoutes.js';
+import {
+  ingestWikiPage,
+  lintWiki,
+  queryWiki,
+  readWikiIndex,
+  readWikiLog,
+  readWikiPage,
+} from './llmWikiService.js';
 import { hospitalReportRouter } from './hospitalReportRoutes.js';
 import { accountingRevenueRouter } from './accountingRevenueRoutes.js';
 import { createHealthRouter } from './routes/healthRoutes.js';
@@ -1433,6 +1441,93 @@ app.post('/api/system/hospital-master-data/sync-hosxp', async (req: Authenticate
 // AI endpoints inherit the approved FDHChecker user session above. The
 // separate HttpOnly AI cookie limits direct model use and is issued silently.
 app.use('/api/ai', aiRouter);
+
+// LLM Wiki endpoints (protected by canAccessApiPage above)
+app.get('/api/wiki/index', async (_req, res) => {
+  try {
+    const data = await readWikiIndex();
+    return res.json({ success: true, data });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: (error as Error).message });
+  }
+});
+
+app.get('/api/wiki/page', async (req, res) => {
+  const requestedPath = typeof req.query.path === 'string' ? req.query.path.trim() : '';
+  if (!requestedPath) {
+    return res.status(400).json({ success: false, error: 'กรุณาระบุ path ของหน้า Wiki' });
+  }
+  try {
+    const data = await readWikiPage(requestedPath);
+    return res.json({ success: true, data });
+  } catch (error) {
+    const err = error as NodeJS.ErrnoException;
+    if (err.code === 'ENOENT') {
+      return res.status(404).json({ success: false, error: 'ไม่พบหน้า Wiki ที่ระบุ' });
+    }
+    if (/Invalid wiki page path/i.test(err.message)) {
+      return res.status(400).json({ success: false, error: 'path ของหน้า Wiki ไม่ถูกต้อง' });
+    }
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/wiki/log', async (req, res) => {
+  try {
+    const limit = Number(req.query.limit) || 50;
+    const data = await readWikiLog(limit);
+    return res.json({ success: true, data });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: (error as Error).message });
+  }
+});
+
+app.post('/api/wiki/query', async (req, res) => {
+  const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+  if (!query) {
+    return res.status(400).json({ success: false, error: 'กรุณาระบุคำค้นหา (query)' });
+  }
+  try {
+    const limit = Math.max(1, Math.min(20, Number(req.body?.limit) || 5));
+    const category = typeof req.body?.category === 'string' && req.body.category.trim()
+      ? req.body.category.trim()
+      : undefined;
+    const data = await queryWiki(query, { limit, category, includeLegacy: true });
+    return res.json({ success: true, data });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: (error as Error).message });
+  }
+});
+
+app.post('/api/wiki/ingest', async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = await ingestWikiPage({
+      title: String(req.body?.title || ''),
+      category: typeof req.body?.category === 'string' ? req.body.category : undefined,
+      summary: typeof req.body?.summary === 'string' ? req.body.summary : undefined,
+      content: String(req.body?.content || ''),
+      tags: Array.isArray(req.body?.tags) ? req.body.tags.map(String) : undefined,
+      sources: Array.isArray(req.body?.sources) ? req.body.sources.map(String) : undefined,
+      links: Array.isArray(req.body?.links) ? req.body.links.map(String) : undefined,
+      stableId: typeof req.body?.stableId === 'string' ? req.body.stableId : undefined,
+      actor: req.authUser?.username || 'user',
+    });
+    return res.json({ success: true, data });
+  } catch (error) {
+    const message = (error as Error).message;
+    const isValidation = /ห้ามว่าง|Invalid wiki page path/i.test(message);
+    return res.status(isValidation ? 400 : 500).json({ success: false, error: message });
+  }
+});
+
+app.post('/api/wiki/lint', async (_req, res) => {
+  try {
+    const data = await lintWiki();
+    return res.json({ success: true, data });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: (error as Error).message });
+  }
+});
 app.use('/api/hospital-reports', hospitalReportRouter);
 app.use('/api/accounting', accountingRevenueRouter);
 app.use('/api/icd9', icd9Router);

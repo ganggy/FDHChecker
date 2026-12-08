@@ -3,6 +3,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import AdmZip from 'adm-zip';
+import { ingestWikiPage } from './llmWikiService.js';
 
 export type KspVaultCategory = 'claims' | 'data' | 'operations' | 'programming' | 'terminology' | 'learning' | 'general';
 
@@ -89,7 +90,33 @@ export const saveManagedVaultNote = async (input: {
     category, title, actor: String(input.actor || 'unknown').slice(0, 128),
     sha256: crypto.createHash('sha256').update(body).digest('hex'),
   });
-  return { root, relativePath: relative.split(path.sep).join('/'), title, category, updated: Boolean(existing) };
+  let wikiRelativePath: string | null = null;
+  try {
+    const mirrorRootOverride = !process.env.LLM_WIKI_PATH?.trim() && (process.env.KSP_VAULT_PATH?.trim() || process.env.VAULT_PATH?.trim())
+      ? path.join(path.resolve(process.env.KSP_VAULT_PATH?.trim() || process.env.VAULT_PATH?.trim() || ''), '_llm-wiki')
+      : undefined;
+    const mirrored = await ingestWikiPage({
+      title,
+      category,
+      content,
+      tags,
+      sources: [String(input.source || 'ksp-vault'), relative.split(path.sep).join('/')],
+      actor: String(input.actor || 'unknown').slice(0, 128),
+      stableId: id,
+      rootOverride: mirrorRootOverride,
+    });
+    wikiRelativePath = mirrored.relativePath;
+  } catch (error) {
+    console.warn('Cannot mirror managed vault note into LLM Wiki:', error);
+  }
+  return {
+    root,
+    relativePath: relative.split(path.sep).join('/'),
+    wikiRelativePath,
+    title,
+    category,
+    updated: Boolean(existing),
+  };
 };
 
 export const buildKspVaultExport = async () => {

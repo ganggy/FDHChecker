@@ -1,5 +1,6 @@
 import { generateAgentText } from './aiService.js';
 import { saveManagedVaultNote, type KspVaultCategory } from './kspVaultManager.js';
+import { queryWiki, type WikiQueryOptions } from './llmWikiService.js';
 
 type VaultPlan = {
   title?: string;
@@ -9,9 +10,14 @@ type VaultPlan = {
 };
 
 export const isVaultManagementQuestion = (question: string) => (
-  /(?:vault|คลังความรู้|ฐานความรู้)/i.test(question)
+  /(?:vault|wiki|วิกิ|คลังความรู้|ฐานความรู้)/i.test(question)
   && /(?:จำ|บันทึก|เพิ่ม|แก้|ปรับปรุง|เรียนรู้|สร้าง|อัปเดต)/i.test(question)
 ) || /(?:จำไว้|เรียนรู้ไว้|บันทึกความรู้นี้)(?:ว่า|:|\s)/i.test(question);
+
+export const searchVaultAndWiki = async (question: string, options: WikiQueryOptions = {}) => {
+  const result = await queryWiki(question, { includeLegacy: true, ...options });
+  return result.matches;
+};
 
 const VAULT_EDITOR_SYSTEM = `
 คุณเป็นบรรณาธิการ KSP Vault ของ FDHChecker
@@ -43,8 +49,9 @@ export const answerVaultManagementQuestion = async (question: string, actor: str
     actor,
     source: 'conversation',
   });
+  const wikiNote = saved.wikiRelativePath ? `\nซิงค์เข้า LLM Wiki แล้วที่ ${saved.wikiRelativePath}` : '';
   return {
-    answer: `${saved.updated ? 'ปรับปรุง' : 'เพิ่ม'}ความรู้ใน KSP Vault แล้ว: ${saved.title}\nตำแหน่ง ${saved.relativePath}\nระบบเก็บ revision และ audit ไว้ทุกครั้ง`,
+    answer: `${saved.updated ? 'ปรับปรุง' : 'เพิ่ม'}ความรู้ใน KSP Vault แล้ว: ${saved.title}\nตำแหน่ง ${saved.relativePath}${wikiNote}\nระบบเก็บ revision และ audit ไว้ทุกครั้ง`,
     vault: saved,
   };
 };

@@ -618,16 +618,13 @@ export const startDirectSystemUpdate = async (options: {
   await fs.writeFile(currentJobPath(), `${JSON.stringify(job, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
   await fs.writeFile(path.join(stateDirectory(), `history-${jobId}.json`), `${JSON.stringify(job, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
 
-  // Restart via PM2 if alive
-  try {
-    await runPm2(['restart', 'all'], 30_000);
-  } catch {
-    try {
-      await runPm2(['reload', 'all'], 30_000);
-    } catch {
-      // PM2 might not be active or this is Windows standalone
-    }
-  }
+  // Schedule PM2 restart shortly after returning the HTTP response so the client receives success cleanly
+  const restartTimer = setTimeout(() => {
+    void runPm2(['restart', 'all'], 30_000).catch(() =>
+      runPm2(['reload', 'all'], 30_000).catch(() => undefined)
+    );
+  }, 800);
+  restartTimer.unref?.();
 
   return job;
 };

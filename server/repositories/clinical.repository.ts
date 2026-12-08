@@ -1063,7 +1063,7 @@ export const getSpecificFundData = async (
       `, [startDate, endDate]);
       const normalized = (rows as Array<Record<string, unknown>>).map((row) => ({
         ...row,
-        had_prev_other_hmain: Boolean(String(row.prev_hospmain || '').trim()) ? 1 : 0,
+        had_prev_other_hmain: String(row.prev_hospmain || '').trim() ? 1 : 0,
       }));
       return await finalizeRows(normalized);
     }

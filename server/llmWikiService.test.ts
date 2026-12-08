@@ -165,12 +165,18 @@ test('queryWiki finds relevant Thai and English wiki pages via index-first and h
 
 test('lintWiki reports healthy state for interlinked valid wiki and detects broken links, orphans, missing fields, duplicates, and stale pages', async () => {
   await withTempWikiRoot(async (tempRoot) => {
-    // 1. Healthy interlinked pair
+    // 1. Healthy interlinked pair (including inline code and fenced code blocks containing [[...]])
     await ingestWikiPage({
       title: 'หน้าแม่แบบหลัก',
       category: 'rules',
       summary: 'เอกสารหลักที่เชื่อมไปยังเอกสารรอง',
-      content: 'ดูรายละเอียดเพิ่มเติมที่ [[rules/secondary-page]]',
+      content: [
+        'ดูรายละเอียดเพิ่มเติมที่ [[rules/secondary-page]]',
+        'ตัวอย่างโค้ด inline `[[wikilinks]]` ไม่ควรถูกนับเป็นลิงก์เสีย',
+        '```markdown',
+        'ตัวอย่างโค้ด block [[not-a-real-link]]',
+        '```',
+      ].join('\n'),
       stableId: 'primary-page',
     });
     await ingestWikiPage({

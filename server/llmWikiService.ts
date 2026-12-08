@@ -273,12 +273,20 @@ export const parseFrontmatter = (raw: string): ParsedFrontmatter => {
   return { hasFrontmatter: true, data, body };
 };
 
+const stripMarkdownCode = (markdown: string): string => (
+  markdown
+    .replace(/\r\n/g, '\n')
+    .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, '')
+    .replace(/`+[^`\r\n]+`+/g, '')
+);
+
 export const extractWikiLinks = (markdown: string): string[] => {
+  const sanitized = stripMarkdownCode(markdown);
   const links: string[] = [];
   const seen = new Set<string>();
   const regex = /\[\[([^\]|#\r\n]+)(?:#[^\]|\r\n]+)?(?:\|[^\]\r\n]+)?\]\]/g;
   let match: RegExpExecArray | null;
-  while ((match = regex.exec(markdown)) !== null) {
+  while ((match = regex.exec(sanitized)) !== null) {
     const target = match[1].trim().replace(/\\/g, '/');
     if (target && !seen.has(target)) {
       seen.add(target);

@@ -42,14 +42,17 @@ export interface NhsoAutoCloseStatus {
 
 // Runtime State
 let schedulerTimer: NodeJS.Timeout | null = null;
+let startupTimer: NodeJS.Timeout | null = null;
 let isExecuting = false;
 let lastRunAt: string | null = null;
 let lastSummary: NhsoAutoCloseSummary | null = null;
 let lastError: string | null = null;
 let todayCount = 0;
-let todayDate = new Date().toISOString().slice(0, 10);
 
-const getTodayDateString = () => new Date().toISOString().slice(0, 10);
+const getTodayDateString = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date());
+
+let todayDate = getTodayDateString();
 
 /**
  * ดึงรายการผู้ป่วยที่เข้าเกณฑ์ปิดสิทธิ์อัตโนมัติ:
@@ -151,6 +154,7 @@ export const getNhsoAutoCloseCandidates = async (options: {
        WHERE o.vstdate BETWEEN DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND CURDATE()
          AND (o.an IS NULL OR o.an = '')
          AND UPPER(TRIM(IFNULL(ptt.hipdata_code, ''))) IN ('UCS', 'LGO', 'WEL')
+         AND o.pttype NOT IN ('10', '83')
          AND (TRIM(COALESCE(ost.name, '')) IN ('กลับบ้าน', 'ตรวจแล้ว') OR o.ovstost IN ('99', '999') OR o.cur_dep = '999')
          AND o.ovstost NOT IN ('01', '02', '03', '04', '05', '09', '52', '54')
          AND pt.cid IS NOT NULL AND CHAR_LENGTH(TRIM(pt.cid)) = 13
@@ -210,6 +214,17 @@ export const runNhsoAutoCloseCycle = async (
   summary: NhsoAutoCloseSummary | null;
   message: string;
 }> => {
+  if (isExecuting) {
+    return {
+      success: false,
+      candidatesCount: 0,
+      submittedCount: 0,
+      summary: lastSummary,
+      message: 'ระบบกำลังประมวลผลปิดสิทธิ์อัตโนมัติอยู่แล้ว',
+    };
+  }
+  isExecuting = true;
+  try {
   const currentToday = getTodayDateString();
   if (currentToday !== todayDate) {
     todayDate = currentToday;
@@ -357,6 +372,9 @@ export const runNhsoAutoCloseCycle = async (
       message: lastError || 'เกิดข้อผิดพลาดในการประมวลผลปิดสิทธิ์อัตโนมัติ',
     };
   }
+  } finally {
+    isExecuting = false;
+  }
 };
 
 /**
@@ -397,38 +415,35 @@ export const startNhsoAutoCloseScheduler = async () => {
   console.log(`[NhsoAutoClose] Scheduler started: check every ${intervalMinutes} min, delay >= ${savedConfig.autoCloseDelayMinutes || 20} min, scope=${scope}`);
 
   schedulerTimer = setInterval(async () => {
-    if (isExecuting) return;
-    isExecuting = true;
     try {
       await runNhsoAutoCloseCycle('scheduler');
     } catch (err: any) {
       console.error('[NhsoAutoClose] Scheduled run failure:', err.message);
-    } finally {
-      isExecuting = false;
     }
   }, intervalMs);
 
   schedulerTimer.unref();
 
   // รันรอบแรกแบบ background หลังจากเปิดระบบ 15 วินาที
-  setTimeout(async () => {
-    if (!isExecuting) {
-      isExecuting = true;
-      try {
-        await runNhsoAutoCloseCycle('startup');
-      } catch (err: any) {
-        console.error('[NhsoAutoClose] Startup run failure:', err.message);
-      } finally {
-        isExecuting = false;
-      }
+  startupTimer = setTimeout(async () => {
+    startupTimer = null;
+    try {
+      await runNhsoAutoCloseCycle('startup');
+    } catch (err: any) {
+      console.error('[NhsoAutoClose] Startup run failure:', err.message);
     }
-  }, 15_000).unref();
+  }, 15_000);
+  startupTimer.unref();
 };
 
 /**
  * หยุดการทำงานของ Scheduler
  */
 export const stopNhsoAutoCloseScheduler = () => {
+  if (startupTimer) {
+    clearTimeout(startupTimer);
+    startupTimer = null;
+  }
   if (schedulerTimer) {
     clearInterval(schedulerTimer);
     schedulerTimer = null;

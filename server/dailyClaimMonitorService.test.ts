@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyFdhMessageState, determineMonitorStage } from './dailyClaimMonitorService.js';
+import { classifyFdhMessageState, classifyFundGroup, determineMonitorStage } from './dailyClaimMonitorService.js';
 import { buildDailyWorkOverviewMessages, classifyDailyWorkVisits, type DailyWorkVisit } from './dailyWorkOverview.js';
 
 test('classifyFdhMessageState distinguishes accepted, stuck_his, no_claim, rejected, and unsent Thai statuses', () => {
@@ -133,4 +133,96 @@ test('dailyWorkOverview includes unsent FDH, stuck HIS, missing OFC approve, and
   assert.ok(msg.includes('ยังไม่พบข้อมูลใน FDH: 2 คน (ค้างจาก HIS: 1 คน)'));
   assert.ok(msg.includes('ข้าราชการ OFC ขาด Approve Code KTB: 1 คน'));
   assert.ok(msg.includes('ยาขาดรหัส 24 หลัก (เสี่ยง C-565): 1 คน'));
+});
+
+test('classifyFundGroup and determineMonitorStage stay consistent across OFC, CSCD, LGO, SSS, PP_*, and Cash/Motor(A1)', () => {
+  assert.equal(classifyFundGroup('A1', 'ชำระเงินครบ', '10').fundGroup, 'OTHER');
+  assert.equal(classifyFundGroup('A1', 'พรบ.ชำระเงินเอง', '83').fundGroup, 'OTHER');
+  assert.equal(classifyFundGroup('LGO', 'เบิกตรง อปท.', '21').fundGroup, 'LGO');
+  assert.equal(classifyFundGroup('CSCD', 'เบิกจ่ายตรงกรมบัญชีกลาง', '30').fundGroup, 'OFC');
+  assert.equal(classifyFundGroup('OFC', 'ข้าราชการ', '20').fundGroup, 'OFC');
+  assert.equal(classifyFundGroup('SSS', 'ประกันสังคม', '34').fundGroup, 'SSS');
+  assert.equal(classifyFundGroup('UCS', 'PP_OFC', '09').fundGroup, 'UCS');
+  assert.equal(classifyFundGroup('', 'PP_OFC', '09').fundGroup, 'UCS');
+  assert.equal(classifyFundGroup('UCS', 'PP_อปท.', '13').fundGroup, 'UCS');
+  assert.equal(classifyFundGroup('', 'PP_ประกันสังคมในเครือข่าย', '14').fundGroup, 'UCS');
+  assert.equal(classifyFundGroup('WEL', 'ผู้สูงอายุ', '89').fundGroup, 'UCS');
+
+  // OFC with only NHSO PP code still triggers missing_ofc_approve (C-305)
+  const ofcPpOnly = determineMonitorStage({
+    fundGroup: 'OFC',
+    patientType: 'OPD',
+    income: 500,
+    cid: '1234567890123',
+    diagCount: 1,
+    mainDiagCount: 1,
+    chargeCount: 1,
+    hasCloseCode: false,
+    hasAuthCode: true,
+    authCode: 'PP998877',
+    closeStatus: '',
+    fdhStatus: '',
+    fdhMessage: '',
+    repStatus: '',
+  });
+  assert.equal(ofcPpOnly.stage, 'incomplete');
+  assert.equal(ofcPpOnly.catchupReason, 'missing_ofc_approve');
+
+  // LGO OPD without EP close waits in pending_close and does NOT require OFC approve code
+  const lgoPendingEp = determineMonitorStage({
+    fundGroup: 'LGO',
+    patientType: 'OPD',
+    income: 500,
+    cid: '1234567890123',
+    diagCount: 1,
+    mainDiagCount: 1,
+    chargeCount: 1,
+    hasCloseCode: false,
+    hasAuthCode: false,
+    closeStatus: '',
+    fdhStatus: '',
+    fdhMessage: '',
+    repStatus: '',
+  });
+  assert.equal(lgoPendingEp.stage, 'pending_close');
+  assert.equal(lgoPendingEp.catchupReason, 'missing_ep_close');
+
+  // SSS does NOT require NHSO EP close or KTB Approve Code
+  const sssReady = determineMonitorStage({
+    fundGroup: 'SSS',
+    patientType: 'OPD',
+    income: 500,
+    cid: '1234567890123',
+    diagCount: 1,
+    mainDiagCount: 1,
+    chargeCount: 1,
+    hasCloseCode: false,
+    hasAuthCode: false,
+    closeStatus: '',
+    fdhStatus: '',
+    fdhMessage: '',
+    repStatus: '',
+  });
+  assert.equal(sssReady.stage, 'ready');
+  assert.equal(sssReady.issues.length, 0);
+
+  // Missing drug 24-digit DID (C-565) marks stage incomplete
+  const missingDid = determineMonitorStage({
+    fundGroup: 'UCS',
+    patientType: 'OPD',
+    income: 500,
+    cid: '1234567890123',
+    diagCount: 1,
+    mainDiagCount: 1,
+    chargeCount: 1,
+    hasCloseCode: true,
+    hasAuthCode: true,
+    missingDrugDidCount: 2,
+    closeStatus: 'Y',
+    fdhStatus: '',
+    fdhMessage: '',
+    repStatus: '',
+  });
+  assert.equal(missingDid.stage, 'incomplete');
+  assert.ok(missingDid.issues.some((i) => i.includes('C-565')));
 });

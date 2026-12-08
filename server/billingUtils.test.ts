@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { evaluateBillingLogic } from '../src/utils/billingUtils.js';
-import { isWaitingOfcApprove } from '../src/utils/ofcApproveCode.js';
+import {
+  hasApproveCode,
+  isCashOrSelfPaidRight,
+  isLgoRight,
+  isNhsoCloseRightEligible,
+  isOfcLgoRight,
+  isOfcRight,
+  isPpServiceRight,
+  isSssRight,
+  isWaitingOfcApprove,
+} from '../src/utils/ofcApproveCode.js';
 import { filterSpecificFundRows, hasTraditionalMedicineDiagnosis } from '../src/utils/specificFundRules.js';
 import {
   ANC_DENTAL_CLEAN_PROCEDURE_CODES,
@@ -284,6 +294,79 @@ test('Cataract Phaco matching: detects cataract surgery with H25 diagnosis and 1
 
   assert.equal(result.isUUC1, true);
   assert.equal(result.specialFundNotes.some((note: string) => note.includes('ผ่าตัดต้อกระจก (Cataract Phaco)')), true);
+});
+
+test('cross-consistency: right classification, UUC, KTB approve code, and NHSO close eligibility across all rights', () => {
+  const cashA1 = { pttype_code: '10', pttype: '10', hipdata_code: 'A1', fund: 'ชำระเงินครบ', approve_code: '' };
+  assert.equal(isCashOrSelfPaidRight(cashA1), true);
+  assert.equal(isOfcRight(cashA1), false);
+  assert.equal(isOfcLgoRight(cashA1), false);
+  assert.equal(isWaitingOfcApprove(cashA1), false);
+  assert.equal(isNhsoCloseRightEligible(cashA1), false);
+  assert.equal(evaluateBillingLogic({ ...opdVisit, ...cashA1 }).isUUC1, false);
+
+  const motorA1 = { pttype_code: '83', pttype: '83', hipdata_code: 'A1', fund: 'พรบ.ชำระเงินเอง', approve_code: '' };
+  assert.equal(isCashOrSelfPaidRight(motorA1), true);
+  assert.equal(isOfcRight(motorA1), false);
+  assert.equal(isOfcLgoRight(motorA1), false);
+  assert.equal(isWaitingOfcApprove(motorA1), false);
+  assert.equal(isNhsoCloseRightEligible(motorA1), false);
+  assert.equal(evaluateBillingLogic({ ...opdVisit, ...motorA1 }).isUUC1, false);
+
+  const pttype93 = { pttype_code: '93', pttype: '93', hipdata_code: 'UCS', fund: 'บริการกรณีเหตุสมควร', has_walkin: 1 };
+  assert.equal(isOfcRight(pttype93), false);
+  assert.equal(isWaitingOfcApprove(pttype93), false);
+  const pttype93Billing = evaluateBillingLogic({ ...opdVisit, ...pttype93 });
+  assert.equal(pttype93Billing.isUUC1, false);
+  assert.match(pttype93Billing.billingStatusLabel, /^UUC2/);
+
+  const lgoDirectLabel = { pttype: '21', hipdata_code: 'LGO', fund: 'เบิกตรง อปท.', approve_code: '' };
+  assert.equal(isLgoRight(lgoDirectLabel), true);
+  assert.equal(isOfcRight(lgoDirectLabel), false);
+  assert.equal(isWaitingOfcApprove(lgoDirectLabel), false);
+  assert.equal(isNhsoCloseRightEligible(lgoDirectLabel), true);
+
+  const ofcWithOnlyPp = { pttype: '20', hipdata_code: 'OFC', fund: 'ข้าราชการ', approve_code: '', authen_code: 'PP123456' };
+  assert.equal(isOfcRight(ofcWithOnlyPp), true);
+  assert.equal(isWaitingOfcApprove(ofcWithOnlyPp), true);
+  assert.equal(isNhsoCloseRightEligible(ofcWithOnlyPp), false);
+  assert.equal(hasApproveCode('PP123456'), false);
+  assert.equal(hasApproveCode('EP123456'), false);
+  assert.equal(hasApproveCode('000000'), false);
+
+  const ofcFallbackAuthen = { pttype: '20', hipdata_code: 'OFC', fund: 'ข้าราชการ', approve_code: '', authen_code: '84729102' };
+  assert.equal(isWaitingOfcApprove(ofcFallbackAuthen), false);
+
+  const cscd = { pttype: '30', hipdata_code: 'CSCD', fund: 'เบิกจ่ายตรงกรมบัญชีกลาง', approve_code: '' };
+  assert.equal(isOfcRight(cscd), true);
+  assert.equal(isWaitingOfcApprove(cscd), true);
+  assert.equal(isNhsoCloseRightEligible(cscd), false);
+
+  const sss = { pttype: '34', hipdata_code: 'SSS', fund: 'ประกันสังคม', approve_code: '' };
+  assert.equal(isSssRight(sss), true);
+  assert.equal(isOfcRight(sss), false);
+  assert.equal(isLgoRight(sss), false);
+  assert.equal(isWaitingOfcApprove(sss), false);
+  assert.equal(isNhsoCloseRightEligible(sss), false);
+
+  const ppRights = [
+    { pttype: '09', hipdata_code: 'UCS', fund: 'PP_OFC' },
+    { pttype: '09', hipdata_code: '', fund: 'PP_OFC' },
+    { pttype: '13', hipdata_code: 'UCS', fund: 'PP_อปท.' },
+    { pttype: '14', hipdata_code: 'UCS', fund: 'PP_ประกันสังคมในเครือข่าย' },
+    { pttype: '15', hipdata_code: 'UCS', fund: 'PP_ประกันสังคมนอกเครือข่าย' },
+    { pttype: '16', hipdata_code: 'UCS', fund: 'PP_UC_พิเศษ' },
+  ];
+  for (const pp of ppRights) {
+    assert.equal(isPpServiceRight(pp), true, `expected PP right: ${pp.fund}`);
+    assert.equal(isOfcRight(pp), false, `PP must never be OFC: ${pp.fund}`);
+    assert.equal(isLgoRight(pp), false, `PP must never be LGO: ${pp.fund}`);
+    assert.equal(isSssRight(pp), false, `PP must never be SSS: ${pp.fund}`);
+    assert.equal(isWaitingOfcApprove({ ...pp, approve_code: '' }), false, `PP must never wait for OFC approve: ${pp.fund}`);
+    const billing = evaluateBillingLogic({ ...opdVisit, main_diag: 'J00', ...pp });
+    assert.equal(billing.isUUC1, false);
+    assert.equal(billing.billingStatusLabel, 'UUC2 ไม่ประสงค์เบิก');
+  }
 });
 
 

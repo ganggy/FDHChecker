@@ -1,4 +1,12 @@
 import { ensureNhsoClosePrivilegeTable, getRepstmConnection, getUTFConnection } from './db.js';
+import {
+  hasApproveCode,
+  isCashOrSelfPaidRight,
+  isLgoRight,
+  isOfcRight,
+  isPpServiceRight,
+  isSssRight,
+} from '../src/utils/ofcApproveCode.js';
 
 export type MonitorClaimStage =
   | 'incomplete'
@@ -129,23 +137,25 @@ const num = (v: unknown) => Number(v || 0) || 0;
 const text = (v: unknown) => String(v ?? '').trim();
 const yes = (v: unknown) => num(v) === 1 || String(v).toUpperCase() === 'Y';
 
-export function classifyFundGroup(hipdataCode: string, pttypeName: string): {
+export function classifyFundGroup(hipdataCode: string, pttypeName: string, pttype?: string): {
   fundGroup: 'UCS' | 'OFC' | 'SSS' | 'LGO' | 'OTHER';
   fundLabel: string;
 } {
-  const hip = hipdataCode.toUpperCase();
-  const name = pttypeName;
-  if (hip === 'UCS' || hip === 'WEL' || hip === 'UC' || name.includes('บัตรทอง') || name.includes('UC')) {
+  const row = { hipdata_code: hipdataCode, pttypeName, pttype };
+  if (isCashOrSelfPaidRight(row)) {
+    return { fundGroup: 'OTHER', fundLabel: 'ชำระเงิน / อื่นๆ' };
+  }
+  if (isPpServiceRight(row) || pttypeName.includes('บัตรทอง') || /\b(ucs|uc|wel)\b/i.test(pttypeName)) {
     return { fundGroup: 'UCS', fundLabel: 'บัตรทอง (UCS)' };
   }
-  if (hip === 'OFC' || hip === 'OF' || name.includes('ข้าราชการ') || name.includes('เบิกตรง')) {
-    return { fundGroup: 'OFC', fundLabel: 'ข้าราชการ (OFC)' };
-  }
-  if (hip === 'SSS' || hip === 'SSI' || hip === 'SS' || name.includes('ประกันสังคม')) {
+  if (isSssRight(row)) {
     return { fundGroup: 'SSS', fundLabel: 'ประกันสังคม (SSS)' };
   }
-  if (hip === 'LGO' || hip === 'LG' || name.includes('อปท') || name.includes('ท้องถิ่น')) {
+  if (isLgoRight(row)) {
     return { fundGroup: 'LGO', fundLabel: 'อปท. (LGO)' };
+  }
+  if (isOfcRight(row)) {
+    return { fundGroup: 'OFC', fundLabel: 'ข้าราชการ (OFC)' };
   }
   return { fundGroup: 'OTHER', fundLabel: 'ชำระเงิน / อื่นๆ' };
 }
@@ -216,6 +226,7 @@ export function determineMonitorStage(params: {
   chargeCount: number;
   hasCloseCode: boolean;
   hasAuthCode?: boolean;
+  authCode?: string;
   missingDrugDidCount?: number;
   closeStatus: string;
   fdhStatus: string;
@@ -237,10 +248,13 @@ export function determineMonitorStage(params: {
   if ((params.missingDrugDidCount || 0) > 0) {
     issues.push(`ยาขาดรหัส 24 หลัก (${params.missingDrugDidCount} รายการ — เสี่ยง C-565)`);
   }
+  const hasValidOfcApprove = params.authCode !== undefined
+    ? hasApproveCode(params.authCode)
+    : params.hasAuthCode !== false;
   const missingOfcApprove =
     params.patientType === 'OPD' &&
     params.fundGroup === 'OFC' &&
-    params.hasAuthCode === false;
+    (params.hasAuthCode === false || !hasValidOfcApprove);
   if (missingOfcApprove) {
     issues.push('OFC ขาด Approve Code KTB (เสี่ยง C-305)');
   }
@@ -297,7 +311,8 @@ export function determineMonitorStage(params: {
     params.mainDiagCount === 0 ||
     params.chargeCount === 0 ||
     params.income <= 0 ||
-    params.closeStatus === 'E';
+    params.closeStatus === 'E' ||
+    (params.missingDrugDidCount || 0) > 0;
 
   if (missingOfcApprove) {
     return {
@@ -308,7 +323,7 @@ export function determineMonitorStage(params: {
     };
   }
 
-  if (hasBlockingClinicalIssue || issues.length > 0 && params.missingDrugDidCount && !params.diagCount) {
+  if (hasBlockingClinicalIssue) {
     return {
       stage: 'incomplete',
       stageLabel: 'ข้อมูลไม่ครบ / ติด Error',
@@ -350,10 +365,12 @@ export async function getDailyClaimMonitor(options: {
   const fundFilter = (options.fund || 'ALL').toUpperCase();
   const typeFilter = (options.patientType || 'ALL').toUpperCase();
 
-  const hosConn = await getUTFConnection();
-  const repConn = await getRepstmConnection();
+  let hosConn: Awaited<ReturnType<typeof getUTFConnection>> | null = null;
+  let repConn: Awaited<ReturnType<typeof getRepstmConnection>> | null = null;
 
   try {
+    hosConn = await getUTFConnection();
+    repConn = await getRepstmConnection();
     // 1. Query OPD visits
     let opdRows: Record<string, unknown>[] = [];
     if (typeFilter === 'ALL' || typeFilter === 'OPD') {
@@ -390,6 +407,11 @@ export async function getDailyClaimMonitor(options: {
            ) OR EXISTS (
              SELECT 1 FROM authenhos ah WHERE ah.vn = o.vn AND TRIM(IFNULL(ah.claim_code, '')) <> ''
            ) THEN 1 ELSE 0 END AS has_auth_code,
+           COALESCE(
+             (SELECT TRIM(vp.auth_code) FROM visit_pttype vp WHERE vp.vn = o.vn AND TRIM(IFNULL(vp.auth_code, '')) <> '' AND TRIM(vp.auth_code) NOT REGEXP '^(PP|EP)' LIMIT 1),
+             (SELECT TRIM(ah.claim_code) FROM authenhos ah WHERE ah.vn = o.vn AND TRIM(IFNULL(ah.claim_code, '')) <> '' AND TRIM(ah.claim_code) NOT REGEXP '^(PP|EP)' LIMIT 1),
+             ''
+           ) AS approve_code,
            COALESCE(
              (SELECT TRIM(vp.auth_code) FROM visit_pttype vp WHERE vp.vn = o.vn AND TRIM(IFNULL(vp.auth_code, '')) <> '' LIMIT 1),
              (SELECT TRIM(ah.claim_code) FROM authenhos ah WHERE ah.vn = o.vn AND TRIM(IFNULL(ah.claim_code, '')) <> '' LIMIT 1),
@@ -604,8 +626,9 @@ export async function getDailyClaimMonitor(options: {
       const key = an ? `AN:${an}` : `VN:${vn}`;
 
       const hipdataCode = text(r.hipdata_code);
+      const pttype = text(r.pttype);
       const pttypeName = text(r.pttype_name);
-      const { fundGroup, fundLabel } = classifyFundGroup(hipdataCode, pttypeName);
+      const { fundGroup, fundLabel } = classifyFundGroup(hipdataCode, pttypeName, pttype);
 
       if (fundFilter !== 'ALL' && fundGroup !== fundFilter) {
         continue;
@@ -618,8 +641,11 @@ export async function getDailyClaimMonitor(options: {
       const mainDiagCount = num(r.main_diag_count);
       const chargeCount = num(r.charge_count);
       const hasCloseCode = yes(r.has_close_code);
-      const hasAuthCode = yes(r.has_auth_code);
-      const authCode = text(r.auth_code);
+      const approveCode = text(r.approve_code);
+      const authCode = fundGroup === 'OFC' && approveCode ? approveCode : text(r.auth_code);
+      const hasAuthCode = fundGroup === 'OFC' && patientType === 'OPD'
+        ? hasApproveCode(approveCode) || hasApproveCode(authCode)
+        : yes(r.has_auth_code);
       const missingDrugDidCount = num(r.missing_drug_did_count);
       const closeStatus = text(r.close_status);
       const cid = text(r.cid);
@@ -730,7 +756,8 @@ export async function getDailyClaimMonitor(options: {
       if (enc.catchupReason === 'ready_to_send' || enc.catchupReason === 'stuck_his') summary.catchupReadyCount++;
       if (enc.missingDrugDidCount > 0 && enc.fundGroup !== 'OTHER') summary.missingDrugDidCount++;
 
-      if (enc.patientType === 'OPD' && enc.fundGroup !== 'OTHER' && enc.fundGroup !== 'SSS') {
+      // Only OPD UCS/WEL and LGO require NHSO EP close-right (OFC uses KTB Approve Code; SSS/OTHER do not require EP close)
+      if (enc.patientType === 'OPD' && (enc.fundGroup === 'UCS' || enc.fundGroup === 'LGO')) {
         opdClaimableTargetCount++;
         if (enc.hasCloseCode) summary.closedCount++;
       }
@@ -806,7 +833,7 @@ export async function getDailyClaimMonitor(options: {
       else tEntry.ipdCount++;
       tEntry.totalIncome += enc.income;
       tEntry.repPaidAmount += enc.repPaidAmount;
-      if (enc.hasCloseCode && enc.patientType === 'OPD' && enc.fundGroup !== 'OTHER' && enc.fundGroup !== 'SSS') {
+      if (enc.hasCloseCode && enc.patientType === 'OPD' && (enc.fundGroup === 'UCS' || enc.fundGroup === 'LGO')) {
         tEntry.closedCount++;
       }
       if (enc.stage === 'ready') tEntry.readyCount++;
@@ -836,7 +863,7 @@ export async function getDailyClaimMonitor(options: {
       encounters,
     };
   } finally {
-    hosConn.release();
-    repConn.release();
+    hosConn?.release();
+    repConn?.release();
   }
 }

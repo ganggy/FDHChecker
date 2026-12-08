@@ -157,3 +157,93 @@ test('OPD audit catches REP C-305 (OFC missing approve code), C-565 (missing dru
   });
   assert.equal(ppOfcNoApprove.some((i) => i.code === 'OPD-C305'), false);
 });
+
+test('OPD audit REP C guards have no false positives across Cash(A1), Motor(83), SSS, PP_*, LGO, CSCD, and Palliative', () => {
+  // OFC with only NHSO PP/EP code still lacks KTB Approve Code -> C-305 blocking
+  const ofcOnlyPp = evaluateOpdPreAudit({
+    has_provider: 1,
+    has_clinical_note: 1,
+    hipdata_code: 'OFC',
+    approve_code: '',
+    authen_code: 'PP123456',
+    has_close: 0,
+  });
+  assert.equal(ofcOnlyPp.some((i) => i.code === 'OPD-C305' && i.severity === 'blocking'), true);
+  assert.equal(ofcOnlyPp.some((i) => i.code === 'OPD-C804'), false);
+
+  // OFC with empty approve_code but valid KTB code in authen_code passes C-305
+  const ofcValidAuthen = evaluateOpdPreAudit({
+    has_provider: 1,
+    has_clinical_note: 1,
+    hipdata_code: 'CSCD',
+    approve_code: '',
+    authen_code: '84729102',
+    has_close: 0,
+  });
+  assert.equal(ofcValidAuthen.some((i) => i.code === 'OPD-C305'), false);
+  assert.equal(ofcValidAuthen.some((i) => i.code === 'OPD-C804'), false);
+
+  // Cash (pttype 10) and Self-paid Motor (pttype 83) with hipdata_code='A1' must NEVER trigger C-305, C-804, or REP 853
+  for (const row of [
+    { pttype: '10', hipdata_code: 'A1', fund: 'ชำระเงินครบ' },
+    { pttype: '83', hipdata_code: 'A1', fund: 'พรบ.ชำระเงินเอง' },
+    { pttype: '34', hipdata_code: 'SSS', fund: 'ประกันสังคม' },
+  ]) {
+    const findings = evaluateOpdPreAudit({
+      has_provider: 1,
+      has_clinical_note: 1,
+      ...row,
+      approve_code: '',
+      has_close: 0,
+      has_authen: 1,
+      thai_med_codes: '58101,58102',
+    });
+    assert.equal(findings.some((i) => i.code === 'OPD-C305'), false, `unexpected C-305 for ${row.fund}`);
+    assert.equal(findings.some((i) => i.code === 'OPD-C804'), false, `unexpected C-804 for ${row.fund}`);
+    assert.equal(findings.some((i) => i.code === 'OPD-TM01'), false, `unexpected REP 853 for ${row.fund}`);
+  }
+
+  // PP_OFC and PP_อปท. must NEVER trigger OFC C-305 or OFC/LGO REP 853
+  for (const pp of [
+    { pttype: '09', hipdata_code: 'UCS', fund: 'PP_OFC' },
+    { pttype: '13', hipdata_code: 'UCS', fund: 'PP_อปท.' },
+    { pttype: '14', hipdata_code: 'UCS', fund: 'PP_ประกันสังคมในเครือข่าย' },
+  ]) {
+    const findings = evaluateOpdPreAudit({
+      has_provider: 1,
+      has_clinical_note: 1,
+      ...pp,
+      approve_code: '',
+      thai_med_codes: '58101,58102',
+    });
+    assert.equal(findings.some((i) => i.code === 'OPD-C305'), false);
+    assert.equal(findings.some((i) => i.code === 'OPD-TM01'), false);
+  }
+
+  // LGO OPD requires EP close (C-804) even when isPotentialClaim=false (whole-visit claim), never C-305
+  const lgoWholeVisit = evaluateOpdPreAudit({
+    has_provider: 1,
+    has_clinical_note: 1,
+    hipdata_code: 'LGO',
+    fund: 'เบิกตรง อปท.',
+    approve_code: '',
+    isPotentialClaim: false,
+    has_close: 0,
+    thai_med_codes: '58101,58102',
+  });
+  assert.equal(lgoWholeVisit.some((i) => i.code === 'OPD-C305'), false);
+  assert.equal(lgoWholeVisit.some((i) => i.code === 'OPD-C804'), true);
+  assert.equal(lgoWholeVisit.some((i) => i.code === 'OPD-TM01' && i.severity === 'blocking'), true);
+
+  // UCS Palliative with Authen ready does NOT trigger C-804
+  const ucsPalliativeReady = evaluateOpdPreAudit({
+    has_provider: 1,
+    has_clinical_note: 1,
+    hipdata_code: 'UCS',
+    has_authen: 1,
+    has_close: 0,
+    is_special_fund: 1,
+    palliative_authen_ready: 1,
+  });
+  assert.equal(ucsPalliativeReady.some((i) => i.code === 'OPD-C804'), false);
+});

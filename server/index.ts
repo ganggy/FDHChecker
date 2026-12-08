@@ -1,7 +1,7 @@
 import { canAccessApiPage } from './apiPagePermissions.js';
 import { RECEIVABLE_RIGHT_MAPPINGS, RECEIVABLE_MAPPING_SETTING_KEY, validateReceivableMappings, applyReceivableMappings } from './receivableMapping.js';
 import { readHospitalIdentity, parseSiteWalkinSettings, parseVillageScope } from './siteProfile.js';
-import { isWaitingOfcApprove } from '../src/utils/ofcApproveCode.js';
+import { isLgoRight, isOfcLgoRight, isPpServiceRight, isWaitingOfcApprove } from '../src/utils/ofcApproveCode.js';
 import { findThaiMedSameDayConflict, suggestCombinedThaiMedCode, THAI_MED_CATALOG } from '../src/utils/thaiTraditionalMedicineRules.js';
 import { readStmZeroRows, readStmZeroSource, resolveRepSheetZeroItems, unresolveRepSheetZeroItems, autoSyncResolveRepSheetZero } from './repositories/stmZero.repository.js';
 import { canPrepareZeroResend, ZERO_ACTION_LABELS } from '../src/utils/stmZeroAudit.js';
@@ -1276,9 +1276,27 @@ app.get('/api/system/update-check', async (req: AuthenticatedRequest, res) => {
   }
 });
 
+// Configuration may be read by authenticated workflow pages, but only admins may change it.
+app.use('/api/config', (req: AuthenticatedRequest, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD') return next();
+  return void requireAdmin(req, res, next);
+});
+
+app.use('/api/config/hospital-database', requireAdmin, createHospitalDatabaseRouter());
+app.use('/api/config/facility-databases', requireAdmin, createFacilityDatabaseRouter());
+
+
+app.use('/api', (req: AuthenticatedRequest, res, next) => {
+  if (publicHealthPaths.has(req.path)) return next();
+  const user = req.authUser;
+  if (!user) return res.status(401).json({ success: false, error: 'กรุณาเข้าสู่ระบบ' });
+  if (canAccessApiPage(req.path, req.method, user)) return next();
+  return res.status(403).json({ success: false, error: 'บัญชีนี้ไม่มีสิทธิ์ใช้งานส่วนนี้' });
+});
+
 app.get('/api/system/hospital-readiness', async (req: AuthenticatedRequest, res) => {
+  let connection: Awaited<ReturnType<typeof getUTFConnection>> | null = null;
   try {
-    let connection;
     try {
       connection = await getUTFConnection();
     } catch (dbError) {
@@ -1312,12 +1330,14 @@ app.get('/api/system/hospital-readiness', async (req: AuthenticatedRequest, res)
     console.error('Error running hospital readiness diagnostics:', error);
     const message = error instanceof Error ? error.message : 'ไม่สามารถตรวจสอบความพร้อมของระบบได้';
     return res.status(500).json({ success: false, error: message });
+  } finally {
+    connection?.release();
   }
 });
 
 app.get('/api/system/hospital-master-data', async (req: AuthenticatedRequest, res) => {
+  let connection: Awaited<ReturnType<typeof getUTFConnection>> | null = null;
   try {
-    let connection;
     try {
       connection = await getUTFConnection();
     } catch (dbError) {
@@ -1348,6 +1368,8 @@ app.get('/api/system/hospital-master-data', async (req: AuthenticatedRequest, re
     console.error('Error querying hospital master data:', error);
     const message = error instanceof Error ? error.message : 'ไม่สามารถดึงข้อมูล Master Data ได้';
     return res.status(500).json({ success: false, error: message });
+  } finally {
+    connection?.release();
   }
 });
 
@@ -1384,13 +1406,13 @@ app.post('/api/system/hospital-master-data/export-sql', async (req: Authenticate
 });
 
 app.post('/api/system/hospital-master-data/sync-hosxp', async (req: AuthenticatedRequest, res) => {
+  let connection: Awaited<ReturnType<typeof getUTFConnection>> | null = null;
   try {
     const { catalog, updates } = req.body || {};
     if (!catalog || !Array.isArray(updates)) {
       return res.status(400).json({ success: false, error: 'รูปแบบข้อมูลไม่ถูกต้อง' });
     }
 
-    let connection;
     try {
       connection = await getUTFConnection();
     } catch (dbError) {
@@ -1403,25 +1425,9 @@ app.post('/api/system/hospital-master-data/sync-hosxp', async (req: Authenticate
     console.error('Error syncing master data to HOSxP:', error);
     const message = error instanceof Error ? error.message : 'เกิดข้อผิดพลาดในการซิงค์ข้อมูลกับ HOSxP';
     return res.status(500).json({ success: false, error: message });
+  } finally {
+    connection?.release();
   }
-});
-
-// Configuration may be read by authenticated workflow pages, but only admins may change it.
-app.use('/api/config', (req: AuthenticatedRequest, res, next) => {
-  if (req.method === 'GET' || req.method === 'HEAD') return next();
-  return void requireAdmin(req, res, next);
-});
-
-app.use('/api/config/hospital-database', requireAdmin, createHospitalDatabaseRouter());
-app.use('/api/config/facility-databases', requireAdmin, createFacilityDatabaseRouter());
-
-
-app.use('/api', (req: AuthenticatedRequest, res, next) => {
-  if (publicHealthPaths.has(req.path)) return next();
-  const user = req.authUser;
-  if (!user) return res.status(401).json({ success: false, error: 'กรุณาเข้าสู่ระบบ' });
-  if (canAccessApiPage(req.path, req.method, user)) return next();
-  return res.status(403).json({ success: false, error: 'บัญชีนี้ไม่มีสิทธิ์ใช้งานส่วนนี้' });
 });
 
 // AI endpoints inherit the approved FDHChecker user session above. The
@@ -1473,8 +1479,9 @@ const getResolvedFdhApiConfig = async (overrides?: Record<string, unknown>) => {
   // Fallback: read API_FDH_User / API_FDH_Password from HosXP opdconfig
   // when not configured in app settings
   if (!String(mergedConfig.username || '').trim() || !String(mergedConfig.password || '').trim()) {
+    let conn: Awaited<ReturnType<typeof getUTFConnection>> | null = null;
     try {
-      const conn = await getUTFConnection();
+      conn = await getUTFConnection();
       const [rows] = await conn.query('SELECT API_FDH_User, API_FDH_Password FROM opdconfig LIMIT 1');
       const conf = (rows as any)?.[0];
       if (conf) {
@@ -1487,6 +1494,8 @@ const getResolvedFdhApiConfig = async (overrides?: Record<string, unknown>) => {
       }
     } catch {
       // opdconfig not available or columns don't exist — that's OK
+    } finally {
+      conn?.release();
     }
   }
 
@@ -1963,19 +1972,9 @@ app.get('/api/hosxp/checks', async (req, res) => {
       if (hasDrugpWithoutDrugItems(rec)) {
         issues.push('ส่งยาไปรษณีย์ (DRUGP) ต้องมีรายการยา');
       }
-      const hipdataCode = String(rec.hipdata_code || '').trim().toUpperCase();
-      const fundUpper = String(rec.fund || '').toUpperCase();
-      const isUCS = hipdataCode === 'UCS' || hipdataCode === 'WEL';
-      const isLGO = !isUCS && (
-        hipdataCode === 'LGO'
-        || fundUpper.includes('LGO')
-        || /อปท|องค์กรปกครองส่วนท้องถิ่น|ท้องถิ่น/.test(rec.fund || '')
-      );
-      const isOFC_CSCD_LGO = !isUCS && (
-        hipdataCode === 'OFC' || hipdataCode === 'LGO' || hipdataCode === 'CSCD'
-        || fundUpper.includes('CSCD') || fundUpper.includes('OFC') || fundUpper.includes('LGO')
-        || /ข้าราชการ|เบิกตรง|เบิกจ่ายตรง|อปท|องค์กรปกครองส่วนท้องถิ่น/.test(rec.fund || '')
-      );
+      const isUCS = isPpServiceRight(rec);
+      const isLGO = isLgoRight(rec);
+      const isOFC_CSCD_LGO = isOfcLgoRight(rec);
       const mainDiag = String(rec.main_diag || '');
       const fundName = String(rec.fund || '');
 
@@ -2016,9 +2015,10 @@ app.get('/api/hosxp/checks', async (req, res) => {
       const isBillable = !isIPD && (isOFC_CSCD_LGO || (isUCS && isSpecialFund));
       const hasCloseEp = !!rec.has_close_ep;
       const hasAuthenPp = !!rec.has_authen_pp;
+      const palliativeAuthenReady = !isIPD && hasPalliativeAuthenReady(rec);
 
       // สิทธิ OFC/CSCD ไม่ต้องปิดสิทธิ EP; สิทธิ LGO และบัตรทอง (UCS) กองทุนพิเศษต้องปิดสิทธิ EP ก่อนส่งออก
-      const requiresCloseEp = !isIPD && (isLGO || (isUCS && isSpecialFund));
+      const requiresCloseEp = !isIPD && (isLGO || (isUCS && isSpecialFund && !palliativeAuthenReady));
       if (requiresCloseEp && !hasCloseEp) {
         issues.push('ยังไม่ปิดสิทธิ (EP)');
       }
@@ -2027,7 +2027,13 @@ app.get('/api/hosxp/checks', async (req, res) => {
 
       return {
         ...record,
-        opd_pre_audit: buildOpdPreAuditResult(record),
+        opd_pre_audit: buildOpdPreAuditResult({
+          ...record,
+          has_close: hasCloseEp ? 1 : 0,
+          is_special_fund: isSpecialFund ? 1 : 0,
+          requires_close_ep: requiresCloseEp ? 1 : 0,
+          palliative_authen_ready: palliativeAuthenReady ? 1 : 0,
+        }),
         status: isComplete ? 'ready' : 'pending',
         isBillable,
         issues: issues,
@@ -2998,19 +3004,9 @@ app.all('/api/hosxp/eligible-visits', async (req, res) => {
         (item.fund || '').includes('OP Refer')
       );
 
-      const hipdataCode = String(item.hipdata_code || '').trim().toUpperCase();
-      const fundUpper = String(item.fund || '').toUpperCase();
-      const isUCS = hipdataCode === 'UCS' || hipdataCode === 'WEL';
-      const isLGO = !isUCS && (
-        hipdataCode === 'LGO'
-        || fundUpper.includes('LGO')
-        || /อปท|องค์กรปกครองส่วนท้องถิ่น|ท้องถิ่น/.test(item.fund || '')
-      );
-      const isOFC_CSCD_LGO = !isUCS && (
-        hipdataCode === 'OFC' || hipdataCode === 'LGO' || hipdataCode === 'CSCD'
-        || fundUpper.includes('CSCD') || fundUpper.includes('OFC') || fundUpper.includes('LGO')
-        || /ข้าราชการ|เบิกตรง|เบิกจ่ายตรง|อปท|องค์กรปกครองส่วนท้องถิ่น/.test(item.fund || '')
-      );
+      const isUCS = isPpServiceRight(item);
+      const isLGO = isLgoRight(item);
+      const isOFC_CSCD_LGO = isOfcLgoRight(item);
       const isBillable = !item.an && (isOFC_CSCD_LGO || (isUCS && isSpecialFund));
       const palliativeAuthenReady = !item.an && hasPalliativeAuthenReady(item);
 
@@ -4171,8 +4167,9 @@ app.get('/api/hosxp/fs-monitor', async (req, res) => {
 
 // Debug endpoint for kidney monitor queries
 app.get('/api/debug/kidney-monitor', async (req, res) => {
+  let conn: Awaited<ReturnType<typeof getUTFConnection>> | null = null;
   try {
-    const conn = await getUTFConnection();
+    conn = await getUTFConnection();
     const { startDate = '2026-03-01', endDate = '2026-03-21' } = req.query;
 
     console.log(`\n🔍 DEBUG: Testing kidney monitor queries from ${startDate} to ${endDate}`);    // Test 1: Check N185/Z49 patients
@@ -4203,7 +4200,7 @@ app.get('/api/debug/kidney-monitor', async (req, res) => {
       ORDER BY o.vstdate DESC
       LIMIT 3
     ` as string, [startDate, endDate]);
-    console.log('Sample patients:', test2);    // Test 3: Check opitemrece columns
+    console.log('Sample dialysis rows:', Array.isArray(test2) ? test2.length : 0);    // Test 3: Check opitemrece columns
     console.log('\n--- Test 3: OPITEMRECE columns ---');
     const [test3] = await conn.query(`DESCRIBE opitemrece` as string);
     const columns = (test3 as Record<string, unknown>[]).map(c => c.Field);
@@ -4233,7 +4230,6 @@ app.get('/api/debug/kidney-monitor', async (req, res) => {
       });
     }
 
-    conn.release();
     res.json({
       success: true,
       debug: {
@@ -4248,6 +4244,8 @@ app.get('/api/debug/kidney-monitor', async (req, res) => {
   } catch (error) {
     console.error('Debug error:', error);
     res.json({ success: false, error: String(error) });
+  } finally {
+    conn?.release();
   }
 });
 
@@ -6210,12 +6208,22 @@ app.post('/api/nhso/authen/sync', async (req, res) => {
       });
     }
 
-    const authenConfig = await getResolvedNhsoAuthenConfig();
+    // Reserve the lock synchronously before any awaits to prevent TOCTOU double-starts.
+    authenSyncJobState.running = true;
+    let authenConfig: Record<string, unknown>;
+    let hospitalCode: string;
+    try {
+      authenConfig = await getResolvedNhsoAuthenConfig();
+      hospitalCode = await getResolvedHospitalCode();
+    } catch (setupError) {
+      authenSyncJobState.running = false;
+      throw setupError;
+    }
     const token = String(authenConfig.token || '').trim();
     const apiBaseUrl = String(authenConfig.apiBaseUrl || '').trim();
-    const hospitalCode = await getResolvedHospitalCode();
 
     if (!token) {
+      authenSyncJobState.running = false;
       return res.status(400).json({ success: false, error: 'ยังไม่ได้ตั้งค่า NHSO Token' });
     }
 
@@ -6342,7 +6350,9 @@ app.post('/api/config/nhso-close-settings', async (req, res) => {
       autoCloseScope: req.body?.autoCloseScope === 'dressing_injection_only' ? 'dressing_injection_only' : (current.autoCloseScope || 'all'),
     };
     await setAppSetting(NHSO_CLOSE_SETTINGS_KEY, payload);
-    void startNhsoAutoCloseScheduler();
+    void startNhsoAutoCloseScheduler().catch((err) => {
+    console.error('[NhsoAutoClose] Failed to start scheduler:', err);
+  });
     res.json({ success: true, message: 'NHSO close settings updated successfully' });
   } catch (error) {
     console.error('Error saving NHSO close settings:', error);
@@ -9281,7 +9291,9 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`✅ FDH Checker Server running on port ${PORT}`);
   console.log(`📡 Listening on all interfaces (0.0.0.0)`);
   console.log(`🌐 API Endpoint: http://localhost:${PORT}/api`);
-  void startNhsoAutoCloseScheduler();
+  void startNhsoAutoCloseScheduler().catch((err) => {
+    console.error('[NhsoAutoClose] Failed to start scheduler:', err);
+  });
   void startUcWalkinBatchScheduler();
 });
 

@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { isLgoRight, isOfcLgoRight } from '../../src/utils/ofcApproveCode.js';
+import { isLgoRight, isNhsoCloseRightEligible, isOfcLgoRight, NHSO_CLOSE_ELIGIBLE_HIPDATA_CODES } from '../../src/utils/ofcApproveCode.js';
 import mysql from 'mysql2/promise';
 import { pool, getUTFConnection, getRepstmConnection, repstmDatabaseName } from '../db/connection.js';
 import {
@@ -439,9 +439,15 @@ export const getNhsoClosePrivilegeCandidates = async (options: {
       )`);
     }
 
+    const allowedNhsoCloseInscl = new Set<string>(NHSO_CLOSE_ELIGIBLE_HIPDATA_CODES);
+    whereConditions.push(`o.pttype NOT IN ('10', '83')`);
     if (options.mainInscl && options.mainInscl !== 'all') {
+      const requestedInscl = options.mainInscl.trim().toUpperCase();
+      if (!allowedNhsoCloseInscl.has(requestedInscl)) {
+        return [];
+      }
       whereConditions.push(`UPPER(TRIM(IFNULL(ptt.hipdata_code, ''))) = ?`);
-      params.push(options.mainInscl.trim().toUpperCase());
+      params.push(requestedInscl);
     } else {
       whereConditions.push(`UPPER(TRIM(IFNULL(ptt.hipdata_code, ''))) IN ('UCS', 'LGO', 'WEL')`);
     }
@@ -768,8 +774,11 @@ export const submitNhsoClosePrivileges = async (options: {
       const cid = normalizeImportCellValue(item.cid);
       const existingRows = await connection.query(
         `SELECT ncp.nhso_status, ncp.nhso_seq, COALESCE(ost.name, '') AS visit_outcome,
-                o.ovstost, o.cur_dep
+                o.ovstost, o.cur_dep, IFNULL(o.pttype, '') AS pttype,
+                IFNULL(ptt.hipdata_code, '') AS hipdata_code,
+                IFNULL(ptt.name, '') AS pttype_name
          FROM ovst o
+         LEFT JOIN pttype ptt ON ptt.pttype = o.pttype
          LEFT JOIN ovstost ost ON ost.ovstost = o.ovstost
          LEFT JOIN nhso_confirm_privilege ncp ON ncp.vn = o.vn
          WHERE o.vn = ?
@@ -783,6 +792,15 @@ export const submitNhsoClosePrivileges = async (options: {
       if (!cid || !isValidThaiCid(cid)) {
         summary.skipped += 1;
         summary.results.push({ vn, status: 'skipped', message: 'CID ไม่ถูกต้อง' });
+        continue;
+      }
+
+      const effectiveHipdata = normalizeImportCellValue(existingRow?.hipdata_code) || normalizeImportCellValue(item.mainInscl);
+      const effectivePttype = normalizeImportCellValue(existingRow?.pttype);
+      const effectivePttypeName = normalizeImportCellValue(existingRow?.pttype_name) || normalizeImportCellValue(item.pttypeName);
+      if (!isNhsoCloseRightEligible({ hipdata_code: effectiveHipdata, pttype: effectivePttype, pttypeName: effectivePttypeName })) {
+        summary.skipped += 1;
+        summary.results.push({ vn, status: 'skipped', message: 'สิทธิไม่เข้าเกณฑ์ปิดสิทธิ NHSO (รองรับเฉพาะ UCS, LGO, WEL)' });
         continue;
       }
 
@@ -3517,11 +3535,12 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
     `, [hcode, hcode, hcode, vns]);
 
     for (const row of ins as Record<string, unknown>[]) {
-      if (isLgoRight({ hipdata_code: row.INSCL, fund: row._pttypeName })) {
+      const rightRow = { hipdata_code: row.INSCL, fund: row._pttypeName, pttype: row.SUBTYPE };
+      if (isLgoRight(rightRow)) {
         // สิทธิ LGO ไม่ต้องมี approve code มีหรือไม่มีเลขปิดสิทธิ ก็ได้
         row.PERMITNO = row._approveCode || row.PERMITNO || '';
         row._requiresApproveCode = false;
-      } else if (isOfcLgoRight({ hipdata_code: row.INSCL, fund: row._pttypeName })) {
+      } else if (isOfcLgoRight(rightRow)) {
         row.PERMITNO = row._approveCode;
         row._requiresApproveCode = true;
       }
@@ -3571,7 +3590,9 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
               AND UPPER(TRIM(COALESCE(ptt_uuc.name, ''))) NOT LIKE 'PP_%'
               AND LOWER(COALESCE(ptt_uuc.name, '')) LIKE '%ประกันสังคม%'
             )
-            OR o.pttype IN ('10', '83') THEN '2'
+            OR o.pttype IN ('10', '83')
+            OR COALESCE(ptt_uuc.name, '') LIKE '%ชำระเงินครบ%'
+            OR COALESCE(ptt_uuc.name, '') LIKE '%พรบ%ชำระเงินเอง%' THEN '2'
           WHEN vp_cr.ucae_code = 'C' THEN '1'
           WHEN ro.vn IS NOT NULL AND (
             o.hospmain = (SELECT hospitalcode FROM opdconfig LIMIT 1)

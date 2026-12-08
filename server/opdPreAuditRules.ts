@@ -1,4 +1,13 @@
 import { findThaiMedSameDayConflict, suggestCombinedThaiMedCode, THAI_MED_CATALOG } from '../src/utils/thaiTraditionalMedicineRules.js';
+import {
+  hasValidApproveCodeInRow,
+  isCashOrSelfPaidRight,
+  isLgoRight,
+  isOfcLgoRight,
+  isOfcRight,
+  isPpServiceRight,
+  isSssRight,
+} from '../src/utils/ofcApproveCode.js';
 
 export type OpdPreAuditSeverity = 'blocking' | 'warning';
 
@@ -126,10 +135,8 @@ export const evaluateOpdPreAudit = (row: Record<string, unknown>): OpdPreAuditIs
     ? (row.thai_med_codes as string[])
     : String(row.thai_med_codes ?? '').split(/[\s,;|]+/);
   const tmConflicts = findThaiMedSameDayConflict(rawTmCodes);
-  const hipdataCode = String(row.hipdata_code ?? row.INSCL ?? '').trim().toUpperCase();
   const fundText = `${row.fund ?? ''} ${row.pttypeName ?? ''} ${row.hipdata_desc ?? ''}`.toLowerCase();
-  const isOfcLgo = hipdataCode === 'OFC' || hipdataCode === 'LGO' || hipdataCode === 'CSCD'
-    || /\b(ofc|lgo|cscd)\b|ข้าราชการ|เบิกตรง|เบิกจ่ายตรง|อปท|องค์กรปกครองส่วนท้องถิ่น/.test(fundText);
+  const isOfcLgo = isOfcLgoRight(row);
   if (isOfcLgo && tmConflicts.length > 1) {
     const suggested = suggestCombinedThaiMedCode(tmConflicts);
     const suggestionText = suggested ? ` (แนะนำปรับเป็นรหัสรวม ${suggested}: ${THAI_MED_CATALOG[suggested]?.name})` : '';
@@ -141,14 +148,11 @@ export const evaluateOpdPreAudit = (row: Record<string, unknown>): OpdPreAuditIs
   }
 
   // กฎลดติด C เพิ่มเติมจากสถิติ REP จริง:
-  // 1) C-305: สิทธิ OFC (ข้าราชการจ่ายตรง ไม่รวม LGO และไม่รวมสิทธิ PP_ / UCS) ต้องมี Approve Code KTB/EDC
-  const isPpOrUcs = hipdataCode === 'UCS' || hipdataCode === 'WEL' || /(?:^|[\s:_-])pp(?:[_-]|$)/.test(fundText);
-  const isOfcOnly = !isPpOrUcs && (hipdataCode === 'OFC' || hipdataCode === 'CSCD'
-    || (/\b(ofc|cscd)\b|ข้าราชการ|เบิกจ่ายตรง/.test(fundText) && !/\blgo\b|อปท|องค์กรปกครองส่วนท้องถิ่น/.test(fundText)));
+  // 1) C-305: สิทธิ OFC/CSCD (ข้าราชการจ่ายตรง ไม่รวม LGO, PP_*/UCS, SSS, ชำระเงิน/พ.ร.บ.ชำระเงินเอง) ต้องมี Approve Code KTB/EDC
+  const isOfcOnly = isOfcRight(row);
   const hasAuthOrApproveField =
     row.approve_code !== undefined || row.current_auth_code !== undefined || row.authen_code !== undefined;
-  const authOrApproveValue = String(row.approve_code ?? row.current_auth_code ?? row.authen_code ?? '').trim();
-  if (isOfcOnly && hasAuthOrApproveField && !authOrApproveValue) {
+  if (isOfcOnly && hasAuthOrApproveField && !hasValidApproveCodeInRow(row)) {
     issues.push({
       code: 'OPD-C305',
       message: 'สิทธิ OFC ขาด Approve Code KTB/EDC — เสี่ยงติด C-305 (ให้นำเข้า Approve Code KTB ก่อนส่งออก)',
@@ -167,11 +171,21 @@ export const evaluateOpdPreAudit = (row: Record<string, unknown>): OpdPreAuditIs
   }
 
   // 3) C-804: สิทธิ UCS/WEL/LGO ที่เข้าเกณฑ์เบิกแต่ยังไม่มีรหัสปิดสิทธิ์ EP
-  const isUcsWel = hipdataCode === 'UCS' || hipdataCode === 'WEL' || /บัตรทอง/.test(fundText);
-  const isLgo = !isUcsWel && (hipdataCode === 'LGO' || /\blgo\b|อปท|องค์กรปกครองส่วนท้องถิ่น/.test(fundText));
-  if ((isUcsWel || isLgo) && row.has_close !== undefined && !enabled(row.has_close) && enabled(row.is_special_fund ?? row.isPotentialClaim ?? true)) {
-    const closeCheckRequested = row.has_close !== undefined && (row.requires_close_ep === undefined || enabled(row.requires_close_ep));
-    if (closeCheckRequested && (isLgo || row.requires_close_ep !== undefined || enabled(row.has_authen))) {
+  // (ไม่รวม OFC/CSCD, SSS, ชำระเงินเอง และไม่รวม UCS Palliative ที่มี Authen Code พร้อมส่ง)
+  const isLgo = isLgoRight(row);
+  const isUcsWel = !isCashOrSelfPaidRight(row)
+    && !isSssRight(row)
+    && !isLgo
+    && !isOfcOnly
+    && (isPpServiceRight(row) || /บัตรทอง/.test(fundText));
+  const isPalliativeAuthenReady = enabled(row.palliative_authen_ready);
+  if ((isUcsWel || isLgo) && row.has_close !== undefined && !enabled(row.has_close)) {
+    const closeCheckAllowed = row.requires_close_ep === undefined || enabled(row.requires_close_ep);
+    const ucsRequiresClose = isUcsWel
+      && !isPalliativeAuthenReady
+      && enabled(row.is_special_fund ?? row.isPotentialClaim ?? true)
+      && (row.requires_close_ep !== undefined || enabled(row.has_authen));
+    if (closeCheckAllowed && (isLgo || ucsRequiresClose)) {
       issues.push({
         code: 'OPD-C804',
         message: 'สิทธิ UCS/WEL/LGO ยังไม่มีรหัสปิดสิทธิ์ NHSO (EP) — เสี่ยงติด C-804',

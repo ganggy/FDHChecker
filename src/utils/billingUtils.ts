@@ -223,19 +223,23 @@ export const evaluateBillingLogic = (item: any) => {
     const isPaidInFull = pttypeCode === '10' || hipdataTextLower.includes('ชำระเงินครบ');
     const isSelfPaidMotorInsurance = pttypeCode === '83'
         || /พรบ\.?\s*ชำระเงินเอง/.test(hipdataTextLower);
+    const isPttype93 = pttypeCode === '93';
+    const isPpPrefix = /(?:^|[\s:_-])pp(?:[_-]|$)/.test(hipdataTextLower);
 
     // HOSxP maps "ชำระเงินครบ" to HIPDATA A1, which is also present in the
     // OFC/LGO mapping. The concrete HOSxP right must win so it is exported as
     // UUC2 instead of being mistaken for a whole-visit UUC1 claim.
-    const isExplicitUcs = ucsCodes.has(hipdataCodeUpper);
-    const isLGO = !isPaidInFull && !isSelfPaidMotorInsurance && !isExplicitUcs
+    const isExplicitUcs = !isPaidInFull && !isSelfPaidMotorInsurance && (ucsCodes.has(hipdataCodeUpper) || isPpPrefix);
+    const isLGO = !isPaidInFull && !isSelfPaidMotorInsurance && !isPttype93 && !isExplicitUcs
         && (hipdataCodeUpper === 'LGO' || /อปท|องค์กรปกครองส่วนท้องถิ่น|ท้องถิ่น|\blgo\b/.test(hipdataTextLower));
-    const isOFC_LGO = !isPaidInFull && !isSelfPaidMotorInsurance && !isExplicitUcs
+    const isOFC_LGO = !isPaidInFull && !isSelfPaidMotorInsurance && !isPttype93 && !isExplicitUcs
         && (ofcCodes.has(hipdataCodeUpper) || hasAnyKeyword(hipdataTextLower, ofcKeywords));
-    const isSSS = !isOFC_LGO && !isExplicitUcs && (sssCodes.has(hipdataCodeUpper) || hasAnyKeyword(hipdataTextLower, sssKeywords));
+    const isSSS = !isPaidInFull && !isSelfPaidMotorInsurance && !isPttype93 && !isOFC_LGO && !isExplicitUcs
+        && (sssCodes.has(hipdataCodeUpper) || hasAnyKeyword(hipdataTextLower, sssKeywords));
     const hasWalkinFlag = toBool(item?.has_walkin) || toBool(item?.is_walkin_pttype);
-    const isUCS = (!isOFC_LGO && !isSSS && (ucsCodes.has(hipdataCodeUpper) || hasAnyKeyword(hipdataTextLower, ucsKeywords))) || hasWalkinFlag;
-    const isUuc2ExportOnly = isSSS || isPaidInFull || isSelfPaidMotorInsurance;
+    const isUCS = !isPaidInFull && !isSelfPaidMotorInsurance && !isPttype93
+        && ((!isOFC_LGO && !isSSS && (isExplicitUcs || hasAnyKeyword(hipdataTextLower, ucsKeywords))) || hasWalkinFlag);
+    const isUuc2ExportOnly = isSSS || isPaidInFull || isSelfPaidMotorInsurance || isPttype93;
 
     let opacity = 1;
     let bgStyle = 'transparent';
@@ -250,8 +254,10 @@ export const evaluateBillingLogic = (item: any) => {
             ? 'UUC2 ประกันสังคม — ส่งออกข้อมูล (ไม่ขอเบิก)'
             : isPaidInFull
                 ? 'UUC2 ชำระเงินครบ — ส่งออกข้อมูล (ไม่ขอเบิก)'
-                : 'UUC2 พ.ร.บ.ชำระเงินเอง — ส่งออกข้อมูล (ไม่ขอเบิก)';
-    } else if (!item.hipdata_code || (!isOFC_LGO && !isUCS)) {
+                : isSelfPaidMotorInsurance
+                    ? 'UUC2 พ.ร.บ.ชำระเงินเอง — ส่งออกข้อมูล (ไม่ขอเบิก)'
+                    : 'UUC2 สิทธิ 93 — ส่งออกข้อมูล (ไม่ขอเบิก)';
+    } else if ((!item.hipdata_code && !isPpPrefix) || (!isOFC_LGO && !isUCS)) {
         opacity = 0.5;
         billingStatusLabel = `เบิกไม่ได้ (${item.hipdata_code || 'ชำระเงิน'})`;
     } else if (isOFC_LGO) {

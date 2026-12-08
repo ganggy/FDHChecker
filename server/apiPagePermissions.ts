@@ -11,6 +11,7 @@ const apiPageRules: ApiPageRule[] = [
   { pattern: /^\/(test|debug)(\/|$)/, adminOnly: true },
   { pattern: /^\/hospital-reports(\/|$)/, pages: ['hospitalReports'] },
   { pattern: /^\/settings\/fdh-api\/test-connection$/, pages: ['settings'] },
+  { pattern: /^\/settings\/fds-v3\/test-connection$/, pages: ['settings'] },
   { pattern: /^\/system\/hospital-readiness(\/|$)/, pages: ['settings'] },
   { pattern: /^\/system\/hospital-master-data(\/|$)/, pages: ['settings'] },
   { pattern: /^\/config\/system-settings(\/|$)/, pages: ['settings'] },
@@ -31,6 +32,7 @@ const apiPageRules: ApiPageRule[] = [
   { pattern: /^\/ktb-approve(\/|$)/, pages: ['ktbApproveCode'] },
   { pattern: /^\/reconciliation\/stm-zero$/, pages: ['stmZeroAudit', 'reconciliation', 'ucOutsideCup'] },
   { pattern: /^\/reconciliation\/rep-sheet-zero(\/|$)/, pages: ['repSheetZeroAudit', 'reconciliation'] },
+  { pattern: /^\/reconciliation\/rep-deny(\/|$)/, pages: ['repDeny', 'reconciliation', 'ucOutsideCup'] },
   { pattern: /^\/reconciliation(\/|$)/, pages: ['reconciliation', 'ucOutsideCup'] },
   { pattern: /^\/receivables\/(reconciliation|filter-options)(\/|$)/, pages: ['reconciliation', 'receivable', 'ucOutsideCup'] },
   { pattern: /^\/receivables\/settlement(\/|$)/, pages: ['receivableSettlement'] },
@@ -60,6 +62,11 @@ const apiPageRules: ApiPageRule[] = [
   { pattern: /^\/hosxp\/ipd(\/|$)/, pages: ['ipd', 'ipdClaimMonitor'] },
   { pattern: /^\/hosxp(\/|$)/, pages: ['staff', 'fdh', 'specific', 'fundFdh', 'fund43', 'fundKtb', 'fundOther', 'monitor', 'fsMonitor', 'ipd', 'ipdClaimMonitor', 'ucOutsideCup', 'repSheetZeroAudit', 'stmZeroAudit', 'reconciliation', 'preValidator', 'workQueue', 'rejectTracking'] },
   { pattern: /^\/icd9(\/|$)/, pages: ['icd9Lookup', 'staff', 'fdh', 'specific', 'fundFdh', 'fund43', 'fundKtb', 'fundOther', 'monitor', 'fsMonitor', 'ipd', 'ipdClaimMonitor', 'ucOutsideCup', 'settings', 'hospitalReports'] },
+  { pattern: /^\/daily-claim-monitor(\/|$)/, pages: ['dailyClaimMonitor'] },
+  { pattern: /^\/sss(\/|$)/, pages: ['sssExport', 'sssRepStm'] },
+  { pattern: /^\/ssj-rawserv(\/|$)/, pages: ['ssjRawServ'] },
+  { pattern: /^\/unit-cost(\/|$)/, pages: ['unitCostProfit'] },
+  { pattern: /^\/collaboration(\/|$)/, pages: ['collaboration'] },
 ];
 export function canAccessApiPage(path: string, method: string, user: { is_admin?: boolean | number; group_is_admin?: boolean | number; menu_permissions?: unknown }) {
   if (user.is_admin || user.group_is_admin) return true;

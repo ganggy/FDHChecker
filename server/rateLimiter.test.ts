@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import test from 'node:test';
 import type { Request, Response } from 'express';
-import { createRateLimiter, parseUserAgent } from './rateLimiter.js';
+import { createRateLimiter, getClientIp, parseUserAgent } from './rateLimiter.js';
 
 const mockReq = (ip: string, username?: string, userAgent?: string): Request => ({
   ip,
@@ -109,4 +109,25 @@ test('rateLimiter unlockAll clears all tracked records', () => {
   const cleared = limiter.unlockAll();
   assert.equal(cleared, 2);
   assert.equal(limiter.getLocked().length, 0);
+});
+
+test('getClientIp ignores spoofed x-forwarded-for header and uses req.ip or remoteAddress', () => {
+  const reqWithIp = {
+    ip: '192.168.10.25',
+    socket: { remoteAddress: '127.0.0.1' },
+    headers: { 'x-forwarded-for': '203.0.113.99, 10.0.0.1' },
+  } as unknown as Request;
+  assert.equal(getClientIp(reqWithIp), '192.168.10.25');
+
+  const reqWithSocketFallback = {
+    ip: '',
+    socket: { remoteAddress: '10.20.30.40' },
+    headers: { 'x-forwarded-for': '198.51.100.7' },
+  } as unknown as Request;
+  assert.equal(getClientIp(reqWithSocketFallback), '10.20.30.40');
+
+  const reqUnknown = {
+    headers: { 'x-forwarded-for': '198.51.100.7' },
+  } as unknown as Request;
+  assert.equal(getClientIp(reqUnknown), 'unknown');
 });

@@ -53,10 +53,28 @@ const DEFAULT_CONFIG: UcWalkinBatchConfig = {
 
 // Runtime state
 let schedulerTimer: NodeJS.Timeout | null = null;
+let startupTimer: NodeJS.Timeout | null = null;
+let schedulerGeneration = 0;
 let isExecuting = false;
 let lastRunAt: string | null = null;
 let lastSummary: UcWalkinBatchSummary | null = null;
 let lastError: string | null = null;
+
+const formatBangkokDate = (date: Date): string =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+
+export const getUcWalkinBatchDateRange = (scanDays: number, now = new Date()): { startDate: string; endDate: string } => {
+  const endDate = formatBangkokDate(now);
+  const pastDate = new Date(now.getTime() - scanDays * 24 * 60 * 60 * 1000);
+  const rawStartDate = formatBangkokDate(pastDate);
+  const startDate = rawStartDate < UC_WALKIN_START_DATE ? UC_WALKIN_START_DATE : rawStartDate;
+  return { startDate, endDate };
+};
 
 export const getUcWalkinBatchConfig = async (): Promise<UcWalkinBatchConfig> => {
   try {
@@ -124,13 +142,7 @@ export const runUcWalkinBatchJob = async (
   const startTime = Date.now();
 
   const config = await getUcWalkinBatchConfig();
-  const today = new Date();
-  const endDate = today.toISOString().slice(0, 10);
-
-  const pastDate = new Date(today);
-  pastDate.setDate(pastDate.getDate() - config.scanDays);
-  const rawStartDate = pastDate.toISOString().slice(0, 10);
-  const startDate = rawStartDate < UC_WALKIN_START_DATE ? UC_WALKIN_START_DATE : rawStartDate;
+  const { startDate, endDate } = getUcWalkinBatchDateRange(config.scanDays);
 
   const errors: string[] = [];
   let walkinChecked = 0;
@@ -238,9 +250,13 @@ export const runUcWalkinBatchJob = async (
 
 export const startUcWalkinBatchScheduler = () => {
   stopUcWalkinBatchScheduler();
+  const generation = ++schedulerGeneration;
 
   void (async () => {
     const config = await getUcWalkinBatchConfig();
+    if (generation !== schedulerGeneration) {
+      return;
+    }
     if (!config.enabled) {
       console.log('[uc-walkin-batch] Scheduler is disabled by configuration');
       return;
@@ -250,7 +266,8 @@ export const startUcWalkinBatchScheduler = () => {
     console.log(`[uc-walkin-batch] Scheduler started (interval: ${config.intervalMinutes}m)`);
 
     // Run first check after a brief startup delay of 30 seconds
-    const startupTimer = setTimeout(() => {
+    startupTimer = setTimeout(() => {
+      startupTimer = null;
       void runUcWalkinBatchJob('startup').catch((err) => {
         console.error('[uc-walkin-batch] Startup job failed:', err);
       });
@@ -263,13 +280,25 @@ export const startUcWalkinBatchScheduler = () => {
       });
     }, intervalMs);
     schedulerTimer.unref();
-  })();
+  })().catch((err) => {
+    console.error('[uc-walkin-batch] Failed to start scheduler:', err);
+  });
 };
 
 export const stopUcWalkinBatchScheduler = () => {
+  schedulerGeneration += 1;
+  let stopped = false;
+  if (startupTimer) {
+    clearTimeout(startupTimer);
+    startupTimer = null;
+    stopped = true;
+  }
   if (schedulerTimer) {
     clearInterval(schedulerTimer);
     schedulerTimer = null;
+    stopped = true;
+  }
+  if (stopped) {
     console.log('[uc-walkin-batch] Scheduler stopped');
   }
 };

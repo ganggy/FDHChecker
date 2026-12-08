@@ -360,9 +360,11 @@ export const buildSssCandidateSql = (networkType: SssNetworkType) => `
 export type SssExportStatus = 'UNSENT' | 'SENT' | 'PASSED' | 'ERROR';
 
 export const getSssCandidates = async (options: SssCandidateOptions): Promise<SssCandidate[]> => {
-  const connection = await getUTFConnection();
-  const repConn = await getRepstmConnection();
+  let connection: Awaited<ReturnType<typeof getUTFConnection>> | null = null;
+  let repConn: Awaited<ReturnType<typeof getRepstmConnection>> | null = null;
   try {
+    connection = await getUTFConnection();
+    repConn = await getRepstmConnection();
     await ensureSssImportTables(repConn);
     const networkType = options.networkType || 'ALL';
     const [rows] = await connection.query(buildSssCandidateSql(networkType), [options.startDate, options.endDate]);
@@ -460,8 +462,8 @@ export const getSssCandidates = async (options: SssCandidateOptions): Promise<Ss
       } as SssCandidate;
     });
   } finally {
-    connection.release();
-    repConn.release();
+    connection?.release();
+    repConn?.release();
   }
 };
 
@@ -840,9 +842,11 @@ const parseThaiDateStr = (raw: string): string | null => {
 };
 
 export const getSssErrorCases = async (batchId?: number): Promise<SssErrorCaseRow[]> => {
-  const repConn = await getRepstmConnection();
-  const hosConn = await getUTFConnection();
+  let repConn: Awaited<ReturnType<typeof getRepstmConnection>> | null = null;
+  let hosConn: Awaited<ReturnType<typeof getUTFConnection>> | null = null;
   try {
+    repConn = await getRepstmConnection();
+    hosConn = await getUTFConnection();
     await ensureSssImportTables(repConn);
     const params: unknown[] = [];
     const whereBatch = batchId ? 'AND r.batch_id = ?' : '';
@@ -1085,8 +1089,8 @@ export const getSssErrorCases = async (batchId?: number): Promise<SssErrorCaseRo
       return aScore - bScore;
     });
   } finally {
-    repConn.release();
-    hosConn.release();
+    repConn?.release();
+    hosConn?.release();
   }
 };
 

@@ -33,12 +33,10 @@ type RateLimitEntry = {
 };
 
 export const getClientIp = (req: Request): string => {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    const firstIp = forwarded.split(',')[0].trim();
-    if (firstIp) return firstIp;
-  }
-  return String(req.ip || req.socket?.remoteAddress || 'unknown');
+  const ip = typeof req.ip === 'string' ? req.ip.trim() : '';
+  if (ip) return ip;
+  const remote = typeof req.socket?.remoteAddress === 'string' ? req.socket.remoteAddress.trim() : '';
+  return remote || 'unknown';
 };
 
 export const parseUserAgent = (uaRaw?: string): string => {

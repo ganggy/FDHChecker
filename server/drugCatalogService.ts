@@ -198,9 +198,11 @@ const ensureDrugCatalogTable = async (repConn: mysql.PoolConnection) => {
 };
 
 export const getDrugCatalogItems = async (options: { includeInactive?: boolean } = {}) => {
-  const hosConn = await getUTFConnection();
-  const repConn = await getRepstmConnection();
+  let hosConn: Awaited<ReturnType<typeof getUTFConnection>> | null = null;
+  let repConn: Awaited<ReturnType<typeof getRepstmConnection>> | null = null;
   try {
+    hosConn = await getUTFConnection();
+    repConn = await getRepstmConnection();
     await ensureDrugCatalogTable(repConn);
 
     const whereActive = options.includeInactive ? '' : `WHERE COALESCE(di.istatus, 'Y') <> 'N' AND COALESCE(di.name, '') NOT LIKE 'ยา.%'`;
@@ -495,8 +497,8 @@ export const getDrugCatalogItems = async (options: { includeInactive?: boolean }
 
     return { items, summary, replyMeta };
   } finally {
-    hosConn.release();
-    repConn.release();
+    hosConn?.release();
+    repConn?.release();
   }
 };
 

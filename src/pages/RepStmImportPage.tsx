@@ -326,6 +326,7 @@ export const RepStmImportPage: React.FC = () => {
   const [eclaimLoading, setEclaimLoading] = useState(false);
   const [eclaimSearchProgress, setEclaimSearchProgress] = useState<string | null>(null);
   const eclaimStopSearchRef = useRef(false);
+  const eclaimDownloadAbortRef = useRef<AbortController | null>(null);
   const [eclaimError, setEclaimError] = useState<string | null>(null);
   const [eclaimFiles, setEclaimFiles] = useState<Record<string, unknown>[]>([]);
   const [eclaimSelected, setEclaimSelected] = useState<Set<string>>(new Set());
@@ -1219,22 +1220,90 @@ export const RepStmImportPage: React.FC = () => {
       return next;
     });
 
-    const dataTransfer = new DataTransfer();
-    const downloadedKeysByName = new Map<string, string[]>();
-    const forcedTypesByFilename = new Map<string, ImportType>();
+    const DOWNLOAD_TIMEOUT_MS = 90_000;
+    const DOWNLOAD_IMPORT_BATCH_SIZE = 10;
+    let batchTransfer = new DataTransfer();
+    let batchKeysByName = new Map<string, string[]>();
+    let batchForcedTypes = new Map<string, ImportType>();
     const usedFilenames = new Set<string>();
     const downloadErrors: string[] = [];
+    let anyDownloaded = false;
+
+    const flushDownloadedBatch = async (downloadedSoFar: number) => {
+      if (batchTransfer.files.length === 0) return;
+      const filesToParse = batchTransfer.files;
+      const keysSnapshot = batchKeysByName;
+      const forcedSnapshot = batchForcedTypes;
+      batchTransfer = new DataTransfer();
+      batchKeysByName = new Map<string, string[]>();
+      batchForcedTypes = new Map<string, ImportType>();
+
+      setCurrentActiveStepLabel(
+        `กำลังตรวจสอบและนำเข้าชุดไฟล์ (${filesToParse.length} ไฟล์ · โหลดแล้ว ${downloadedSoFar}/${filesToDownload.length})`
+      );
+      const parsedItems = await handleFileChange(filesToParse, true, false, forcedSnapshot);
+      const readyForImport = parsedItems.filter((item) => item.status === 'ready' && item.detectedType);
+      const parseFailures = parsedItems.filter((item) => item.status === 'error');
+      const preflightDuplicates = parsedItems.filter((item) => item.status === 'duplicate');
+
+      preflightDuplicates.forEach((item) => {
+        (keysSnapshot.get(item.file.name) || []).forEach((key) => {
+          setEclaimPipeline((current) => ({
+            ...current,
+            [key]: { status: 'duplicate', message: item.message || 'มีข้อมูลชุดนี้แล้ว' },
+          }));
+        });
+      });
+
+      parseFailures.forEach((item) => {
+        (keysSnapshot.get(item.file.name) || []).forEach((key) => {
+          setEclaimPipeline((current) => ({
+            ...current,
+            [key]: { status: 'error', message: item.message || 'อ่านไฟล์ไม่สำเร็จ' },
+          }));
+        });
+      });
+
+      if (eclaimAutoImport && readyForImport.length > 0) {
+        readyForImport.forEach((item) => {
+          (keysSnapshot.get(item.file.name) || []).forEach((key) => {
+            setEclaimPipeline((current) => ({
+              ...current,
+              [key]: { status: 'importing', message: `กำลังนำเข้า ${item.detectedType}` },
+            }));
+          });
+        });
+        const outcomes = await importQueueItems(readyForImport, false, false);
+        Object.entries(outcomes).forEach(([downloadedFilename, outcome]) => {
+          (keysSnapshot.get(downloadedFilename) || []).forEach((key) => {
+            setEclaimPipeline((current) => ({ ...current, [key]: outcome }));
+          });
+        });
+      }
+    };
+
     for (let rowIdx = 0; rowIdx < filesToDownload.length; rowIdx += 1) {
+      if (eclaimStopSearchRef.current) break;
       const { file: fileObj, key } = filesToDownload[rowIdx];
       const filename = String(fileObj.filename || fileObj.fileName || fileObj.name || `download_${rowIdx + 1}.xlsx`);
       setCurrentActiveFileLabel(filename);
       setCurrentActiveFileType(String(fileObj.detectedType || ''));
       setCurrentActiveFileFund(String(fileObj.fund || ''));
       setCurrentActiveStepLabel(`กำลังดาวน์โหลดไฟล์จาก สปสช. (${rowIdx + 1}/${filesToDownload.length})`);
+
+      const controller = new AbortController();
+      eclaimDownloadAbortRef.current = controller;
+      let timedOut = false;
+      const timeoutId = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, DOWNLOAD_TIMEOUT_MS);
+
       try {
         const dlRes = await fetch('/api/nhso-eclaim/browser-download', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
             downloadHref: String(fileObj.downloadHref || ''),
             downloadOnclick: String(fileObj.downloadOnclick || ''),
@@ -1274,11 +1343,12 @@ export const RepStmImportPage: React.FC = () => {
         usedFilenames.add(downloadedFilename.toLowerCase());
         const rawForced = String(fileObj.forceImportType || (fileObj.sourceOrigin === 'finance_report' ? fileObj.detectedType : '') || '').toUpperCase();
         if (rawForced === 'STM' || rawForced === 'REP' || rawForced === 'INV') {
-          forcedTypesByFilename.set(downloadedFilename.toLowerCase(), rawForced as ImportType);
+          batchForcedTypes.set(downloadedFilename.toLowerCase(), rawForced as ImportType);
         }
         const dlFile = new File([blob], downloadedFilename, { type: dlJson.contentType || 'application/octet-stream' });
-        dataTransfer.items.add(dlFile);
-        downloadedKeysByName.set(downloadedFilename, [...(downloadedKeysByName.get(downloadedFilename) || []), key]);
+        batchTransfer.items.add(dlFile);
+        anyDownloaded = true;
+        batchKeysByName.set(downloadedFilename, [...(batchKeysByName.get(downloadedFilename) || []), key]);
         setEclaimPipeline((current) => ({
           ...current,
           [key]: {
@@ -1289,52 +1359,34 @@ export const RepStmImportPage: React.FC = () => {
           },
         }));
       } catch (err) {
-        const message = err instanceof Error ? err.message : `ดาวน์โหลด ${filename} ไม่สำเร็จ`;
+        if (eclaimStopSearchRef.current && !timedOut) {
+          setEclaimPipeline((current) => ({
+            ...current,
+            [key]: { status: 'error', message: 'หยุดดาวน์โหลดโดยผู้ใช้' },
+          }));
+          break;
+        }
+        const message = timedOut
+          ? `หมดเวลารอดาวน์โหลด ${filename} (เกิน ${Math.round(DOWNLOAD_TIMEOUT_MS / 1000)} วินาที) — ข้ามไปไฟล์ถัดไป`
+          : (err instanceof Error ? err.message : `ดาวน์โหลด ${filename} ไม่สำเร็จ`);
         downloadErrors.push(message);
         setEclaimPipeline((current) => ({ ...current, [key]: { status: 'error', message } }));
+      } finally {
+        window.clearTimeout(timeoutId);
+        if (eclaimDownloadAbortRef.current === controller) {
+          eclaimDownloadAbortRef.current = null;
+        }
+      }
+
+      if (batchTransfer.files.length >= DOWNLOAD_IMPORT_BATCH_SIZE) {
+        await flushDownloadedBatch(rowIdx + 1);
       }
     }
-    if (dataTransfer.files.length > 0) {
-      setCurrentActiveStepLabel(`กำลังตรวจสอบและอ่านโครงสร้างไฟล์ (${dataTransfer.files.length} ไฟล์)...`);
-      const parsedItems = await handleFileChange(dataTransfer.files, true, false, forcedTypesByFilename);
-      const readyForImport = parsedItems.filter((item) => item.status === 'ready' && item.detectedType);
-      const parseFailures = parsedItems.filter((item) => item.status === 'error');
-      const preflightDuplicates = parsedItems.filter((item) => item.status === 'duplicate');
 
-      preflightDuplicates.forEach((item) => {
-        (downloadedKeysByName.get(item.file.name) || []).forEach((key) => {
-          setEclaimPipeline((current) => ({
-            ...current,
-            [key]: { status: 'duplicate', message: item.message || 'มีข้อมูลชุดนี้แล้ว' },
-          }));
-        });
-      });
-
-      parseFailures.forEach((item) => {
-        (downloadedKeysByName.get(item.file.name) || []).forEach((key) => {
-          setEclaimPipeline((current) => ({
-            ...current,
-            [key]: { status: 'error', message: item.message || 'อ่านไฟล์ไม่สำเร็จ' },
-          }));
-        });
-      });
-
-      if (eclaimAutoImport && readyForImport.length > 0) {
-        readyForImport.forEach((item) => {
-          (downloadedKeysByName.get(item.file.name) || []).forEach((key) => {
-            setEclaimPipeline((current) => ({
-              ...current,
-              [key]: { status: 'importing', message: `กำลังนำเข้า ${item.detectedType}` },
-            }));
-          });
-        });
-        const outcomes = await importQueueItems(readyForImport, false, false);
-        Object.entries(outcomes).forEach(([downloadedFilename, outcome]) => {
-          (downloadedKeysByName.get(downloadedFilename) || []).forEach((key) => {
-            setEclaimPipeline((current) => ({ ...current, [key]: outcome }));
-          });
-        });
-      }
+    if (batchTransfer.files.length > 0) {
+      await flushDownloadedBatch(filesToDownload.length);
+    }
+    if (anyDownloaded) {
       void loadEclaimArchiveFiles();
     }
     if (downloadErrors.length > 0) setEclaimError(downloadErrors.join(' | '));
@@ -1346,10 +1398,12 @@ export const RepStmImportPage: React.FC = () => {
   };
 
   const handleEclaimDownload = async () => {
+    eclaimStopSearchRef.current = false;
     await handleEclaimDownloadFiles(eclaimFiles, eclaimSelected);
   };
 
   const handleRetryFailedEclaimDownloads = async () => {
+    eclaimStopSearchRef.current = false;
     const failedKeys = new Set<string>();
     eclaimFiles.forEach((file, index) => {
       const key = getEclaimFileKey(file, index);
@@ -3465,12 +3519,13 @@ export const RepStmImportPage: React.FC = () => {
                     🔄 ลองใหม่ ({liveDashboardStats.errorCount.toLocaleString()} ไฟล์ที่ผิดพลาด)
                   </button>
                 )}
-                {eclaimLoading && (
+                {(eclaimLoading || eclaimDownloading) && (
                   <button
                     type="button"
                     onClick={() => {
                       eclaimStopSearchRef.current = true;
-                      setEclaimSearchProgress('กำลังหยุดค้นหางวดถัดไป...');
+                      eclaimDownloadAbortRef.current?.abort();
+                      setEclaimSearchProgress('กำลังหยุดดาวน์โหลดและค้นหา...');
                     }}
                     style={{
                       background: '#f59e0b',
@@ -3483,7 +3538,7 @@ export const RepStmImportPage: React.FC = () => {
                       cursor: 'pointer',
                     }}
                   >
-                    ⏹️ หยุดค้นหางวดถัดไป
+                    ⏹️ หยุดการทำงาน
                   </button>
                 )}
                 <button

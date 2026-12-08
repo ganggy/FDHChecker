@@ -463,6 +463,30 @@ type EclaimBrowserSession = {
 let eclaimBrowserSession: EclaimBrowserSession | null = null;
 export const getEclaimBrowserSession = () => eclaimBrowserSession;
 
+const withPromiseTimeout = async <T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string
+): Promise<T> => {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
+
+const attachEclaimDialogGuard = (targetPage: import('playwright').Page) => {
+  targetPage.on('dialog', (dialog) => {
+    dialog.dismiss().catch(() => undefined);
+  });
+};
+
 let eclaimPageMutex: Promise<void> = Promise.resolve();
 let eclaimPageBusy = false;
 const withEclaimPageLock = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -7408,6 +7432,7 @@ app.post('/api/nhso-eclaim/browser-login', async (req, res) => {
       Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
     });
     const page = await context.newPage();
+    attachEclaimDialogGuard(page);
 
     // Store session immediately (browser stays alive after this request returns)
     const session: EclaimBrowserSession = {
@@ -7423,8 +7448,11 @@ app.post('/api/nhso-eclaim/browser-login', async (req, res) => {
     };
     context.on('page', async (newPage) => {
       try {
+        attachEclaimDialogGuard(newPage);
         await newPage.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => undefined);
-        session.page = newPage;
+        if (!session.ready && !newPage.isClosed()) {
+          session.page = newPage;
+        }
       } catch { /* ignore */ }
     });
     eclaimBrowserSession = session;
@@ -8652,8 +8680,8 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
 
 /** POST /api/nhso-eclaim/browser-download — download a file via the alive browser, save local archive, return base64 */
 app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
-  if (!eclaimBrowserSession?.ready) {
-    return res.status(400).json({ success: false, error: 'Browser ยังไม่พร้อม กรุณา login ก่อน' });
+  if (!eclaimBrowserSession?.ready || !eclaimBrowserSession.browser.isConnected() || eclaimBrowserSession.page.isClosed()) {
+    return res.status(400).json({ success: false, error: 'Browser ยังไม่พร้อมหรือปิดไปแล้ว กรุณาเชื่อมต่อ e-Claim ใหม่' });
   }
 
   const {
@@ -8863,7 +8891,11 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
       if (directResponse) {
         const contentType = String(directResponse.headers()['content-type'] || '').toLowerCase();
         const disposition = String(directResponse.headers()['content-disposition'] || '');
-        const buffer = await directResponse.body().catch(() => Buffer.alloc(0));
+        const buffer = await withPromiseTimeout(
+          directResponse.body(),
+          45000,
+          'หมดเวลารอข้อมูลไฟล์จาก สปสช.'
+        ).catch(() => Buffer.alloc(0));
         const prefix = buffer.subarray(0, 250).toString('utf8').trim().toLowerCase();
         const looksLikeLoginOrError = contentType.includes('text/html')
           || contentType.includes('application/json')
@@ -9074,12 +9106,24 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
     const anchors = page.locator('a');
     for (let candIdx = 0; candIdx < Math.max(candidates.length, 1); candIdx += 1) {
       const cand = candidates[candIdx] || { href: downloadHref || '', onclick: downloadOnclick || '', label: downloadLabel || '' };
+      const popupRef: { current: import('playwright').Page | null } = { current: null };
+      const closePopupIfNeeded = async () => {
+        const popup = popupRef.current;
+        popupRef.current = null;
+        if (popup && popup !== page && !popup.isClosed()) {
+          await popup.close().catch(() => undefined);
+        }
+      };
       const downloadWaiters = context.pages().map((candidatePage) =>
         candidatePage.waitForEvent('download', { timeout: 35000 }).catch(() => null)
       );
       downloadWaiters.push(
         context.waitForEvent('page', { timeout: 35000 })
-          .then((popup) => popup.waitForEvent('download', { timeout: 35000 }))
+          .then((popup) => {
+            popupRef.current = popup;
+            attachEclaimDialogGuard(popup);
+            return popup.waitForEvent('download', { timeout: 35000 });
+          })
           .catch(() => null)
       );
 
@@ -9123,13 +9167,21 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
       if (bestAnchorIndex >= 0 && bestAnchorScore >= 40) {
         const bestAnchor = anchors.nth(bestAnchorIndex);
         try {
-          await bestAnchor.evaluate((el) => {
-            try { (el as HTMLElement).scrollIntoView({ block: 'center', inline: 'center' }); } catch { /* ignore */ }
-            (el as HTMLElement).click();
-          });
+          await withPromiseTimeout(
+            bestAnchor.evaluate((el) => {
+              try { (el as HTMLElement).scrollIntoView({ block: 'center', inline: 'center' }); } catch { /* ignore */ }
+              (el as HTMLElement).click();
+            }),
+            15000,
+            'หน้า e-Claim ไม่ตอบสนองคำสั่งคลิกดาวน์โหลด'
+          );
         } catch {
           try {
-            await bestAnchor.dispatchEvent('click');
+            await withPromiseTimeout(
+              bestAnchor.dispatchEvent('click'),
+              10000,
+              'หน้า e-Claim ไม่ตอบสนองคำสั่งคลิกดาวน์โหลด'
+            );
           } catch {
             await bestAnchor.click({ force: true, timeout: 5000 }).catch(() => undefined);
           }
@@ -9137,11 +9189,19 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
         clicked = true;
       } else if (cand.onclick) {
         const fnMatch = cand.onclick.match(/^\s*([A-Za-z_$][\w$]*)\s*\(/);
-        const fnAvailable = await page.evaluate((fnName) => (
-          !fnName || typeof (window as unknown as Record<string, unknown>)[fnName] === 'function'
-        ), fnMatch?.[1] || '').catch(() => false);
+        const fnAvailable = await withPromiseTimeout(
+          page.evaluate((fnName) => (
+            !fnName || typeof (window as unknown as Record<string, unknown>)[fnName] === 'function'
+          ), fnMatch?.[1] || ''),
+          10000,
+          'ตรวจสอบฟังก์ชันดาวน์โหลดไม่สำเร็จ'
+        ).catch(() => false);
         if (fnAvailable) {
-          await page.evaluate((onclick) => { (new Function(onclick))(); }, cand.onclick);
+          await withPromiseTimeout(
+            page.evaluate((onclick) => { (new Function(onclick))(); }, cand.onclick),
+            15000,
+            'หน้า e-Claim ไม่ตอบสนองคำสั่ง onclick ดาวน์โหลด'
+          );
           clicked = true;
         }
       } else if (cand.href && isAllowedEclaimUrl(cand.href) && !/(?:#|javascript:)/i.test(cand.href)) {
@@ -9151,14 +9211,30 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
         clicked = true;
       }
 
-      if (!clicked) continue;
+      if (!clicked) {
+        await closePopupIfNeeded();
+        continue;
+      }
 
-      const download = await Promise.race(downloadWaiters);
-      if (!download) continue;
-      const downloadPath = await download.path();
+      let downloadPath: string | null = null;
+      let suggestedName = filename || 'eclaim-download';
+      try {
+        const download = await Promise.race(downloadWaiters);
+        if (!download) continue;
+        suggestedName = download.suggestedFilename() || filename || 'eclaim-download';
+        downloadPath = await withPromiseTimeout(
+          download.path(),
+          60000,
+          `หมดเวลารอดาวน์โหลดไฟล์ ${suggestedName} จาก สปสช.`
+        ).catch(async (dlErr) => {
+          await download.cancel().catch(() => undefined);
+          throw dlErr;
+        });
+      } finally {
+        await closePopupIfNeeded();
+      }
       if (!downloadPath) continue;
       const buffer = await fs.readFile(downloadPath);
-      const suggestedName = download.suggestedFilename() || filename || 'eclaim-download';
       const prepared = prepareDownloadedPayload(buffer, suggestedName, 'application/octet-stream');
       if (prepared.kind === 'pdf') {
         sawPdfOnly = true;

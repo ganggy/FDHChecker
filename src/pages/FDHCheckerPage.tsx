@@ -725,11 +725,11 @@ export const FDHCheckerPage: React.FC = () => {
                     const firstIssues = result.validation.errors.slice(0, 5).map((e: any) => `• ${e.message}`).join('\n');
                     alert(`ไม่สามารถส่งออกได้เนื่องจากข้อมูลยังติดเงื่อนไข Pre-flight:\n\n${firstIssues}\n\nกรุณาใช้ฟังก์ชัน Preview/Preflight หรือ Auto-Fix เพื่อแก้ไขก่อนส่งออก`);
                 } else {
-                    alert(`Error: ${result.error || 'Export failed'}`);
+                    alert(`ส่งออกไม่สำเร็จ: ${result.error || 'เกิดข้อผิดพลาดระหว่างสร้างไฟล์'}`);
                 }
             }
         } catch (err) {
-            alert('Error connecting to server for export');
+            alert('เชื่อมต่อเซิร์ฟเวอร์เพื่อส่งออกไฟล์ไม่สำเร็จ');
         } finally {
             setExporting(false);
         }
@@ -802,7 +802,7 @@ export const FDHCheckerPage: React.FC = () => {
                 <div className="dashboard-context-banner">
                     <div className="dashboard-context-icon">📌</div>
                     <div className="dashboard-context-content">
-                        <div className="dashboard-context-kicker">Dashboard Context</div>
+                        <div className="dashboard-context-kicker">ตัวกรองจากแดชบอร์ดผู้บริหาร</div>
                         <div className="dashboard-context-title">ชุดข้อมูลนี้ถูกเปิดมาจาก Executive Dashboard</div>
                         <div className="dashboard-context-chips">
                             {dashboardContextItems.map((item) => (
@@ -1272,7 +1272,7 @@ export const FDHCheckerPage: React.FC = () => {
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                             <span style={{ fontSize: 24 }}>🛡️</span>
                             <div>
-                                <strong style={{ fontSize: 16, color: '#0f172a' }}>Pre-flight Error Guard (Zero-Error Export)</strong>
+                                <strong style={{ fontSize: 16, color: '#0f172a' }}>ตรวจความพร้อมก่อนส่งออก (Pre-flight Guard)</strong>
                                 <div style={{ fontSize: 12, color: '#64748b' }}>
                                     ตรวจสอบความถูกต้องล่วงหน้าตามมาตรฐาน MOPH FDH 16 แฟ้ม ป้องกันการถูกปฏิเสธทั้ง Batch
                                 </div>
@@ -1390,7 +1390,7 @@ export const FDHCheckerPage: React.FC = () => {
                                 <th>สิทธิ์</th>
                                 <th style={{ textAlign: 'center' }}>CID</th>
                                 <th style={{ textAlign: 'center' }}>Diagnosis</th>
-                                <th style={{ textAlign: 'center' }}>ใบเสร็จ / ยอดเงิน</th>
+                                <th style={{ textAlign: 'right' }}>ใบเสร็จ / ยอดเงิน</th>
                                 <th style={{ minWidth: 150, textAlign: 'center' }}>Authen Code<br /><span style={{ fontSize: 10, fontWeight: 400 }}>FDH IPD</span></th>
                                 <th style={{ textAlign: 'center' }}>ปิดสิทธิ (EP)</th>
                                 <th className="fdh-fund-status-column">สถานะกองทุน (สปสช.)</th>
@@ -1489,10 +1489,10 @@ export const FDHCheckerPage: React.FC = () => {
                                                         <span style={{ color: 'var(--danger)' }}>✗</span>
                                                     )}
                                                 </td>
-                                                <td style={{ textAlign: 'center' }}>
+                                                <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
                                                     {item.has_receipt ? (
                                                         <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--teal)' }}>
-                                                            {Number(item.total_price).toLocaleString()}
+                                                            {Number(item.total_price).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                         </div>
                                                     ) : (
                                                         <span style={{ color: 'var(--danger)' }}>✗</span>
@@ -1547,16 +1547,16 @@ export const FDHCheckerPage: React.FC = () => {
                                                 </td>
                                                 <td>
                                                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-                                                        <span className={`badge ${fdhStatusClass}`} style={{ fontSize: 10 }}>
+                                                        <span className={`badge ${fdhStatusClass}`}>
                                                             {fdhStatus || 'ยังไม่พบข้อมูล FDH'}
                                                         </span>
                                                         {item.fdh_error_code && (
-                                                            <span style={{ fontSize: 9, color: 'var(--danger)', fontWeight: 700 }}>
-                                                                Error: {item.fdh_error_code}
+                                                            <span style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 700 }}>
+                                                                รหัสผิดพลาด: {item.fdh_error_code}
                                                             </span>
                                                         )}
                                                         {(item.fdh_claim_code || item.fdh_sent_at || item.fdh_updated_at) && (
-                                                            <span style={{ fontSize: 9, color: 'var(--text-muted)' }}>
+                                                            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                                                                 {item.fdh_claim_code ? `Claim: ${item.fdh_claim_code}` : ''}
                                                                 {item.fdh_claim_code && (item.fdh_sent_at || item.fdh_updated_at) ? ' • ' : ''}
                                                                 {item.fdh_sent_at || item.fdh_updated_at || ''}
@@ -1570,14 +1570,14 @@ export const FDHCheckerPage: React.FC = () => {
                                                     ) : exportFund !== ALL_SPECIAL_FUNDS && !readyForSelectedFund ? (
                                                         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                                                             <span className="badge badge-warning">🟡 รอแก้เงื่อนไขกองทุน</span>
-                                                            <div style={{ fontSize: 9, color: 'var(--danger)', fontWeight: 600 }}>{exportFund}</div>
+                                                            <div style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600 }}>{exportFund}</div>
                                                         </div>
                                                     ) : item.status === 'ready' ? (
                                                         <span className="badge badge-success">🟢 พร้อมส่ง</span>
                                                     ) : item.status === 'pending' ? (
                                                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                                                             <span className="badge badge-warning">{isOfcOnly ? '🟡 รอแก้ไข' : '🟡 รอแก้ไข / รอปิดสิทธิ'}</span>
-                                                            <div style={{ fontSize: 9, color: 'var(--danger)', fontWeight: 600 }}>ต้องแก้: {item.missing.join(', ')}</div>
+                                                            <div style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600, whiteSpace: 'normal', maxWidth: 240 }}>ต้องแก้: {item.missing.join(', ')}</div>
                                                             {item.can_auto_fix && (
                                                                 <button
                                                                     type="button"
@@ -1649,7 +1649,7 @@ export const FDHCheckerPage: React.FC = () => {
                         </span>
                     </label>
                     <button className="btn btn-secondary" type="button" onClick={handlePreviewData} disabled={isLoadingPreview || exportVisitCount === 0}>
-                        {isLoadingPreview ? 'กำลังตรวจ...' : '🔎 Preview / Preflight'}
+                        {isLoadingPreview ? '⏳ กำลังตรวจ...' : '🔎 ตรวจข้อมูลก่อนส่ง (Preflight)'}
                     </button>
                     <button className="btn btn-warning" type="button" onClick={handleExportZip} disabled={exporting || exportVisitCount === 0}>
                         {exporting ? 'กำลังสร้าง ZIP...' : (exportVisitCount > 500 && autoSplitBatches ? `📦 ดาวน์โหลด (${Math.ceil(exportVisitCount / 500)} Batches)` : '📦 ดาวน์โหลด 16 แฟ้ม')}

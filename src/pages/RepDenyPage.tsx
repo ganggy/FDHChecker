@@ -985,7 +985,7 @@ export const RepDenyPage: React.FC = () => {
               {selectedCode === 'all' ? 'ภาพรวมการแก้ C / Deny' : `รายละเอียดรหัส ${selectedCode}`}
             </div>
             <span className={`badge ${selectedSummary ? getBadgeClass(selectedSummary.category) : 'badge-primary'}`}>
-              {selectedSummary ? getCategoryLabel(selectedSummary.category) : 'All'}
+              {selectedSummary ? getCategoryLabel(selectedSummary.category) : 'ภาพรวม'}
             </span>
           </div>
           <div className="card-body">
@@ -1144,13 +1144,13 @@ export const RepDenyPage: React.FC = () => {
                     <th>สิทธิ</th>
                     <th>วันที่–เวลารับบริการ</th>
                     <th>วันที่ส่ง</th>
-                    <th>errorcode</th>
-                    <th>verifycode</th>
-                    <th>projectcode</th>
-                    <th>FDH ล่าสุด</th>
-                    <th>ชดเชย</th>
-                    <th>Income</th>
-                    <th>Diff</th>
+                    <th>รหัส Error</th>
+                    <th>รหัส Verify</th>
+                    <th>รหัสโครงการ</th>
+                    <th>สถานะ FDH ล่าสุด</th>
+                    <th>ชดเชย (บาท)</th>
+                    <th>ยอดเรียกเก็บ</th>
+                    <th>ส่วนต่าง</th>
                     <th>จัดการ (Auto-Fix)</th>
                   </tr>
                 </thead>
@@ -1169,6 +1169,7 @@ export const RepDenyPage: React.FC = () => {
                               type="checkbox"
                               checked={visibleSelectedItems.includes(item.visitKey)}
                               onChange={() => toggleSelectKey(item.visitKey)}
+                              aria-label={`เลือกรายการ ${row.vn || row.an || item.visitKey}`}
                             />
                           ) : (
                             <span className="text-muted">-</span>
@@ -1211,7 +1212,7 @@ export const RepDenyPage: React.FC = () => {
                         <td className="table-cell-nowrap">{row.maininscl || row.patient_type || '-'}</td>
                         <td className="table-cell-nowrap">
                           <div style={{ fontWeight: 700 }}>{getDisplayDate(row.admdate)}</div>
-                          {row.dchdate && <div style={{ marginTop: 2, fontSize: 10, color: 'var(--text-muted)' }}>D/C {getDisplayDate(row.dchdate)}</div>}
+                          {row.dchdate && <div style={{ marginTop: 2, fontSize: 11, color: 'var(--text-muted)' }}>จำหน่าย {getDisplayDate(row.dchdate)}</div>}
                         </td>
                         <td className="table-cell-nowrap">{getDisplayDate(row.senddate || row.created_at)}</td>
                         <td>
@@ -1226,9 +1227,18 @@ export const RepDenyPage: React.FC = () => {
                         <td className="table-cell-nowrap workflow-code-cell">{row.verifycode || '-'}</td>
                         <td className="table-cell-nowrap workflow-code-cell">{row.projectcode || '-'}</td>
                         <td className="table-cell-nowrap workflow-code-cell">{row.latest_fdh_status || '-'}</td>
-                        <td className="table-cell-nowrap workflow-money-cell">{row.compensated != null ? Number(row.compensated).toLocaleString() : '-'}</td>
-                        <td className="table-cell-nowrap workflow-money-cell">{row.income != null ? Number(row.income).toLocaleString() : '-'}</td>
-                        <td className="table-cell-nowrap workflow-money-cell">{row.diff != null ? Number(row.diff).toLocaleString() : '-'}</td>
+                        <td className="table-cell-nowrap workflow-money-cell">
+                          {row.compensated != null ? Number(row.compensated).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}
+                        </td>
+                        <td className="table-cell-nowrap workflow-money-cell">
+                          {row.income != null ? Number(row.income).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}
+                        </td>
+                        <td
+                          className="table-cell-nowrap workflow-money-cell"
+                          style={row.diff != null && Number(row.diff) < 0 ? { color: 'var(--danger)' } : undefined}
+                        >
+                          {row.diff != null ? Number(row.diff).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}
+                        </td>
                         <td className="table-cell-nowrap">
                           {!canSelect ? (
                             <span className="text-muted">-</span>

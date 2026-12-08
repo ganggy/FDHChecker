@@ -440,7 +440,7 @@ export const NhsoClosePage: React.FC = () => {
         <div className="card-body">
           <div className="alert alert-info" style={{ marginBottom: 16 }}>
             <span>ℹ️</span>
-            <span>หน้านี้โฟกัสงาน `ปิดสิทธิ (EP)` เฉพาะสิทธิ <strong>UCS, LGO และ WEL</strong> ระบบจะไม่ส่งสิทธิ OFC หรือ SSS ไปยัง endpoint ปิดสิทธิ</span>
+            <span>หน้านี้โฟกัสงาน <strong>ปิดสิทธิ (EP)</strong> เฉพาะสิทธิ <strong>UCS, LGO และ WEL</strong> ระบบจะไม่ส่งสิทธิ OFC หรือ SSS ไปยัง endpoint ปิดสิทธิ</span>
           </div>
 
           <div
@@ -535,7 +535,7 @@ export const NhsoClosePage: React.FC = () => {
                   disabled={runningAutoCycle || saving || submitting}
                   style={{ display: 'flex', alignItems: 'center', gap: 6 }}
                 >
-                  {runningAutoCycle ? '⏳ กำลังประมวลผลรอบนี้...' : '⚡ ประมวลผลรอบนี้ทันที (Run Now)'}
+                  {runningAutoCycle ? '⏳ กำลังประมวลผลรอบนี้...' : '⚡ ประมวลผลรอบนี้ทันที'}
                 </button>
               </div>
             </div>
@@ -604,10 +604,10 @@ export const NhsoClosePage: React.FC = () => {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 16 }}>
             <div className="form-group">
-              <label className="form-label">Environment</label>
+              <label className="form-label">สภาพแวดล้อม (Environment)</label>
               <select className="form-control" value={settings.environment || 'prd'} onChange={(e) => setSettings((prev) => ({ ...prev, environment: e.target.value as 'prd' | 'uat' }))}>
-                <option value="prd">Production</option>
-                <option value="uat">UAT</option>
+                <option value="prd">ใช้งานจริง (Production)</option>
+                <option value="uat">ทดสอบ (UAT)</option>
               </select>
             </div>
             <div className="form-group">
@@ -627,8 +627,8 @@ export const NhsoClosePage: React.FC = () => {
               <input className="form-control" value={settings.claimServiceCode || ''} onChange={(e) => setSettings((prev) => ({ ...prev, claimServiceCode: e.target.value }))} />
             </div>
             <div className="form-group">
-              <label className="form-label">Recorder PID</label>
-              <input className="form-control" value={settings.recorderPid || ''} onChange={(e) => setSettings((prev) => ({ ...prev, recorderPid: e.target.value }))} placeholder="เลขบัตรประชาชนผู้บันทึก" />
+              <label className="form-label">เลขบัตรผู้บันทึก (Recorder PID)</label>
+              <input className="form-control" value={settings.recorderPid || ''} onChange={(e) => setSettings((prev) => ({ ...prev, recorderPid: e.target.value }))} placeholder="เลขบัตรประชาชนผู้บันทึก 13 หลัก" />
             </div>
           </div>
 
@@ -801,9 +801,9 @@ export const NhsoClosePage: React.FC = () => {
                           {row.close_status || (disabled ? 'ปิดสิทธิแล้ว' : 'ต้องปิดสิทธิ')}
                         </span>
                       </td>
-                      <td className="table-cell-nowrap workflow-money-cell">{Number(row.income || 0).toLocaleString()}</td>
-                      <td className="table-cell-nowrap workflow-money-cell">{Number(row.uc_money || 0).toLocaleString()}</td>
-                      <td className="table-cell-nowrap workflow-money-cell">{Number(row.rcpt_money || 0).toLocaleString()}</td>
+                      <td className="table-cell-nowrap workflow-money-cell">{Number(row.income || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                      <td className="table-cell-nowrap workflow-money-cell">{Number(row.uc_money || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                      <td className="table-cell-nowrap workflow-money-cell">{Number(row.rcpt_money || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     </tr>
                   );
                 }) : (
@@ -847,10 +847,10 @@ export const NhsoClosePage: React.FC = () => {
                     <td className="table-cell-nowrap workflow-code-cell">{row.nhso_authen_code || '-'}</td>
                     <td className="table-cell-nowrap">
                       <span className={`badge ${row.nhso_status === 'Y' ? 'badge-success' : row.nhso_status === 'C' ? 'badge-warning' : row.nhso_status === 'E' ? 'badge-danger' : 'badge-info'}`}>
-                        {row.nhso_status === 'Y' ? 'OK' : row.nhso_status === 'C' ? 'Cancel' : row.nhso_status === 'E' ? 'Error' : '-'}
+                        {row.nhso_status === 'Y' ? 'สำเร็จ (OK)' : row.nhso_status === 'C' ? 'ยกเลิก' : row.nhso_status === 'E' ? 'ผิดพลาด' : '-'}
                       </span>
                     </td>
-                    <td className="table-cell-nowrap workflow-money-cell">{Number(row.nhso_total_amount || 0).toLocaleString()}</td>
+                    <td className="table-cell-nowrap workflow-money-cell">{Number(row.nhso_total_amount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td className="table-cell-nowrap workflow-code-cell">{row.sourceID || '-'}</td>
                     <td className="table-cell-nowrap workflow-owner-cell">{row.confirm_staff || '-'}</td>
                     <td className="table-cell-nowrap">

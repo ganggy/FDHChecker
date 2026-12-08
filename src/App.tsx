@@ -335,7 +335,7 @@ function App() {
   if (authLoading) {
     return (
       <div className="auth-page">
-        <div className="auth-card auth-card--loading">กำลังตรวจสอบ session...</div>
+        <div className="auth-card auth-card--loading">กำลังตรวจสอบสิทธิ์การเข้าใช้งาน...</div>
       </div>
     );
   }
@@ -352,7 +352,7 @@ function App() {
             <div className="brand-icon">🏥</div>
             <div>
               <h1>ยังไม่มีสิทธิ์เมนู</h1>
-              <p>บัญชีนี้ได้รับอนุมัติแล้ว แต่ยังไม่ได้ถูกกำหนดเมนูให้ใช้งาน กรุณาให้ admin ตั้งค่ากลุ่มหรือสิทธิ์เมนู</p>
+              <p>บัญชีนี้ได้รับอนุมัติแล้ว แต่ยังไม่ได้ถูกกำหนดเมนูให้ใช้งาน กรุณาติดต่อผู้ดูแลระบบเพื่อกำหนดกลุ่มหรือสิทธิ์เมนู</p>
             </div>
           </div>
           <button className="auth-submit" type="button" onClick={handleLogout}>ออกจากระบบ</button>

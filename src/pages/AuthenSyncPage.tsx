@@ -49,6 +49,15 @@ const formatDuration = (seconds: number) => {
   return m > 0 ? `${m} นาที ${rem} วินาที` : `${rem} วินาที`;
 };
 
+const formatAuthenStatusLabel = (status: string) => {
+  const normalized = String(status || '').trim().toLowerCase();
+  if (normalized === 'updated') return 'อัปเดตแล้ว';
+  if (normalized === 'skipped') return 'ข้าม';
+  if (normalized === 'duplicate' || normalized === 'not_found' || normalized === 'notfound') return 'ไม่พบ';
+  if (normalized === 'error') return 'ผิดพลาด';
+  return status || '-';
+};
+
 export const AuthenSyncPage: React.FC = () => {
   const [settings, setSettings] = useState<NhsoAuthenSettings>({ environment: 'prd', token: '', apiBaseUrl: 'https://authenucws.nhso.go.th', maxDays: 0 });
   const [startDate, setStartDate] = useState(formatLocalDateDaysAgo(4));
@@ -302,10 +311,10 @@ export const AuthenSyncPage: React.FC = () => {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 16 }}>
             <div className="form-group">
-              <label className="form-label">Environment</label>
+              <label className="form-label">สภาพแวดล้อม (Environment)</label>
               <select className="form-control" value={settings.environment || 'prd'} onChange={(e) => setSettings((prev) => ({ ...prev, environment: e.target.value as 'prd' | 'uat' }))}>
-                <option value="prd">Production</option>
-                <option value="uat">UAT</option>
+                <option value="prd">ใช้งานจริง (Production)</option>
+                <option value="uat">ทดสอบ (UAT)</option>
               </select>
             </div>
             <div className="form-group">
@@ -355,7 +364,7 @@ export const AuthenSyncPage: React.FC = () => {
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button className="btn btn-secondary" onClick={handleSave} disabled={saving || syncing}>
-              {saving ? 'กำลังบันทึก...' : 'บันทึก Token'}
+              {saving ? 'กำลังบันทึก...' : '💾 บันทึกค่าเชื่อมต่อ'}
             </button>
             <button className="btn btn-primary" onClick={handleSync} disabled={saving || syncing}>
               {syncing
@@ -376,12 +385,23 @@ export const AuthenSyncPage: React.FC = () => {
 
       <div className="card">
         <div className="card-header">
-          <div className="card-title">ประวัติการนำเข้า Authen</div>
-          <span className="badge badge-info">{logsLoading ? 'กำลังโหลด...' : `${logs.length} รายการ`}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="card-title">ประวัติการนำเข้า Authen</div>
+            <span className="badge badge-info">{logsLoading ? 'กำลังโหลด...' : `${logs.length.toLocaleString()} รายการ`}</span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ padding: '5px 12px', fontSize: 12 }}
+            onClick={() => void fetchLogs(true)}
+            disabled={logsLoading}
+          >
+            {logsLoading ? '⏳ กำลังโหลด...' : '↻ รีเฟรชประวัติ'}
+          </button>
         </div>
         <div className="card-body" style={{ padding: 0 }}>
           {logs.length > 0 ? (
-            <div className="modal-table-wrap">
+            <div className="modal-table-wrap" style={{ maxHeight: '58vh', overflow: 'auto' }}>
               <table className="data-table long-id-table long-id-table--authen">
                 <thead>
                   <tr>
@@ -401,7 +421,7 @@ export const AuthenSyncPage: React.FC = () => {
                       <td className="table-cell-nowrap workflow-code-cell">{row.claim_code || '-'}</td>
                       <td className="table-cell-nowrap">
                         <span className={`badge ${row.status === 'updated' ? 'badge-success' : row.status === 'error' ? 'badge-danger' : 'badge-warning'}`}>
-                          {row.status}
+                          {formatAuthenStatusLabel(row.status)}
                         </span>
                       </td>
                       <td className="long-message-cell">{row.message || '-'}</td>
@@ -412,7 +432,7 @@ export const AuthenSyncPage: React.FC = () => {
               </table>
             </div>
           ) : (
-            <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>ยังไม่มีประวัติการ sync Authen</div>
+            <div style={{ padding: 28, textAlign: 'center', color: 'var(--text-muted)' }}>ยังไม่มีประวัติการนำเข้า Authen</div>
           )}
         </div>
       </div>

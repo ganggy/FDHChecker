@@ -1211,6 +1211,7 @@ p {
   font-weight: 800;
   letter-spacing: -0.03em;
   color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .repdeny-metric-sub {
@@ -1251,23 +1252,54 @@ p {
 .repdeny-code-list {
   display: flex;
   flex-direction: column;
+  max-height: 540px;
+  overflow-y: auto;
 }
 
 .repdeny-code-item {
   border: none;
   background: transparent;
   text-align: left;
-  padding: 16px 18px;
+  padding: 12px 16px;
   border-bottom: 1px solid rgba(226,232,240,0.75);
-  transition: background-color 0.18s ease, transform 0.18s ease;
+  transition: background-color 0.18s ease, box-shadow 0.18s ease;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  row-gap: 4px;
+  align-items: center;
+  width: 100%;
+  font-family: inherit;
 }
 
 .repdeny-code-item:hover {
-  background: rgba(59,130,246,0.04);
+  background: rgba(59,130,246,0.05);
 }
 
 .repdeny-code-item.active {
-  background: linear-gradient(90deg, rgba(59,130,246,0.08), rgba(255,255,255,0.92));
+  background: linear-gradient(90deg, rgba(59,130,246,0.1), rgba(255,255,255,0.95));
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.repdeny-code-count {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.repdeny-code-description {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .repdeny-code-item-row {
@@ -1420,6 +1452,8 @@ p {
 .repdeny-table-wrap {
   border-top-left-radius: 0;
   border-top-right-radius: 0;
+  max-height: 68vh;
+  overflow: auto;
 }
 
 .repdeny-cell-tags {
@@ -2132,8 +2166,8 @@ p {
 
 .fdh-visit-table-scroll {
   width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  max-height: 64vh;
+  overflow: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
   touch-action: pan-x pan-y;
@@ -2141,73 +2175,75 @@ p {
 
 .fdh-visit-table {
   width: 100%;
-  min-width: 1480px;
+  min-width: max(100%, 1580px);
   border-collapse: collapse;
   background: #fff;
-  font-size: 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .fdh-visit-table thead th {
   position: sticky;
   z-index: 3;
   top: 0;
-  padding: 7px 6px;
-  border-bottom: 1px solid var(--border);
-  background: #f3f7fd;
+  padding: 10px 8px;
+  border-bottom: 2px solid var(--border);
+  background: #f1f5f9;
   color: #475569;
-  font-size: 9px;
-  line-height: 1.15;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
   white-space: nowrap;
 }
 
 .fdh-visit-table tbody td {
-  padding: 4px 6px;
+  padding: 7px 8px;
   border-bottom: 1px solid #e7edf5;
-  font-size: 10px;
-  line-height: 1.18;
+  font-size: 12px;
+  line-height: 1.35;
   vertical-align: middle;
   white-space: nowrap;
 }
 
 .fdh-visit-table tbody tr {
-  min-height: 42px;
+  min-height: 44px;
 }
 
 .fdh-visit-table .badge {
-  padding: 1px 5px !important;
+  padding: 2px 7px !important;
   border-radius: 7px;
-  font-size: 9px !important;
-  line-height: 1.25;
+  font-size: 10.5px !important;
+  line-height: 1.3;
 }
 
 .fdh-visit-table .fund-status-block {
   width: 100%;
-  max-width: 170px;
-  gap: 1px;
+  max-width: 190px;
+  gap: 2px;
   white-space: normal;
 }
 
 .fdh-visit-table .fdh-fund-status-column {
-  width: 170px;
-  min-width: 170px;
-  max-width: 170px;
+  width: 190px;
+  min-width: 190px;
+  max-width: 190px;
   white-space: normal;
 }
 
 .fund-status-block--two-lines {
   display: grid;
-  grid-template-rows: 15px 15px;
+  grid-template-rows: 17px 16px;
   gap: 2px;
-  height: 32px;
+  height: 35px;
   overflow: hidden;
 }
 
 .fund-status-line {
   display: block;
   min-width: 0;
-  height: 15px;
-  font-size: 9px;
-  line-height: 15px;
+  height: 16px;
+  font-size: 10.5px;
+  line-height: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2215,7 +2251,7 @@ p {
 
 .fund-status-line--primary {
   color: #334155;
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 700;
 }
 
@@ -2235,9 +2271,10 @@ p {
 }
 
 .fdh-checker-page [aria-label='คำสั่งส่งออก OPD'] {
-  bottom: 10px !important;
-  padding: 8px 12px !important;
-  border-radius: 11px !important;
+  bottom: 12px !important;
+  padding: 10px 16px !important;
+  border-radius: 14px !important;
+  backdrop-filter: blur(12px);
 }
 
 .fdh-checkbox-card strong {
@@ -2305,10 +2342,11 @@ p {
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11.5px;
+  font-size: 12px;
   table-layout: auto;
   height: auto;
   background: white;
+  font-variant-numeric: tabular-nums;
 }
 
 .data-table thead th {

@@ -461,6 +461,12 @@ export const DailyClaimMonitorPage: React.FC = () => {
   };
 
   const isSingleDay = startDate === endDate;
+  const yesterdayIso = useMemo(() => shiftIsoDate(todayIso, -1), [todayIso]);
+  const last7StartIso = useMemo(() => shiftIsoDate(todayIso, -6), [todayIso]);
+  const thisMonthStartIso = useMemo(() => {
+    const [yy, mm] = todayIso.split('-');
+    return `${yy}-${mm}-01`;
+  }, [todayIso]);
 
   return (
     <div className="dcm-page">
@@ -523,15 +529,23 @@ export const DailyClaimMonitorPage: React.FC = () => {
             </button>
             <button
               type="button"
-              className={startDate === shiftIsoDate(todayIso, -1) && endDate === shiftIsoDate(todayIso, -1) ? 'active' : ''}
+              className={startDate === yesterdayIso && endDate === yesterdayIso ? 'active' : ''}
               onClick={() => handleQuickPreset('yesterday')}
             >
               เมื่อวาน
             </button>
-            <button type="button" onClick={() => handleQuickPreset('last7')}>
+            <button
+              type="button"
+              className={startDate === last7StartIso && endDate === todayIso ? 'active' : ''}
+              onClick={() => handleQuickPreset('last7')}
+            >
               7 วันล่าสุด
             </button>
-            <button type="button" onClick={() => handleQuickPreset('thisMonth')}>
+            <button
+              type="button"
+              className={startDate === thisMonthStartIso && endDate === todayIso ? 'active' : ''}
+              onClick={() => handleQuickPreset('thisMonth')}
+            >
               เดือนนี้
             </button>
           </div>
@@ -571,7 +585,14 @@ export const DailyClaimMonitorPage: React.FC = () => {
         </div>
       </div>
 
-      {error && <div className="dcm-alert-error">{error}</div>}
+      {error && <div className="dcm-alert-error">⚠️ {error}</div>}
+
+      {loading && !data && (
+        <div className="dcm-loading-card">
+          <div className="spinner" />
+          <div>กำลังโหลดข้อมูลมอนิเตอร์งานเคลม...</div>
+        </div>
+      )}
 
       {/* KPI Cards */}
       {data && (
@@ -615,7 +636,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
             <div className="dcm-kpi-card kpi-ready" onClick={() => { setActiveTab('catchup'); setCatchupFilter('ALL'); }}>
               <div className="kpi-top">
                 <span className="kpi-title">ค้างส่ง / เก็บตก FDH</span>
-                <span className="kpi-icon">🚀</span>
+                <span className="kpi-icon">📤</span>
               </div>
               <div className="kpi-num text-primary">{formatNumber(data.summary.unsentCount)} <small>เคส</small></div>
               <div className="kpi-sub">
@@ -626,7 +647,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
             <div className="dcm-kpi-card kpi-sent" onClick={() => { setActiveTab('encounters'); setStageFilter('sent'); }}>
               <div className="kpi-top">
                 <span className="kpi-title">ส่งเคลมแล้ว / ผ่าน REP</span>
-                <span className="kpi-icon">🚀</span>
+                <span className="kpi-icon">✅</span>
               </div>
               <div className="kpi-num text-success">
                 {formatNumber(data.summary.sentCount + data.summary.repPassedCount)} <small>เคส</small>
@@ -949,6 +970,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
                                   type="checkbox"
                                   checked={visibleSelectedCatchupVns.includes(enc.vn)}
                                   onChange={() => toggleCatchupVn(enc.vn)}
+                                  aria-label={`เลือกส่งเก็บตก VN ${enc.vn}`}
                                 />
                               ) : (
                                 <span className="text-muted">-</span>

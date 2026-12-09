@@ -75,6 +75,17 @@ export const detectRepstmImportType = (
     return 'STM';
   }
 
+  // NHSO e-Budget / SMT individual transfer & DMIS statements ("รายงานสรุปการขอเบิกชดเชยค่าการรักษาผู้ป่วยของหน่วยบริการ")
+  const isEbudgetStm = bag.includes('จ่ายชดเชยสุทธิ')
+    && (
+      (bag.includes('วันที่โอน') && (bag.includes('rep_no') || bag.includes('กองทุนหลัก') || bag.includes('เลขบัตรประชาชน')))
+      || bag.includes('rep no. (งวด)')
+      || (bag.includes('trans id') && bag.includes('จำนวนเงินที่ขอเบิก'))
+    );
+  if (isEbudgetStm) {
+    return 'STM';
+  }
+
   const filenameType = detectTypeFromFileName(fileName);
 
   // These source names are authoritative. In particular, eclaim_* is a REP

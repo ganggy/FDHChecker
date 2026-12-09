@@ -187,3 +187,69 @@ test('Finance Report OPLGO Detail sheet parses 2-row headers, keeps 0-baht visit
   assert.equal(inserted[1][20], 0);
   assert.equal(inserted[1][21], 500);
 });
+
+test('e-Budget STM Individual workbook parses data rows, excludes summary row, and classifies as STM', async () => {
+  const ebudgetSheet = XLSX.utils.aoa_to_sheet([
+    ['รายงาน :', 'รายงานสรุปการขอเบิกชดเชยค่าการรักษาผู้ป่วยของหน่วยบริการ'],
+    ['วันที่จัดพิมพ์รายงาน :', '25/11/2026 เวลา 14:57'],
+    ['รหัสหน่วยบริการ :', '11101'],
+    ['ชื่อหน่วยบริการ :', 'โรงพยาบาลตัวอย่าง'],
+    ['งวด :', '6710_OP_01(D1)'],
+    ['รหัสผังบัญชี สป.สธ. :', '1102050101.307'],
+    ['ลำดับที่', 'วันที่โอน', 'HN', 'AN', 'ประเภท', 'เลขบัตรประชาชน', 'ชื่อ-สกุล', 'วันที่เข้ารับบริการ', 'จ่ายชดเชยสุทธิ', 'REP_NO', 'กองทุนหลัก', 'กองทุนย่อย (Sub Fund)', 'Hcode'],
+    [1, '2026-07-10 00:00:00', '000000001', '', 'ผู้ป่วยนอก', '0000000000001', 'ผู้ป่วยสมมติ หนึ่ง', '11/10/2024', '63.00', '671000069', 'HC16', 'WALKIN_DRUG_OTHER-D1', '11101'],
+    [2, '2026-07-10 00:00:00', '000000002', '680000001', 'ผู้ป่วยใน', '0000000000002', 'ผู้ป่วยสมมติ สอง', '05/02/2025', '3,939.84', '680200107', 'IP02', 'IPINRGC-D1', '11101'],
+    ['รวม', '', '', '', '', '', '', '', '4,002.84', '', '', '', ''],
+  ]);
+
+  // Sheet name "Individual" passes hintType = 'REP' from detectTypeFromSheetName
+  const parsed = parseWorksheetRows(ebudgetSheet, 'REP');
+  assert.equal(parsed.rows.length, 2);
+  assert.equal(parsed.rows[0].statement_no, '6710_OP_01(D1)');
+  assert.equal(parsed.rows[0]['STM No.'], '6710_OP_01(D1)');
+  assert.equal(parsed.rows[0]['รหัสผังบัญชี สป.สธ.'], '1102050101.307');
+  assert.equal(
+    detectRepstmImportType('6710_OP_01(D1)_11101_25 พ.ย. 2569.xlsx', parsed.headers, parsed.rows),
+    'STM',
+  );
+
+  const inserted: unknown[][] = [];
+  const repConnection = {
+    query: async (sql: string, values?: unknown[]) => {
+      if (sql.includes('INSERT INTO repstm_statement_data')) inserted.push(values || []);
+      return [[]];
+    },
+  } as unknown as HospitalConnection;
+  const hosConnection = { query: async () => [[]] } as unknown as HospitalConnection;
+
+  await importStatementDataRows(repConnection, hosConnection, 100, {
+    dataType: 'STM',
+    sourceFilename: '6710_OP_01(D1)_11101_25 พ.ย. 2569.xlsx',
+    rows: parsed.rows,
+  });
+
+  assert.equal(inserted.length, 2);
+  assert.equal(inserted[0][1], 'STM');
+  assert.equal(inserted[0][3], '6710_OP_01(D1)');
+  assert.equal(inserted[0][19], 63);
+  assert.equal(inserted[1][19], 3939.84);
+
+  // DMIS e-Budget STM variant (e.g., DCMH*/DDOW* with "Rep No. (งวด)" and "Trans Id")
+  const dmisSheet = XLSX.utils.aoa_to_sheet([
+    ['รายงาน :', 'รายงานสรุปการขอเบิกชดเชยค่าการรักษาผู้ป่วยของหน่วยบริการ'],
+    ['วันที่จัดพิมพ์รายงาน :', '25/11/2026 เวลา 15:00'],
+    ['รหัสหน่วยบริการ :', '11101'],
+    ['ชื่อหน่วยบริการ :', 'โรงพยาบาลตัวอย่าง'],
+    ['งวด :', 'DCMH6903080003'],
+    ['รหัสผังบัญชี สป.สธ. :', '1102050101.307'],
+    ['ลำดับที่', 'Rep No. (งวด)', 'Trans Id', 'HN', 'AN', 'เลขบัตรประชาชน (VCTID,NAPNumber,PID)', 'ชื่อ-สกุล', 'สิทธิ์การรักษาพยาบาล', 'วันที่เข้ารับบริการ', 'HCode', 'จำนวนเงินที่ขอเบิก', 'จ่ายชดเชยสุทธิ'],
+    [1, 'DCMH6903080003', 'T-9001', '000000003', '', '0000000000003', 'ผู้ป่วยสมมติ สาม', 'UCS', '15/08/2569', '11101', '500.00', '500.00'],
+    ['รวม', '', '', '', '', '', '', '', '', '', '500.00', '500.00'],
+  ]);
+  const parsedDmis = parseWorksheetRows(dmisSheet, 'REP');
+  assert.equal(parsedDmis.rows.length, 1);
+  assert.equal(
+    detectRepstmImportType('DCMH6903080003_11101_25 พ.ย. 2569.xlsx', parsedDmis.headers, parsedDmis.rows),
+    'STM',
+  );
+});

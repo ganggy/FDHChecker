@@ -23,6 +23,13 @@ const isLikelyHeaderRow = (row: unknown[], hintType?: ImportType | null) => {
   if (cells.length < 3) return false;
   const joined = cells.join(' | ').toUpperCase();
 
+  // e-Budget / SMT transfer & DMIS statement header signals (sheet is often named "Individual")
+  const ebudgetStmSignals = [
+    'วันที่โอน', 'เลขบัตรประชาชน', 'ชื่อ-สกุล', 'วันที่เข้ารับบริการ',
+    'จ่ายชดเชยสุทธิ', 'REP_NO', 'กองทุนหลัก', 'REP NO. (งวด)', 'TRANS ID', 'จำนวนเงินที่ขอเบิก',
+  ];
+  if (ebudgetStmSignals.filter((s) => joined.includes(s.toUpperCase())).length >= 4) return true;
+
   // REP header signals
   const repSignals = ['HN', 'AN', 'PID', 'TRAN_ID', 'ชื่อ - สกุล', 'ประเภทผู้ป่วย', 'วันเข้ารักษา', 'ชดเชยสุทธิ'];
   if (repSignals.filter((s) => joined.includes(s.toUpperCase())).length >= 3) return true;
@@ -60,6 +67,30 @@ const isLikelyDataRecord = (row: Record<string, unknown>, hintType?: ImportType 
   const normalized = Object.fromEntries(
     keys.map((key) => [key.trim().toLowerCase(), normalizeHeaderCell(row[key])])
   ) as Record<string, string>;
+
+  // Exclude summary/footer rows (e.g. "รวม | 3,939.84")
+  const seqVal = normalized['ลำดับที่'] || normalized['no'] || '';
+  if (/^(?:รวม|ยอดรวม|รวมทั้งหมด|total)$/i.test(seqVal)) {
+    return false;
+  }
+
+  // e-Budget / SMT individual transfer & DMIS statement rows (works regardless of sheet hintType)
+  const isEbudgetRow = 'จ่ายชดเชยสุทธิ' in normalized
+    && ('วันที่โอน' in normalized || 'rep no. (งวด)' in normalized || 'trans id' in normalized);
+  if (isEbudgetRow) {
+    const pidVal = Object.entries(normalized).find(([k]) => k.startsWith('เลขบัตรประชาชน'))?.[1] || '';
+    const ebudgetSignals = [
+      normalized['วันที่โอน'],
+      normalized['rep no. (งวด)'],
+      normalized['trans id'],
+      normalized['hn'],
+      pidVal,
+      normalized['ชื่อ-สกุล'],
+      normalized['วันที่เข้ารับบริการ'],
+      normalized['rep_no'],
+    ].filter(Boolean).length;
+    return ebudgetSignals >= 3;
+  }
 
   if (hintType === 'STM') {
     const isEclaimVisitSheet = ('tran_id' in normalized)
@@ -142,21 +173,35 @@ export const parseWorksheetRows = (worksheet: XLSX.WorkSheet, hintType?: ImportT
   );
   let sourceHospitalCode = '';
   let sourceStatementNo = '';
+  let sourceAccountCode = '';
   const preambleRows = grid.slice(0, resolvedHeaderIndex);
   for (const row of preambleRows) {
     if (!Array.isArray(row)) continue;
-    const rowStr = row.map(normalizeHeaderCell).join(' ');
+    const rowCells = row.map(normalizeHeaderCell).filter(Boolean);
+    const rowStr = rowCells.join(' ');
     if (!sourceHospitalCode) {
       const hcParen = rowStr.match(/\((\d{5})\)/);
       if (hcParen) {
         sourceHospitalCode = hcParen[1];
       } else if (rowStr.includes('รหัสหน่วยบริการ')) {
-        sourceHospitalCode = row.map(normalizeHeaderCell).find((cell) => /^\d{5}$/.test(cell)) || '';
+        sourceHospitalCode = rowCells.find((cell) => /^\d{5}$/.test(cell)) || '';
       }
     }
     if (!sourceStatementNo) {
-      const stmtMatch = rowStr.match(/เลขที่เอกสาร\s*[:=]\s*([^\s]+)/i);
-      if (stmtMatch) sourceStatementNo = stmtMatch[1];
+      const stmtMatch = rowStr.match(/(?:เลขที่เอกสาร|งวด)\s*[:=]\s*([^\s]+)/i);
+      if (stmtMatch) {
+        sourceStatementNo = stmtMatch[1];
+      } else if (rowCells.length >= 2 && /^งวด\s*:?$/i.test(rowCells[0])) {
+        sourceStatementNo = rowCells[1];
+      }
+    }
+    if (!sourceAccountCode && rowStr.includes('รหัสผังบัญชี')) {
+      const acctMatch = rowStr.match(/รหัสผังบัญชี[^:=]*[:=]\s*([^\s]+)/i);
+      if (acctMatch) {
+        sourceAccountCode = acctMatch[1];
+      } else if (rowCells.length >= 2) {
+        sourceAccountCode = rowCells[rowCells.length - 1];
+      }
     }
   }
   const populatedColumns = new Array(headersWithIndexes.length).fill(false);
@@ -180,6 +225,9 @@ export const parseWorksheetRows = (worksheet: XLSX.WorkSheet, hintType?: ImportT
   if (sourceStatementNo && !headers.some((header) => /^stm no/i.test(header))) {
     headers.push('STM No.');
   }
+  if (sourceAccountCode && !headers.some((header) => header.includes('รหัสผังบัญชี'))) {
+    headers.push('รหัสผังบัญชี สป.สธ.');
+  }
 
   const rows = dataRows
     .map((row) => {
@@ -192,6 +240,9 @@ export const parseWorksheetRows = (worksheet: XLSX.WorkSheet, hintType?: ImportT
       if (sourceStatementNo && !Object.keys(rowData).some((key) => /^stm no/i.test(key))) {
         rowData['STM No.'] = sourceStatementNo;
         rowData.statement_no = sourceStatementNo;
+      }
+      if (sourceAccountCode && !rowData['รหัสผังบัญชี สป.สธ.']) {
+        rowData['รหัสผังบัญชี สป.สธ.'] = sourceAccountCode;
       }
       if (cocdReport) {
         if (!rowData.maininscl) rowData.maininscl = 'OFC';

@@ -1638,6 +1638,7 @@ export const RepStmImportPage: React.FC = () => {
           })),
           queueItem.forcedType,
         );
+        bufferById.delete(queueItem.id);
 
         if (parsedSheets.length === 0) {
           const failedItem: ImportQueueItem = {
@@ -3538,29 +3539,52 @@ export const RepStmImportPage: React.FC = () => {
                     fontSize: 22,
                   }}
                 >
-                  {liveDashboardStats.isWorking ? '🚀' : liveDashboardStats.errorCount > 0 ? '⚠️' : '✅'}
+                  {liveDashboardStats.isWorking ? '🚀' : readyItems.length > 0 ? '📥' : liveDashboardStats.errorCount > 0 ? '⚠️' : '✅'}
                 </div>
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 17, letterSpacing: '-0.01em' }}>
                     {liveDashboardStats.isWorking
                       ? 'กำลังดึงและนำเข้าข้อมูล REP / STM อัตโนมัติ'
-                      : liveDashboardStats.errorCount > 0
-                        ? `การดึงและนำเข้าไม่สมบูรณ์ (ผิดพลาด ${liveDashboardStats.errorCount.toLocaleString()} ไฟล์)`
-                        : 'ดึงและนำเข้าข้อมูล REP / STM สำเร็จครบถ้วน'}
+                      : readyItems.length > 0
+                        ? `วิเคราะห์ไฟล์เสร็จแล้ว — พร้อมนำเข้า ${readyItems.length.toLocaleString()} ไฟล์${liveDashboardStats.errorCount > 0 ? ` (ข้ามอ่านไม่ได้ ${liveDashboardStats.errorCount.toLocaleString()} ไฟล์)` : ''}`
+                        : liveDashboardStats.errorCount > 0
+                          ? `การดึงและนำเข้าไม่สมบูรณ์ (ผิดพลาด ${liveDashboardStats.errorCount.toLocaleString()} ไฟล์)`
+                          : 'ดึงและนำเข้าข้อมูล REP / STM สำเร็จครบถ้วน'}
                   </div>
                   <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.85)', marginTop: 2 }}>
                     {currentActiveStepLabel
                       || eclaimSearchProgress
                       || (liveDashboardStats.isWorking
                         ? 'กำลังประมวลผลไฟล์และบันทึกเข้าฐานข้อมูล...'
-                        : liveDashboardStats.errorCount > 0
-                          ? `พบรายการดาวน์โหลด/นำเข้าไม่สำเร็จ ${liveDashboardStats.errorCount.toLocaleString()} ไฟล์ (ยังไม่ถือว่าสำเร็จ — กดลองใหม่หรือดูแท็บ ❌ ผิดพลาด)`
-                          : `ประมวลผลเสร็จสิ้น · พบทั้งหมด ${liveDashboardStats.totalFiles.toLocaleString()} ไฟล์ (ไฟล์ใหม่ ${liveDashboardStats.newFilesCount.toLocaleString()} ไฟล์)`)}
+                        : readyItems.length > 0
+                          ? `กดปุ่ม "🚀 นำเข้าเข้าฐานข้อมูล" ด้านขวาเพื่อบันทึกข้อมูลลงระบบ (ไฟล์ที่อ่านไม่ได้จะถูกข้ามอัตโนมัติ)`
+                          : liveDashboardStats.errorCount > 0
+                            ? `พบรายการดาวน์โหลด/นำเข้าไม่สำเร็จ ${liveDashboardStats.errorCount.toLocaleString()} ไฟล์ (ยังไม่ถือว่าสำเร็จ — กดลองใหม่หรือดูแท็บ ❌ ผิดพลาด)`
+                            : `ประมวลผลเสร็จสิ้น · พบทั้งหมด ${liveDashboardStats.totalFiles.toLocaleString()} ไฟล์ (ไฟล์ใหม่ ${liveDashboardStats.newFilesCount.toLocaleString()} ไฟล์)`)}
                   </div>
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {!liveDashboardStats.isWorking && liveDashboardStats.errorCount > 0 && (
+                {!liveDashboardStats.isWorking && readyItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleImport(false)}
+                    style={{
+                      background: '#10b981',
+                      color: '#fff',
+                      border: 'none',
+                      borderRadius: 8,
+                      padding: '8px 16px',
+                      fontSize: 13,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 8px rgba(16, 185, 129, 0.35)',
+                    }}
+                  >
+                    🚀 นำเข้าเข้าฐานข้อมูล ({readyItems.length.toLocaleString()} ไฟล์)
+                  </button>
+                )}
+                {!liveDashboardStats.isWorking && liveDashboardStats.errorCount > 0 && eclaimFiles.length > 0 && (
                   <button
                     type="button"
                     onClick={() => void handleRetryFailedEclaimDownloads()}

@@ -118,6 +118,16 @@ const getEclaimFileKey = (file: Record<string, unknown>, index = 0) => [
   String(index),
 ].join('|');
 
+const getEclaimStableSignature = (file: Record<string, unknown>) => [
+  String(file.detectedType || ''),
+  String(file.filename || file.fileName || file.name || ''),
+  String(file.downloadHref || ''),
+  String(file.downloadOnclick || ''),
+].join('|');
+
+const isPermanentEclaimDownloadError = (message: string) =>
+  /มีเฉพาะไฟล์สรุป PDF|ไม่พบไฟล์ดาวน์โหลด|is not defined|รูปแบบไฟล์ยังไม่รองรับ|โหลดสคริปต์ดาวน์โหลดไม่สมบูรณ์/i.test(message);
+
 const detectImportType = detectRepstmImportType;
 
 const yieldToBrowser = () => new Promise<void>((resolve) => {
@@ -348,6 +358,8 @@ export const RepStmImportPage: React.FC = () => {
   const [currentActiveFileFund, setCurrentActiveFileFund] = useState<string | null>(null);
   const [currentActiveStepLabel, setCurrentActiveStepLabel] = useState<string | null>(null);
   const [eclaimPeriodProgress, setEclaimPeriodProgress] = useState<{ current: number; total: number; period: string } | null>(null);
+  const failedEclaimFilesRef = useRef<Map<string, { count: number; permanent: boolean; message: string }>>(new Map());
+  const autoSyncInFlightRef = useRef(false);
 
   /** Returns all YYYYMM periods between two ISO date strings (inclusive) */
   const getPeriodsInRange = (startDate: string, endDate: string): string[] => {
@@ -1017,7 +1029,9 @@ export const RepStmImportPage: React.FC = () => {
     }
   };
 
-  const handleEclaimSearch = async () => {
+  const runEclaimSearch = async (isAutoSync = false) => {
+    if (isAutoSync && autoSyncInFlightRef.current) return;
+    if (isAutoSync) autoSyncInFlightRef.current = true;
     setEclaimError(null);
     setEclaimSmtSyncMessage(null);
     setEclaimFiles([]);
@@ -1027,10 +1041,12 @@ export const RepStmImportPage: React.FC = () => {
     eclaimStopSearchRef.current = false;
 
     if (eclaimPeriods.length === 0) {
+      if (isAutoSync) autoSyncInFlightRef.current = false;
       setEclaimError('ช่วงวันที่ไม่ถูกต้อง');
       return;
     }
     if (!eclaimBrowserReady) {
+      if (isAutoSync) autoSyncInFlightRef.current = false;
       setEclaimError('กรุณาเชื่อมต่อ / Login เข้าสู่ระบบ NHSO e-Claim ก่อน');
       return;
     }
@@ -1151,13 +1167,22 @@ export const RepStmImportPage: React.FC = () => {
           for (let fileIdx = prevLen; fileIdx < snapshot.length; fileIdx++) {
             const file = snapshot[fileIdx];
             const key = getEclaimFileKey(file, fileIdx);
+            const sig = getEclaimStableSignature(file);
+            const priorFailure = failedEclaimFilesRef.current.get(sig);
+            const skipBecauseFailed = isAutoSync && Boolean(priorFailure && (priorFailure.permanent || priorFailure.count >= 2));
+
             if (file.alreadyImported) {
               stepDuplicatePipeline[key] = {
                 status: 'duplicate',
                 message: `มีในระบบแล้ว (Batch #${String(file.importedBatchId || '-')}${file.importedAt ? ` · ${String(file.importedAt)}` : ''})`,
               };
+            } else if (skipBecauseFailed && priorFailure) {
+              stepDuplicatePipeline[key] = {
+                status: 'error',
+                message: `ข้ามในรอบ Auto-Sync (${priorFailure.message})`,
+              };
             }
-            if (!eclaimSkipExisting || !file.alreadyImported) {
+            if ((!eclaimSkipExisting || !file.alreadyImported) && !skipBecauseFailed) {
               stepNewKeys.add(key);
             }
           }
@@ -1198,11 +1223,16 @@ export const RepStmImportPage: React.FC = () => {
     } catch (err) {
       setEclaimError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาด');
     } finally {
+      if (isAutoSync) autoSyncInFlightRef.current = false;
       setEclaimLoading(false);
       setEclaimSearchProgress(null);
       setCurrentActiveFileLabel(null);
       setCurrentActiveStepLabel(null);
     }
+  };
+
+  const handleEclaimSearch = () => {
+    void runEclaimSearch(false);
   };
 
   /** Core download logic — accepts files + selected set directly so it can be called from auto-download */
@@ -1224,18 +1254,31 @@ export const RepStmImportPage: React.FC = () => {
     const DOWNLOAD_IMPORT_BATCH_SIZE = 10;
     let batchTransfer = new DataTransfer();
     let batchKeysByName = new Map<string, string[]>();
+    let batchSigByKey = new Map<string, string>();
     let batchForcedTypes = new Map<string, ImportType>();
     const usedFilenames = new Set<string>();
     const downloadErrors: string[] = [];
     let anyDownloaded = false;
 
+    const recordFileFailure = (sig: string, message: string) => {
+      if (!sig) return;
+      const prev = failedEclaimFilesRef.current.get(sig);
+      failedEclaimFilesRef.current.set(sig, {
+        count: (prev?.count || 0) + 1,
+        permanent: Boolean(prev?.permanent) || isPermanentEclaimDownloadError(message),
+        message,
+      });
+    };
+
     const flushDownloadedBatch = async (downloadedSoFar: number) => {
       if (batchTransfer.files.length === 0) return;
       const filesToParse = batchTransfer.files;
       const keysSnapshot = batchKeysByName;
+      const sigSnapshot = batchSigByKey;
       const forcedSnapshot = batchForcedTypes;
       batchTransfer = new DataTransfer();
       batchKeysByName = new Map<string, string[]>();
+      batchSigByKey = new Map<string, string>();
       batchForcedTypes = new Map<string, ImportType>();
 
       setCurrentActiveStepLabel(
@@ -1248,6 +1291,8 @@ export const RepStmImportPage: React.FC = () => {
 
       preflightDuplicates.forEach((item) => {
         (keysSnapshot.get(item.file.name) || []).forEach((key) => {
+          const sig = sigSnapshot.get(key);
+          if (sig) failedEclaimFilesRef.current.delete(sig);
           setEclaimPipeline((current) => ({
             ...current,
             [key]: { status: 'duplicate', message: item.message || 'มีข้อมูลชุดนี้แล้ว' },
@@ -1257,6 +1302,8 @@ export const RepStmImportPage: React.FC = () => {
 
       parseFailures.forEach((item) => {
         (keysSnapshot.get(item.file.name) || []).forEach((key) => {
+          const sig = sigSnapshot.get(key);
+          if (sig) recordFileFailure(sig, item.message || 'อ่านไฟล์ไม่สำเร็จ');
           setEclaimPipeline((current) => ({
             ...current,
             [key]: { status: 'error', message: item.message || 'อ่านไฟล์ไม่สำเร็จ' },
@@ -1276,6 +1323,14 @@ export const RepStmImportPage: React.FC = () => {
         const outcomes = await importQueueItems(readyForImport, false, false);
         Object.entries(outcomes).forEach(([downloadedFilename, outcome]) => {
           (keysSnapshot.get(downloadedFilename) || []).forEach((key) => {
+            const sig = sigSnapshot.get(key);
+            if (sig) {
+              if (outcome.status === 'error') {
+                recordFileFailure(sig, outcome.message || 'นำเข้าไม่สำเร็จ');
+              } else if (outcome.status === 'success' || outcome.status === 'duplicate') {
+                failedEclaimFilesRef.current.delete(sig);
+              }
+            }
             setEclaimPipeline((current) => ({ ...current, [key]: outcome }));
           });
         });
@@ -1285,6 +1340,7 @@ export const RepStmImportPage: React.FC = () => {
     for (let rowIdx = 0; rowIdx < filesToDownload.length; rowIdx += 1) {
       if (eclaimStopSearchRef.current) break;
       const { file: fileObj, key } = filesToDownload[rowIdx];
+      const fileSig = getEclaimStableSignature(fileObj);
       const filename = String(fileObj.filename || fileObj.fileName || fileObj.name || `download_${rowIdx + 1}.xlsx`);
       setCurrentActiveFileLabel(filename);
       setCurrentActiveFileType(String(fileObj.detectedType || ''));
@@ -1349,6 +1405,7 @@ export const RepStmImportPage: React.FC = () => {
         batchTransfer.items.add(dlFile);
         anyDownloaded = true;
         batchKeysByName.set(downloadedFilename, [...(batchKeysByName.get(downloadedFilename) || []), key]);
+        batchSigByKey.set(key, fileSig);
         setEclaimPipeline((current) => ({
           ...current,
           [key]: {
@@ -1369,6 +1426,7 @@ export const RepStmImportPage: React.FC = () => {
         const message = timedOut
           ? `หมดเวลารอดาวน์โหลด ${filename} (เกิน ${Math.round(DOWNLOAD_TIMEOUT_MS / 1000)} วินาที) — ข้ามไปไฟล์ถัดไป`
           : (err instanceof Error ? err.message : `ดาวน์โหลด ${filename} ไม่สำเร็จ`);
+        recordFileFailure(fileSig, message);
         downloadErrors.push(message);
         setEclaimPipeline((current) => ({ ...current, [key]: { status: 'error', message } }));
       } finally {
@@ -1408,6 +1466,7 @@ export const RepStmImportPage: React.FC = () => {
     eclaimFiles.forEach((file, index) => {
       const key = getEclaimFileKey(file, index);
       if (eclaimPipeline[key]?.status === 'error') {
+        failedEclaimFilesRef.current.delete(getEclaimStableSignature(file));
         failedKeys.add(key);
       }
     });
@@ -1421,8 +1480,8 @@ export const RepStmImportPage: React.FC = () => {
     if (!eclaimBrowserReady || eclaimAutoSyncInterval <= 0) return;
     const intervalMs = eclaimAutoSyncInterval * 60_000;
     const timer = window.setInterval(() => {
-      if (!eclaimLoading && !eclaimDownloading) {
-        void handleEclaimSearch();
+      if (!eclaimLoading && !eclaimDownloading && !autoSyncInFlightRef.current) {
+        void runEclaimSearch(true);
       }
     }, intervalMs);
     return () => window.clearInterval(timer);

@@ -8108,7 +8108,7 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
           visitedFinanceFunds.add(upperFund);
           const url = `https://eclaim.nhso.go.th/webComponent/finance_report/FinanceReportMainWebAction.do?maininscl=${fundCode}`;
           try {
-            await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
+            await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
             await page.waitForTimeout(450);
             pageTitle = await page.title().catch(() => '');
             if (await isLegacyErrorPage(pageTitle)) continue;
@@ -9103,6 +9103,7 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
     }).catch(() => []);
 
     let sawPdfOnly = false;
+    let sawJsError = false;
     const anchors = page.locator('a');
     for (let candIdx = 0; candIdx < Math.max(candidates.length, 1); candIdx += 1) {
       const cand = candidates[candIdx] || { href: downloadHref || '', onclick: downloadOnclick || '', label: downloadLabel || '' };
@@ -9197,18 +9198,30 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
           'ตรวจสอบฟังก์ชันดาวน์โหลดไม่สำเร็จ'
         ).catch(() => false);
         if (fnAvailable) {
-          await withPromiseTimeout(
-            page.evaluate((onclick) => { (new Function(onclick))(); }, cand.onclick),
-            15000,
-            'หน้า e-Claim ไม่ตอบสนองคำสั่ง onclick ดาวน์โหลด'
-          );
-          clicked = true;
+          try {
+            await withPromiseTimeout(
+              page.evaluate((onclick) => { (new Function(onclick))(); }, cand.onclick),
+              15000,
+              'หน้า e-Claim ไม่ตอบสนองคำสั่ง onclick ดาวน์โหลด'
+            );
+            clicked = true;
+          } catch (onclickErr) {
+            if (/is not defined/i.test((onclickErr as Error)?.message || '')) {
+              sawJsError = true;
+            }
+          }
+        } else {
+          sawJsError = true;
         }
       } else if (cand.href && isAllowedEclaimUrl(cand.href) && !/(?:#|javascript:)/i.test(cand.href)) {
-        await page.goto(cand.href, { waitUntil: 'commit', timeout: 30000 }).catch((error) => {
-          if (!String((error as Error).message || error).toLowerCase().includes('download is starting')) throw error;
-        });
-        clicked = true;
+        try {
+          await page.goto(cand.href, { waitUntil: 'commit', timeout: 30000 }).catch((error) => {
+            if (!String((error as Error).message || error).toLowerCase().includes('download is starting')) throw error;
+          });
+          clicked = true;
+        } catch {
+          clicked = false;
+        }
       }
 
       if (!clicked) {
@@ -9245,6 +9258,9 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
 
     if (sawPdfOnly) {
       throw new Error('รายการนี้มีเฉพาะไฟล์สรุป PDF (ไม่มีไฟล์รายละเอียด Excel/ZIP สำหรับนำเข้า)');
+    }
+    if (sawJsError) {
+      throw new Error('หน้า e-Claim ยังโหลดสคริปต์ดาวน์โหลดไม่สมบูรณ์ กรุณารอสักครู่หรือรีเฟรชเซสชันแล้วลองใหม่');
     }
     throw new Error('ไม่พบไฟล์ดาวน์โหลดสำหรับรายการนี้บนหน้า e-Claim');
     });

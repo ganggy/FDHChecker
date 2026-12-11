@@ -126,7 +126,22 @@ const getEclaimStableSignature = (file: Record<string, unknown>) => [
 ].join('|');
 
 const isPermanentEclaimDownloadError = (message: string) =>
-  /มีเฉพาะไฟล์สรุป PDF|ไม่พบไฟล์ดาวน์โหลด|is not defined|รูปแบบไฟล์ยังไม่รองรับ|โหลดสคริปต์ดาวน์โหลดไม่สมบูรณ์/i.test(message);
+  /มีเฉพาะไฟล์สรุป PDF|ไม่พบไฟล์ดาวน์โหลด|is not defined|รูปแบบไฟล์ยังไม่รองรับ|โหลดสคริปต์ดาวน์โหลดไม่สมบูรณ์|ไฟล์ว่างหรือไม่สมบูรณ์|ไฟล์ที่ดาวน์โหลดไม่สมบูรณ์|หน้าเว็บ Error\/Login|ไฟล์ ZIP เสียหาย|ไฟล์ ZIP ว่าง|รูปแบบไฟล์ไม่ถูกต้อง/i.test(message);
+
+const getEclaimCanonicalDedupKey = (file: Record<string, unknown>) => {
+  const dtype = String(file.detectedType || '').trim().toUpperCase();
+  const fname = String(file.filename || '').trim();
+  const stem = fname
+    .replace(/\.(?:ecd|xlsx?|zip|csv|txt)$/i, '')
+    .replace(/\s*\(\d+\)\s*$/, '')
+    .replace(/^((?:eclaim|rep|stm)_[a-z0-9_]+_\d{8}_\d{6,9})_\d{1,4}$/i, '$1')
+    .toLowerCase();
+  const isConcrete = /^(?:eclaim_\d{5}_|\d{5}_|stm_\d{5}_|rep_\d{5}_|dcmh|ddow|ddsa|dmtb|lgo-hd)/i.test(stem);
+  if (isConcrete) {
+    return `${dtype}__FILE__${stem}`;
+  }
+  return `${dtype}__${fname}__${String(file.downloadHref || '')}__${String(file.downloadOnclick || '')}`;
+};
 
 const detectImportType = detectRepstmImportType;
 
@@ -1150,7 +1165,7 @@ export const RepStmImportPage: React.FC = () => {
           if (orderedPeriods.length > 1 && fPeriod && /^\d{6}$/.test(fPeriod) && !allowedPeriodsSet.has(fPeriod)) {
             continue;
           }
-          const dedupKey = `${String(f.detectedType || '')}__${String(f.filename || '')}__${String(f.downloadHref || '')}__${String(f.downloadOnclick || '')}`;
+          const dedupKey = getEclaimCanonicalDedupKey(f);
           if (seenDownloads.has(dedupKey)) continue;
           seenDownloads.add(dedupKey);
           accumulatedFiles.push(f);
@@ -1370,17 +1385,35 @@ export const RepStmImportPage: React.FC = () => {
             period: String(fileObj.period || fileObj._period || ''),
             detectedType: String(fileObj.detectedType || ''),
             filterState: fileObj.filterState && typeof fileObj.filterState === 'object' ? fileObj.filterState : undefined,
+            skipExisting: eclaimSkipExisting,
             filename,
           }),
         });
         const dlJson = await dlRes.json() as {
           success: boolean;
+          skipped?: boolean;
+          alreadyImported?: boolean;
+          importedBatchId?: number | null;
+          importedAt?: string | null;
+          message?: string;
           base64?: string;
           filename?: string;
           contentType?: string;
           savedArchivePath?: string | null;
+          reusedFromArchive?: boolean;
           error?: string;
         };
+        if (dlJson.success && (dlJson.skipped || dlJson.alreadyImported)) {
+          failedEclaimFilesRef.current.delete(fileSig);
+          setEclaimPipeline((current) => ({
+            ...current,
+            [key]: {
+              status: 'duplicate',
+              message: dlJson.message || `มีในระบบแล้ว (Batch #${String(dlJson.importedBatchId || '-')}) — ข้ามการดาวน์โหลดซ้ำ`,
+            },
+          }));
+          continue;
+        }
         if (!dlJson.success || !dlJson.base64) throw new Error(dlJson.error || `ดาวน์โหลด ${filename} ไม่สำเร็จ`);
         const binaryStr = atob(dlJson.base64);
         const bytes = new Uint8Array(binaryStr.length);
@@ -1391,10 +1424,15 @@ export const RepStmImportPage: React.FC = () => {
           downloadedFilename = `${downloadedFilename}.xls`;
         }
         if (usedFilenames.has(downloadedFilename.toLowerCase())) {
-          const extMatch = downloadedFilename.match(/(\.[a-z0-9]+)$/i);
-          const ext = extMatch ? extMatch[1] : '.xls';
-          const stem = extMatch ? downloadedFilename.slice(0, -ext.length) : downloadedFilename;
-          downloadedFilename = `${stem}_${rowIdx + 1}${ext}`;
+          failedEclaimFilesRef.current.delete(fileSig);
+          setEclaimPipeline((current) => ({
+            ...current,
+            [key]: {
+              status: 'duplicate',
+              message: `ข้ามซ้ำ: โหลดไฟล์ ${downloadedFilename} ไปแล้วในรอบนี้`,
+            },
+          }));
+          continue;
         }
         usedFilenames.add(downloadedFilename.toLowerCase());
         const rawForced = String(fileObj.forceImportType || (fileObj.sourceOrigin === 'finance_report' ? fileObj.detectedType : '') || '').toUpperCase();

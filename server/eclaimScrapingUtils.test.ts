@@ -6,8 +6,11 @@ import {
   inferDetectedTypeFromFilename,
   inferFundFromBenefitLabel,
   inferFundFromFilenameOrRow,
+  isConcreteEclaimFilename,
+  isIncompleteEclaimRowStatus,
   resolveFinanceReportImportType,
   scoreEclaimDownloadLink,
+  validateDownloadedRepstmBuffer,
 } from './eclaimScrapingUtils.js';
 
 test('getFilenameStemAliases matches STM_ prefix and (1) duplicate variants', () => {
@@ -113,4 +116,45 @@ test('resolveFinanceReportImportType forces STM for STM/ALL requests and keeps I
   assert.equal(resolveFinanceReportImportType('STM'), 'STM');
   assert.equal(resolveFinanceReportImportType('ALL'), 'STM');
   assert.equal(resolveFinanceReportImportType('INV'), 'INV');
+});
+
+test('getFilenameStemAliases strips frontend _NNN collision suffix on timestamped eclaim filenames', () => {
+  const aliases = getFilenameStemAliases('eclaim_11101_OP_25680912_193540089_545.xls');
+  assert.ok(aliases.includes('eclaim_11101_op_25680912_193540089'));
+  assert.ok(aliases.includes('eclaim_11101_op_25680912_193540089_545'));
+});
+
+test('isConcreteEclaimFilename distinguishes real NHSO filenames from synthetic placeholders', () => {
+  assert.equal(isConcreteEclaimFilename('eclaim_11101_OP_25680912_193540089.xls'), true);
+  assert.equal(isConcreteEclaimFilename('11101_OP202605_01'), true);
+  assert.equal(isConcreteEclaimFilename('STM_11101_IP202611_01.xls'), true);
+  assert.equal(isConcreteEclaimFilename('NHSO_202510'), false);
+  assert.equal(isConcreteEclaimFilename('STM_202510_6810_04-11-2568'), false);
+});
+
+test('isIncompleteEclaimRowStatus flags pending, processing, failed, and cancelled rows', () => {
+  assert.equal(isIncompleteEclaimRowStatus(['690001', '11101', 'รอประมวลผล']), true);
+  assert.equal(isIncompleteEclaimRowStatus(['690002', '11101', 'กำลังประมวลผล']), true);
+  assert.equal(isIncompleteEclaimRowStatus(['690003', '11101', 'ประมวลผลไม่สำเร็จ']), true);
+  assert.equal(isIncompleteEclaimRowStatus(['690004', '11101', 'ยกเลิก']), true);
+  assert.equal(isIncompleteEclaimRowStatus(['690005', '11101', 'Error']), true);
+  assert.equal(isIncompleteEclaimRowStatus(['690006', 'eclaim_11101_OP_25690101_120000001.xls', 'ประมวลผลแล้ว']), false);
+});
+
+test('validateDownloadedRepstmBuffer accepts valid OLE2/ZIP and rejects empty, PDF, and HTML error pages', () => {
+  const oleBuf = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(128)]);
+  assert.equal(validateDownloadedRepstmBuffer(oleBuf, 'test.xls').valid, true);
+
+  const zipBuf = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(128)]);
+  assert.equal(validateDownloadedRepstmBuffer(zipBuf, 'test.xlsx').valid, true);
+
+  const pdfBuf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(128)]);
+  assert.equal(validateDownloadedRepstmBuffer(pdfBuf, 'test.xls').valid, false);
+  assert.equal(validateDownloadedRepstmBuffer(pdfBuf, 'test.xls').kind, 'pdf');
+
+  const htmlErrBuf = Buffer.from('<!DOCTYPE html><html><head><title>Error Page</title></head><body>LoginSSOAction session expired</body></html>');
+  assert.equal(validateDownloadedRepstmBuffer(htmlErrBuf, 'test.xls').valid, false);
+  assert.equal(validateDownloadedRepstmBuffer(htmlErrBuf, 'test.xls').kind, 'html');
+
+  assert.equal(validateDownloadedRepstmBuffer(Buffer.alloc(10), 'tiny.xls').valid, false);
 });

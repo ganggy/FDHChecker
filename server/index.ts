@@ -15,10 +15,14 @@ import {
 import {
   buildTypedFilenameCacheKey,
   getFilenameStemAliases,
+  inferDetectedTypeFromFilename,
   inferFundFromBenefitLabel,
   inferFundFromFilenameOrRow,
+  isConcreteEclaimFilename,
+  isIncompleteEclaimRowStatus,
   resolveFinanceReportImportType,
   scoreEclaimDownloadLink,
+  validateDownloadedRepstmBuffer,
 } from './eclaimScrapingUtils.js';
 import {
   getUcWalkinBatchStatus,
@@ -7711,9 +7715,10 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
               return { link, href, onclick, label, isEcd, isPdf, isExcelExplicit, isExcelOrZip, score };
             }).sort((a, b) => b.score - a.score);
 
-            const best = scored[0];
             const nonPdfCandidates = scored.filter((item) => !item.isEcd && !item.isPdf);
-            const candidates = (nonPdfCandidates.length > 0 ? nonPdfCandidates : scored.filter((item) => !item.isEcd))
+            if (nonPdfCandidates.length === 0) continue;
+            const best = nonPdfCandidates[0];
+            const candidates = nonPdfCandidates
               .map((item) => ({ href: item.href, onclick: item.onclick, label: item.label }));
             const rowFilename = buildRowFilename(cellTexts, best.href, best.onclick, pStr);
 
@@ -8119,11 +8124,14 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
             for (const file of found) {
               const fname = String(file.filename || '');
               const cells = Array.isArray(file.cells) ? (file.cells as string[]) : [];
+              if (isIncompleteEclaimRowStatus(cells)) continue;
+              const resolvedType = inferDetectedTypeFromFilename(fname, targetType);
+              if (fileType !== 'ALL' && resolvedType !== fileType) continue;
               periodFiles.push({
                 ...file,
                 period: inferPeriodFromFilenameOrCells(fname, cells, period),
-                detectedType: targetType,
-                forceImportType: targetType,
+                detectedType: resolvedType,
+                forceImportType: resolvedType === targetType ? targetType : undefined,
                 sourceOrigin: 'finance_report',
                 fund: inferFundFromFilenameOrRow(fname, cells, upperFund),
               });
@@ -8163,6 +8171,7 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
               for (const file of statementFiles) {
                 const fname = String(file.filename || '');
                 const cells = Array.isArray(file.cells) ? (file.cells as string[]) : [];
+                if (isIncompleteEclaimRowStatus(cells)) continue;
                 periodFiles.push({
                   ...file,
                   period: inferPeriodFromFilenameOrCells(fname, cells, period),
@@ -8319,7 +8328,12 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
                     stmRows = await scrapeFilesAcrossPages(period);
                   }
 
-                  periodFiles.push(...stmRows.map((file) => {
+                  periodFiles.push(...stmRows
+                    .filter((file) => {
+                      const cells = Array.isArray(file.cells) ? (file.cells as string[]) : [];
+                      return !isIncompleteEclaimRowStatus(cells);
+                    })
+                    .map((file) => {
                     const fname = String(file.filename || '');
                     const cells = Array.isArray(file.cells) ? (file.cells as string[]) : [];
                     const inferredPeriod = inferPeriodFromFilenameOrCells(fname, cells, period);
@@ -8401,6 +8415,8 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
                   }).catch(() => []);
 
                   for (const item of clientRows as Array<{ rawFileName: string; cells: string[]; href: string; onclick: string }>) {
+                    if (isIncompleteEclaimRowStatus(item.cells)) continue;
+                    if (!item.href && !item.onclick && !isConcreteEclaimFilename(item.rawFileName)) continue;
                     const base = (item.rawFileName || 'STM_CLIENT.xls').replace(/\.ecd$/i, '.xls');
                     const inferredFund = inferFundFromFilenameOrRow(base, item.cells, 'UCS');
                     cachedClientStatementFiles.push({
@@ -8479,7 +8495,12 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
 
             const sourceFiles = await scrapeFilesAcrossPages(period);
             if (sourceFiles.length > 0) foundRepInValidation = true;
-            periodFiles.push(...sourceFiles.map((file) => {
+            periodFiles.push(...sourceFiles
+              .filter((file) => {
+                const cells = Array.isArray(file.cells) ? (file.cells as string[]) : [];
+                return !isIncompleteEclaimRowStatus(cells);
+              })
+              .map((file) => {
               const fname = String(file.filename || '');
               const cells = Array.isArray(file.cells) ? (file.cells as string[]) : [];
               return {
@@ -8501,7 +8522,12 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
             await page.goto(fallbackUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
             await page.waitForTimeout(450);
             const sourceFiles = await scrapeFilesAcrossPages(period);
-            periodFiles.push(...sourceFiles.map((file) => {
+            periodFiles.push(...sourceFiles
+              .filter((file) => {
+                const cells = Array.isArray(file.cells) ? (file.cells as string[]) : [];
+                return !isIncompleteEclaimRowStatus(cells);
+              })
+              .map((file) => {
               const fname = String(file.filename || '');
               const cells = Array.isArray(file.cells) ? (file.cells as string[]) : [];
               return {
@@ -8567,7 +8593,13 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
     if (res.headersSent) return;
 
     const uniqueFiles = Array.from(new Map(allFiles.map((file) => {
-      const key = [file.period, file.detectedType, file.fund, file.filename, file.downloadHref, file.downloadOnclick]
+      const fname = String(file.filename || '').trim();
+      const dtype = String(file.detectedType || '').trim().toUpperCase();
+      if (isConcreteEclaimFilename(fname)) {
+        const canonicalStem = getFilenameStemAliases(fname)[0] || fname.toLowerCase();
+        return [`${dtype}|${canonicalStem}`, file] as const;
+      }
+      const key = [file.period, dtype, file.fund, fname, file.downloadHref, file.downloadOnclick]
         .map((value) => String(value || '')).join('|');
       return [key, file] as const;
     })).values());
@@ -8629,12 +8661,19 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
       const lower = fname.toLowerCase();
       const fileTypeKey = String(file.detectedType || '').trim().toUpperCase();
       const aliases = getFilenameStemAliases(fname);
+      const isEclaimNamed = /^eclaim_/i.test(fname);
       const match = fileTypeKey
         ? (
             importedByTypedExactName.get(buildTypedFilenameCacheKey(fileTypeKey, lower))
             || aliases
               .map((alias) => importedByTypedStem.get(buildTypedFilenameCacheKey(fileTypeKey, alias)))
               .find(Boolean)
+            || (isEclaimNamed
+              ? (
+                  importedByExactName.get(lower)
+                  || aliases.map((alias) => importedByStem.get(alias)).find(Boolean)
+                )
+              : undefined)
           )
         : (
             importedByExactName.get(lower)
@@ -8695,6 +8734,8 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
     period,
     detectedType,
     filterState,
+    skipExisting = true,
+    forceRedownload = false,
   } = req.body as {
     downloadHref?: string;
     downloadOnclick?: string;
@@ -8711,6 +8752,8 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
       patientTypeValue?: string;
       patientTypeLabel?: string;
     };
+    skipExisting?: boolean;
+    forceRedownload?: boolean;
   };
 
   const page = eclaimBrowserSession.page;
@@ -8752,17 +8795,73 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
     /\.[a-z0-9]{1,6}$/i.test(name) ? name.replace(/\.[a-z0-9]{1,6}$/i, ext) : `${name}${ext}`
   );
 
+  const findExistingImportedBatch = async (
+    candidateName: string,
+    candidateType?: string
+  ): Promise<{ id: number; created_at: string; source_filename: string } | null> => {
+    const trimmed = String(candidateName || '').trim();
+    if (!trimmed || !isConcreteEclaimFilename(trimmed)) return null;
+    const aliases = new Set<string>([trimmed.toLowerCase(), ...getFilenameStemAliases(trimmed)]);
+    const typeKey = String(candidateType || '').trim().toUpperCase();
+    const isEclaimNamed = /^eclaim_/i.test(trimmed);
+    try {
+      await ensureRepstmTables();
+      const repConn = await getRepstmConnection();
+      try {
+        const stemHint = getFilenameStemAliases(trimmed)[0] || trimmed.toLowerCase();
+        const likePattern = `%${stemHint.replace(/[%_]/g, '\\$&')}%`;
+        const [rows] = await repConn.query(
+          `SELECT id, data_type, source_filename, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_str
+           FROM repstm_import_batch b
+           WHERE NOT EXISTS (
+             SELECT 1 FROM repstm_import_batch r2 WHERE r2.replaces_batch_id = b.id
+           )
+             AND LOWER(b.source_filename) LIKE ?
+           ORDER BY b.id DESC
+           LIMIT 25`,
+          [likePattern]
+        );
+        for (const row of (rows as Array<{ id: number; data_type?: string; source_filename: string; created_str: string }>)) {
+          const rowType = String(row.data_type || '').trim().toUpperCase();
+          if (typeKey && !isEclaimNamed && rowType && rowType !== typeKey) continue;
+          const rowName = String(row.source_filename || '').trim();
+          const rowAliases = [rowName.toLowerCase(), ...getFilenameStemAliases(rowName)];
+          if (rowAliases.some((a) => aliases.has(a))) {
+            return { id: row.id, created_at: row.created_str, source_filename: rowName };
+          }
+        }
+      } finally {
+        repConn.release();
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  };
+
+  const resolveArchiveTargetDir = () => {
+    const subdir = String(cfg.archiveSubdir || 'downloads/nhso-repstm')
+      .replace(/\.\./g, '')
+      .replace(/^[\\/]+/, '');
+    const safePeriod = String(period || 'general').replace(/[^a-zA-Z0-9_-]/g, '');
+    const safeType = String(detectedType || 'OTHER').replace(/[^a-zA-Z0-9_-]/g, '').toUpperCase();
+    return path.resolve(process.cwd(), subdir, safePeriod || 'general', safeType || 'OTHER');
+  };
+
   const prepareDownloadedPayload = (rawBuffer: Buffer, rawName: string, rawContentType: string): {
-    kind: 'ok' | 'pdf';
+    kind: 'ok' | 'pdf' | 'invalid';
     buffer: Buffer;
     filename: string;
     contentType: string;
+    reason?: string;
   } => {
     const safeName = sanitizeFileBase(rawName);
-    const isPdf = (rawBuffer.length >= 5 && rawBuffer.subarray(0, 5).toString('utf8') === '%PDF-')
-      || /application\/pdf/i.test(rawContentType);
-    if (isPdf) {
-      return { kind: 'pdf', buffer: rawBuffer, filename: replaceExt(safeName, '.pdf'), contentType: 'application/pdf' };
+    const validation = validateDownloadedRepstmBuffer(rawBuffer, safeName, rawContentType);
+    if (!validation.valid) {
+      if (validation.kind === 'pdf') {
+        return { kind: 'pdf', buffer: rawBuffer, filename: replaceExt(safeName, '.pdf'), contentType: 'application/pdf', reason: validation.reason };
+      }
+      return { kind: 'invalid', buffer: rawBuffer, filename: safeName, contentType: rawContentType || 'application/octet-stream', reason: validation.reason };
     }
 
     const oleExcel = rawBuffer.length >= 8
@@ -8784,7 +8883,10 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
           };
         }
         const entries = archive.getEntries().filter((e) => !e.isDirectory);
-        if (entries.length > 0 && entries.every((e) => /\.pdf$/i.test(e.entryName))) {
+        if (entries.length === 0) {
+          return { kind: 'invalid', buffer: rawBuffer, filename: replaceExt(safeName, '.zip'), contentType: 'application/zip', reason: 'ไฟล์ ZIP ว่าง ไม่มีข้อมูลภายใน' };
+        }
+        if (entries.every((e) => /\.pdf$/i.test(e.entryName))) {
           return { kind: 'pdf', buffer: rawBuffer, filename: replaceExt(safeName, '.zip'), contentType: 'application/zip' };
         }
         const hasNativeArchiveFormat = entries.some((e) => /\.(bil|dbf|rep)$/i.test(e.entryName))
@@ -8811,7 +8913,9 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
                 : 'application/vnd.ms-excel',
           };
         }
-      } catch { /* keep as zip */ }
+      } catch {
+        return { kind: 'invalid', buffer: rawBuffer, filename: replaceExt(safeName, '.zip'), contentType: 'application/zip', reason: 'ไฟล์ ZIP เสียหาย ไม่สามารถแตกไฟล์ได้' };
+      }
       return { kind: 'ok', buffer: rawBuffer, filename: replaceExt(safeName, '.zip'), contentType: 'application/zip' };
     }
 
@@ -8821,16 +8925,26 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
     return { kind: 'ok', buffer: rawBuffer, filename: safeName, contentType: rawContentType || 'application/octet-stream' };
   };
 
-  const sendPrepared = async (prepared: { buffer: Buffer; filename: string; contentType: string }) => {
-    let savedArchivePath: string | null = null;
-    if (cfg.saveLocalArchive !== false) {
+  const sendPrepared = async (prepared: { buffer: Buffer; filename: string; contentType: string }, reusedArchivePath?: string | null) => {
+    if (skipExisting !== false) {
+      const existingBatch = await findExistingImportedBatch(prepared.filename, detectedType);
+      if (existingBatch) {
+        return res.json({
+          success: true,
+          skipped: true,
+          alreadyImported: true,
+          importedBatchId: existingBatch.id,
+          importedAt: existingBatch.created_at,
+          filename: prepared.filename,
+          message: `มีในระบบแล้ว (Batch #${existingBatch.id}${existingBatch.created_at ? ` · ${existingBatch.created_at}` : ''}) — ข้ามการนำเข้าซ้ำ`,
+        });
+      }
+    }
+
+    let savedArchivePath: string | null = reusedArchivePath || null;
+    if (!savedArchivePath && cfg.saveLocalArchive !== false) {
       try {
-        const subdir = String(cfg.archiveSubdir || 'downloads/nhso-repstm')
-          .replace(/\.\./g, '')
-          .replace(/^[\\/]+/, '');
-        const safePeriod = String(period || 'general').replace(/[^a-zA-Z0-9_-]/g, '');
-        const safeType = String(detectedType || 'OTHER').replace(/[^a-zA-Z0-9_-]/g, '').toUpperCase();
-        const targetDir = path.resolve(process.cwd(), subdir, safePeriod || 'general', safeType || 'OTHER');
+        const targetDir = resolveArchiveTargetDir();
         await fs.mkdir(targetDir, { recursive: true });
         const fullFilePath = path.join(targetDir, prepared.filename);
         await fs.writeFile(fullFilePath, prepared.buffer);
@@ -8845,8 +8959,48 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
       filename: prepared.filename,
       contentType: prepared.contentType,
       savedArchivePath,
+      reusedFromArchive: Boolean(reusedArchivePath),
     });
   };
+
+  // Pre-download duplicate check against repstm_import_batch (avoids hitting NHSO for already-imported files)
+  if (skipExisting !== false && filename && isConcreteEclaimFilename(filename)) {
+    const preExisting = await findExistingImportedBatch(filename, detectedType);
+    if (preExisting) {
+      return res.json({
+        success: true,
+        skipped: true,
+        alreadyImported: true,
+        importedBatchId: preExisting.id,
+        importedAt: preExisting.created_at,
+        filename: sanitizeFileBase(filename),
+        message: `มีในระบบแล้ว (Batch #${preExisting.id}${preExisting.created_at ? ` · ${preExisting.created_at}` : ''}) — ข้ามการดาวน์โหลดซ้ำ`,
+      });
+    }
+  }
+
+  // Reuse valid file already archived on server disk instead of re-downloading from NHSO
+  if (!forceRedownload && filename && isConcreteEclaimFilename(filename)) {
+    try {
+      const targetDir = resolveArchiveTargetDir();
+      const safeCandidate = sanitizeFileBase(filename);
+      const candidateNames = Array.from(new Set([
+        safeCandidate,
+        replaceExt(safeCandidate, '.xls'),
+        replaceExt(safeCandidate, '.xlsx'),
+        replaceExt(safeCandidate, '.zip'),
+      ]));
+      for (const candidateName of candidateNames) {
+        const archivedPath = path.join(targetDir, candidateName);
+        const archivedBuf = await fs.readFile(archivedPath).catch(() => null);
+        if (!archivedBuf) continue;
+        const preparedArchive = prepareDownloadedPayload(archivedBuf, candidateName, 'application/octet-stream');
+        if (preparedArchive.kind === 'ok') {
+          return await sendPrepared(preparedArchive, archivedPath);
+        }
+      }
+    } catch { /* fall through to live NHSO download */ }
+  }
 
   // Build deduplicated list of candidate links for this row
   const candidates: Array<{ href: string; onclick: string; label: string }> = [];
@@ -8908,8 +9062,8 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
         if (downloadable) {
           const responseName = filenameFromDisposition(disposition) || filename || 'eclaim-download';
           const prepared = prepareDownloadedPayload(buffer, responseName, contentType || 'application/octet-stream');
-          if (prepared.kind === 'pdf') {
-            // Skip PDF and try next candidate or DOM click
+          if (prepared.kind === 'pdf' || prepared.kind === 'invalid') {
+            // Skip PDF or invalid/incomplete HTML payload and try next candidate or DOM click
             continue;
           }
           return await sendPrepared(prepared);
@@ -9252,6 +9406,9 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
       if (prepared.kind === 'pdf') {
         sawPdfOnly = true;
         continue;
+      }
+      if (prepared.kind === 'invalid') {
+        throw new Error(prepared.reason || 'ไฟล์ที่ดาวน์โหลดไม่สมบูรณ์ (ไม่ใช่ไฟล์ Excel/ZIP ที่ถูกต้อง)');
       }
       return await sendPrepared(prepared);
     }

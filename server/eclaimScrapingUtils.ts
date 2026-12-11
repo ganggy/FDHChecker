@@ -57,7 +57,121 @@ export function getFilenameStemAliases(name: string): string[] {
     aliases.add(`stm_${normalized}`);
   }
 
+  // Strip collision suffix `_NNN` previously appended by frontend batch downloads
+  // on timestamped e-Claim names (e.g. eclaim_11101_op_25680912_193540089_545 -> eclaim_11101_op_25680912_193540089)
+  const collisionMatch = normalized.match(/^((?:eclaim|rep|stm)_[a-z0-9_]+_\d{8}_\d{6,9})_\d{1,4}$/);
+  if (collisionMatch?.[1]) {
+    aliases.add(collisionMatch[1]);
+  }
+
   return Array.from(aliases);
+}
+
+/**
+ * Returns true if the filename is a real NHSO document name (not a synthetic placeholder
+ * generated when the table row has no explicit filename column).
+ */
+export function isConcreteEclaimFilename(name: string): boolean {
+  const base = String(name || '').trim().split(/[\\/]/).pop() || '';
+  if (!base || base.length < 8) return false;
+  if (/^(?:nhso|eclaim|download|file|stm_legacy|stm_client)_[a-z0-9_-]*$/i.test(base.replace(/\.[a-z0-9]+$/i, ''))) {
+    if (!/\d{5}_(?:op|ip|cocd|socd|focd|signstm)/i.test(base) && !/^eclaim_\d{5}_/i.test(base)) {
+      return false;
+    }
+  }
+  if (/^stm_20\d{4}_/i.test(base)) return false;
+  return /^(?:eclaim_\d{5}_|\d{5}_|stm_\d{5}_|rep_\d{5}_|dcmh|ddow|ddsa|dmtb|lgo-hd)/i.test(base)
+    || /\.(?:xls|xlsx|zip|csv|ecd)$/i.test(base);
+}
+
+/**
+ * Detects whether an e-Claim table row represents an incomplete, pending, failed,
+ * or cancelled record that should NOT be downloaded.
+ */
+export function isIncompleteEclaimRowStatus(input: string | string[]): boolean {
+  const cells = Array.isArray(input) ? input.map((c) => String(c || '').trim()) : [String(input || '').trim()];
+  const joined = cells.join(' ').trim();
+  if (!joined) return true;
+
+  // Hard failure / incomplete status markers (always incomplete)
+  const hardIncomplete = /(?:รอประมวลผล|กำลังประมวลผล|รอตรวจสอบ|กำลังตรวจสอบ|ประมวลผลไม่สำเร็จ|ไม่ผ่านการตรวจสอบ|นำเข้าไม่สำเร็จ|ผิดพลาด|ล้มเหลว|ยกเลิก|ไม่สมบูรณ์|ยังไม่ออกผล|ไม่มีข้อมูล|อยู่ระหว่างดำเนินการ|\bpending\b|\bprocessing\b|\bfailed\b|\bcancell?ed\b)/i;
+  if (hardIncomplete.test(joined)) return true;
+
+  // Standalone "error" in status cells (ignore filenames that might contain "error")
+  const hasErrorStatusCell = cells.some((cell) => (
+    !/\.(?:xls|xlsx|zip|csv|ecd)$/i.test(cell) && /^\s*(?:error|fail|invalid|incomplete|ไม่ผ่าน)\s*$/i.test(cell)
+  ));
+  if (hasErrorStatusCell) return true;
+
+  return false;
+}
+
+export interface DownloadedBufferValidationResult {
+  valid: boolean;
+  kind: 'excel' | 'zip' | 'csv' | 'pdf' | 'html' | 'empty' | 'invalid';
+  reason?: string;
+}
+
+/**
+ * Validates that a downloaded NHSO payload is a real, complete REP/STM file
+ * (OLE2 XLS, XLSX/ZIP, or non-HTML tabular text) and not an empty file, PDF summary,
+ * or NHSO HTML login/error page disguised with an .xls extension.
+ */
+export function validateDownloadedRepstmBuffer(
+  buffer: Buffer,
+  filename: string,
+  contentType = ''
+): DownloadedBufferValidationResult {
+  if (!buffer || buffer.length < 64) {
+    return { valid: false, kind: 'empty', reason: `ไฟล์ว่างหรือไม่สมบูรณ์ (${buffer?.length || 0} bytes)` };
+  }
+
+  // PDF magic bytes
+  if (buffer.subarray(0, 5).toString('utf8') === '%PDF-' || /application\/pdf/i.test(contentType)) {
+    return { valid: false, kind: 'pdf', reason: 'ไฟล์ที่ได้เป็นเอกสาร PDF สรุป ไม่ใช่ไฟล์ Excel/ZIP สำหรับนำเข้า' };
+  }
+
+  // OLE2 Compound Document (.xls)
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))) {
+    return { valid: true, kind: 'excel' };
+  }
+
+  // ZIP / XLSX (PK\x03\x04)
+  if (buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04) {
+    return { valid: true, kind: /\.xlsx$/i.test(filename) ? 'excel' : 'zip' };
+  }
+
+  // Inspect leading text for HTML login/error pages or XML/CSV
+  const headText = buffer.subarray(0, Math.min(buffer.length, 2048)).toString('utf8').trimStart();
+  const headLower = headText.toLowerCase();
+
+  // NHSO SSO / Error HTML page disguised as .xls
+  if (
+    headLower.startsWith('<!doctype html')
+    || headLower.startsWith('<html')
+    || headLower.startsWith('<script')
+    || /LoginSSOAction|has no explicit mapping for \/error|ประกาศใช้งานระบบ SSO|คุณไม่มีสิทธิ์เข้าใช้งาน|session.*expired|404 not found|500 internal server/i.test(headText)
+  ) {
+    // Allow legacy HTML-table Excel exports ONLY when they actually contain <table> data and NOT SSO/error markers
+    const isHtmlErrorOrLogin = /LoginSSOAction|has no explicit mapping for \/error|ประกาศใช้งานระบบ SSO|คุณไม่มีสิทธิ์เข้าใช้งาน|<form[^>]+login|<title>[^<]*error/i.test(headText);
+    const hasDataTable = /<table\b/i.test(headText) && /<tr\b/i.test(headText);
+    if (!isHtmlErrorOrLogin && hasDataTable) {
+      return { valid: true, kind: 'excel' };
+    }
+    return { valid: false, kind: 'html', reason: 'สปสช. ส่งกลับมาเป็นหน้าเว็บ Error/Login ไม่ใช่ไฟล์ข้อมูลที่สมบูรณ์' };
+  }
+
+  // SpreadsheetML / NHSO XML
+  if (headLower.startsWith('<?xml') || /<(?:workbook|stmstm|stmlist)\b/i.test(headText)) {
+    return { valid: true, kind: 'excel' };
+  }
+
+  // CSV / TSV / TXT with multiple lines
+  if (/\.(?:csv|txt)$/i.test(filename) && headText.includes('\n')) {
+    return { valid: true, kind: 'csv' };
+  }
+
+  return { valid: false, kind: 'invalid', reason: 'รูปแบบไฟล์ไม่ถูกต้องหรือไม่สมบูรณ์ (ไม่ใช่ Excel/ZIP/CSV)' };
 }
 
 /**

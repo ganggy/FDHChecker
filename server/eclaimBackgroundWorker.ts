@@ -13,7 +13,13 @@ import { getEclaimBrowserSession } from './index.js';
 import { getRepstmConnection } from './db/connection.js';
 import { importRepstmRows } from './repositories/receivables.repository.js';
 import { analyzeRepstmArchive } from './repstmArchive.js';
-import { buildTypedFilenameCacheKey, getFilenameStemAliases } from './eclaimScrapingUtils.js';
+import {
+  buildTypedFilenameCacheKey,
+  getFilenameStemAliases,
+  inferDetectedTypeFromFilename,
+  isIncompleteEclaimRowStatus,
+  validateDownloadedRepstmBuffer,
+} from './eclaimScrapingUtils.js';
 import { parseWorksheetRows } from '../src/utils/repstmWorksheetParsing.js';
 
 export interface EclaimWorkerProgress {
@@ -119,8 +125,16 @@ const isFileAlreadyImported = async (filename: string, dataType: 'REP' | 'STM' |
     await loadImportedFilesCache();
   }
   const lower = filename.trim().toLowerCase();
-  if (importedCache?.has(buildTypedFilenameCacheKey(dataType, lower))) return true;
-  return getFilenameStemAliases(lower).some((alias) => importedCache?.has(buildTypedFilenameCacheKey(dataType, alias)));
+  const aliases = getFilenameStemAliases(lower);
+  const checkType = (dt: string) => (
+    Boolean(importedCache?.has(buildTypedFilenameCacheKey(dt, lower)))
+    || aliases.some((alias) => importedCache?.has(buildTypedFilenameCacheKey(dt, alias)))
+  );
+  if (checkType(dataType)) return true;
+  if (/^eclaim_/i.test(lower)) {
+    return checkType(dataType === 'REP' ? 'STM' : 'REP');
+  }
+  return false;
 };
 
 const registerImportedFileInCache = (filename: string, dataType: 'REP' | 'STM' | 'INV') => {
@@ -443,8 +457,13 @@ export const startEclaimBackgroundSync = async (options: {
         }).catch(() => []);
 
         const validRows = rowsMeta.filter((r) => !r.isEmpty);
-        const readyRows = validRows.filter((r) => (r.isProcessed || r.hasDownloadBtn) && !r.isPending);
-        const pendingCount = validRows.filter((r) => r.isPending).length;
+        const readyRows = validRows.filter((r) => (
+          r.isProcessed
+          && r.hasDownloadBtn
+          && !r.isPending
+          && !isIncompleteEclaimRowStatus([r.status])
+        ));
+        const pendingCount = validRows.filter((r) => r.isPending || isIncompleteEclaimRowStatus([r.status])).length;
 
         const firstRow = validRows[0];
         const firstRowDesc = firstRow
@@ -518,6 +537,18 @@ export const startEclaimBackgroundSync = async (options: {
 
             const fileBuffer = fs.readFileSync(downloadedPath);
             const actualName = download.suggestedFilename() || expectedExcelName;
+            const validation = validateDownloadedRepstmBuffer(fileBuffer, actualName);
+            if (!validation.valid) {
+              workerState.errorCount += 1;
+              addLog('warning', `⚠️ ข้ามไฟล์ไม่สมบูรณ์ ${actualName}: ${validation.reason || 'รูปแบบไม่ถูกต้อง'}`);
+              continue;
+            }
+            if (await isFileAlreadyImported(actualName, 'REP')) {
+              registerImportedFileInCache(expectedExcelName, 'REP');
+              workerState.skippedCount += 1;
+              addLog('info', `⏭️ ข้าม ${actualName} (มีในระบบแล้ว)`);
+              continue;
+            }
             const targetSavePath = path.join(downloadArchiveDir, actualName);
             fs.copyFileSync(downloadedPath, targetSavePath);
 
@@ -544,13 +575,24 @@ export const startEclaimBackgroundSync = async (options: {
               });
 
               if (importRes.success) {
-                workerState.importedCount += 1;
-                registerImportedFileInCache(actualName, 'REP');
-                registerImportedFileInCache(expectedExcelName, 'REP');
-                addLog('success', `✅ นำเข้าสำเร็จ: ${actualName} (+${parsedRows.length} รายการ)`);
+                if (importRes.duplicate) {
+                  workerState.skippedCount += 1;
+                  registerImportedFileInCache(actualName, 'REP');
+                  registerImportedFileInCache(expectedExcelName, 'REP');
+                  addLog('info', `⏭️ ข้ามซ้ำ: ${actualName} (${importRes.message || 'มีในระบบแล้ว'})`);
+                } else {
+                  workerState.importedCount += 1;
+                  registerImportedFileInCache(actualName, 'REP');
+                  registerImportedFileInCache(expectedExcelName, 'REP');
+                  addLog('success', `✅ นำเข้าสำเร็จ: ${actualName} (+${parsedRows.length} รายการ)`);
+                }
               } else {
                 addLog('warning', `⚠️ นำเข้า ${actualName}: ${importRes.message || 'ข้าม'}`);
-                if (importRes.duplicate) workerState.skippedCount += 1;
+                if (importRes.duplicate) {
+                  workerState.skippedCount += 1;
+                  registerImportedFileInCache(actualName, 'REP');
+                  registerImportedFileInCache(expectedExcelName, 'REP');
+                }
               }
             } else {
               addLog('warning', `⚠️ ไฟล์ ${actualName} ไม่มีข้อมูลแถว`);
@@ -728,7 +770,7 @@ export const startEclaimBackgroundSync = async (options: {
           }).catch(() => []);
 
           const validStm = stmRowsMeta.filter((r) => !r.isEmpty);
-          const downloadableStm = validStm.filter((r) => r.hasDl || r.rawFileName || validStm.length > 0);
+          const downloadableStm = validStm.filter((r) => r.hasDl && !isIncompleteEclaimRowStatus(r.summary));
           const firstStm = validStm[0];
 
           addLog('info', `Statement หน้า ${sp}: พบ ${validStm.length} รายการ (แถวแรก: [${firstStm?.summary || '-'}]) — พร้อมดาวน์โหลด ${downloadableStm.length} รายการ`);
@@ -780,6 +822,18 @@ export const startEclaimBackgroundSync = async (options: {
               if (dlPath && fs.existsSync(dlPath)) {
                 const fBuffer = fs.readFileSync(dlPath);
                 const actualName = download.suggestedFilename() || expectedName;
+                const stmValidation = validateDownloadedRepstmBuffer(fBuffer, actualName);
+                if (!stmValidation.valid) {
+                  workerState.errorCount += 1;
+                  addLog('warning', `⚠️ ข้าม Statement ไม่สมบูรณ์ ${actualName}: ${stmValidation.reason || 'รูปแบบไม่ถูกต้อง'}`);
+                  continue;
+                }
+                if (await isFileAlreadyImported(actualName, 'STM')) {
+                  registerImportedFileInCache(expectedName, 'STM');
+                  workerState.skippedCount += 1;
+                  addLog('info', `⏭️ ข้าม Statement ${actualName} (มีในระบบแล้ว)`);
+                  continue;
+                }
                 const savePath = path.join(downloadArchiveDir, actualName);
                 fs.copyFileSync(dlPath, savePath);
 
@@ -803,12 +857,24 @@ export const startEclaimBackgroundSync = async (options: {
                   });
 
                   if (importRes.success) {
-                    workerState.importedCount += 1;
-                    registerImportedFileInCache(actualName, 'STM');
-                    registerImportedFileInCache(expectedName, 'STM');
-                    addLog('success', `✅ นำเข้า STM สำเร็จ: ${actualName} (+${parsed.length} รายการ)`);
+                    if (importRes.duplicate) {
+                      workerState.skippedCount += 1;
+                      registerImportedFileInCache(actualName, 'STM');
+                      registerImportedFileInCache(expectedName, 'STM');
+                      addLog('info', `⏭️ ข้าม STM ซ้ำ: ${actualName}`);
+                    } else {
+                      workerState.importedCount += 1;
+                      registerImportedFileInCache(actualName, 'STM');
+                      registerImportedFileInCache(expectedName, 'STM');
+                      addLog('success', `✅ นำเข้า STM สำเร็จ: ${actualName} (+${parsed.length} รายการ)`);
+                    }
                   } else {
                     addLog('warning', `⚠️ นำเข้า STM ${actualName}: ${importRes.message || 'ข้าม'}`);
+                    if (importRes.duplicate) {
+                      workerState.skippedCount += 1;
+                      registerImportedFileInCache(actualName, 'STM');
+                      registerImportedFileInCache(expectedName, 'STM');
+                    }
                   }
                 }
               }
@@ -977,14 +1043,14 @@ export const startEclaimBackgroundSync = async (options: {
                   const isRawEcd = !isExplicitExcel && /\.ecd(?:$|[?#'"\s])/i.test(combined);
                   return !isPdf && !isRawEcd;
                 });
-                const pool = nonPdfClickables.length > 0 ? nonPdfClickables : allClickables;
+                const pool = nonPdfClickables;
                 const excelBtn = pool.find((el) => {
                   const href = el.getAttribute('href') || '';
                   const onclick = el.getAttribute('onclick') || '';
                   const t = (el.textContent || '').toLowerCase().trim();
                   const title = (el.getAttribute('title') || '').toLowerCase();
                   return (href && href !== '#') || onclick.length > 0 || t.includes('download') || t.includes('excel') || t.includes('ดาวน์โหลด') || title.includes('excel');
-                }) || pool[0] || tr.querySelector('a:not([href="#"]), button');
+                }) || pool[0] || null;
                 return {
                   idx,
                   text,
@@ -995,7 +1061,11 @@ export const startEclaimBackgroundSync = async (options: {
               });
             }).catch(() => []);
 
-            const readyRows = legacyRows.filter((r) => r.hasExcel && (r.text.includes('11101') || r.rawFileName !== '' || /\.(xlsx?|zip|ecd)/i.test(r.onclick)));
+            const readyRows = legacyRows.filter((r) => (
+              r.hasExcel
+              && !isIncompleteEclaimRowStatus(r.text)
+              && (r.text.includes('11101') || r.rawFileName !== '' || /\.(xlsx?|zip|ecd)/i.test(r.onclick))
+            ));
             if (readyRows.length === 0) {
               addLog('info', `ไม่พบรายการ STM ที่พร้อมดาวน์โหลดใน ${legacySource.label}`);
               continue;
@@ -1055,8 +1125,16 @@ export const startEclaimBackgroundSync = async (options: {
                 if (dlPath && fs.existsSync(dlPath)) {
                   const fBuffer = fs.readFileSync(dlPath);
                   const actualName = (download.suggestedFilename() || expectedName).replace(/\.ecd$/i, '.xls');
+                  const legacyValidation = validateDownloadedRepstmBuffer(fBuffer, actualName);
+                  if (!legacyValidation.valid) {
+                    workerState.errorCount += 1;
+                    addLog('warning', `⚠️ ข้ามไฟล์ไม่สมบูรณ์ ${actualName}: ${legacyValidation.reason || 'รูปแบบไม่ถูกต้อง'}`);
+                    continue;
+                  }
+                  const resolvedLegacyType = inferDetectedTypeFromFilename(actualName, 'STM');
 
-                  if (await isFileAlreadyImported(actualName, 'STM')) {
+                  if (await isFileAlreadyImported(actualName, resolvedLegacyType)) {
+                    registerImportedFileInCache(expectedName, resolvedLegacyType);
                     workerState.skippedCount += 1;
                     continue;
                   }
@@ -1070,7 +1148,7 @@ export const startEclaimBackgroundSync = async (options: {
                     const analysis = analyzeRepstmArchive(fBuffer, actualName);
                     for (const ds of analysis.datasets) {
                       const importRes = await importRepstmRows({
-                        dataType: isFinanceReportSource ? 'STM' : (ds.detectedType || 'STM'),
+                        dataType: isFinanceReportSource && resolvedLegacyType === 'STM' ? 'STM' : (ds.detectedType || resolvedLegacyType),
                         sourceFilename: ds.sheetName || actualName,
                         fileSize: fBuffer.length,
                         sheetName: ds.sheetName,
@@ -1080,19 +1158,22 @@ export const startEclaimBackgroundSync = async (options: {
                         rows: ds.rows,
                         forceReimport: false,
                       });
-                      if (importRes.success) {
+                      if (importRes.success && !importRes.duplicate) {
                         workerState.importedCount += 1;
                         importedHere += 1;
-                        registerImportedFileInCache(ds.sheetName || actualName, 'STM');
+                        registerImportedFileInCache(ds.sheetName || actualName, resolvedLegacyType);
+                      } else if (importRes.duplicate) {
+                        workerState.skippedCount += 1;
+                        registerImportedFileInCache(ds.sheetName || actualName, resolvedLegacyType);
                       }
                     }
-                    registerImportedFileInCache(actualName, 'STM');
-                    addLog('success', `✅ นำเข้า ZIP STM สำเร็จ: ${actualName}`);
+                    registerImportedFileInCache(actualName, resolvedLegacyType);
+                    addLog('success', `✅ นำเข้า ZIP ${resolvedLegacyType} สำเร็จ: ${actualName}`);
                   } else {
-                    const { sheetName: sName, rows: parsed } = parseWorkerExcelSheet(fBuffer, 'STM');
+                    const { sheetName: sName, rows: parsed } = parseWorkerExcelSheet(fBuffer, resolvedLegacyType);
                     if (parsed.length > 0) {
                       const importRes = await importRepstmRows({
-                        dataType: 'STM',
+                        dataType: resolvedLegacyType,
                         sourceFilename: actualName,
                         fileSize: fBuffer.length,
                         sheetName: sName,
@@ -1102,12 +1183,16 @@ export const startEclaimBackgroundSync = async (options: {
                         rows: parsed,
                         forceReimport: false,
                       });
-                      if (importRes.success) {
+                      if (importRes.success && !importRes.duplicate) {
                         workerState.importedCount += 1;
                         importedHere += 1;
-                        registerImportedFileInCache(actualName, 'STM');
-                        registerImportedFileInCache(expectedName, 'STM');
-                        addLog('success', `✅ นำเข้า STM สำเร็จ: ${actualName} (+${parsed.length} รายการ)`);
+                        registerImportedFileInCache(actualName, resolvedLegacyType);
+                        registerImportedFileInCache(expectedName, resolvedLegacyType);
+                        addLog('success', `✅ นำเข้า ${resolvedLegacyType} สำเร็จ: ${actualName} (+${parsed.length} รายการ)`);
+                      } else if (importRes.duplicate) {
+                        workerState.skippedCount += 1;
+                        registerImportedFileInCache(actualName, resolvedLegacyType);
+                        registerImportedFileInCache(expectedName, resolvedLegacyType);
                       }
                     }
                   }

@@ -777,6 +777,21 @@ async function loadHubVisits(startDate: string, endDate: string): Promise<{
   }
 }
 
+export function isTrueDenyErrorCode(
+  errorcode: string,
+  claimedAmount: number,
+  paidAmount = 0
+): boolean {
+  if (paidAmount > 0 || claimedAmount <= 0) return false;
+  const raw = String(errorcode || '').trim();
+  if (!raw || /^(?:-|0+|checkcode)$/i.test(raw)) return false;
+  const tokens = raw
+    .split(/[,;\s]+/)
+    .map((t) => t.trim())
+    .filter((t) => t && !/^(?:-|0+|checkcode)$/i.test(t) && !/^W\d+$/i.test(t));
+  return tokens.length > 0;
+}
+
 interface RepstmMonthRecord {
   monthKey: string;
   keyCode: string;
@@ -827,8 +842,11 @@ async function loadRepstmRecords(startDate: string, endDate: string): Promise<Re
       if (!/^\d{4}-\d{2}$/.test(mkey)) continue;
       const dt = String(r.data_type || '').toUpperCase();
       const err = String(r.errorcode || '').trim();
+      if (/^checkcode$/i.test(err)) continue;
       const paid = Number(r.paid_amount || 0);
       const amt = Number(r.amount || 0);
+      const deny = dt === 'REP' && isTrueDenyErrorCode(err, amt, paid);
+      const passed = dt === 'REP' && !deny && (paid > 0 || !err || /^(?:-|0+|(?:W\d+)(?:[,\s]+W\d+)*)$/i.test(err));
       records.push({
         monthKey: mkey,
         keyCode: String(r.kcode || ''),
@@ -836,23 +854,28 @@ async function loadRepstmRecords(startDate: string, endDate: string): Promise<Re
         stmPaidAmount: dt === 'STM' ? paid : 0,
         isStm: dt === 'STM',
         isRep: dt === 'REP',
-        isDenyC: Boolean(err && !/^0+$/.test(err) && err !== '-'),
-        isPassed: dt === 'REP' && (!err || /^0+$/.test(err) || err === '-'),
+        isDenyC: deny,
+        isPassed: passed,
       });
     }
     for (const r of repRows as Array<Record<string, unknown>>) {
       const mkey = String(r.mkey || '').trim();
       if (!/^\d{4}-\d{2}$/.test(mkey)) continue;
       const err = String(r.errorcode || '').trim();
+      if (/^checkcode$/i.test(err)) continue;
+      const amt = Number(r.amount || 0);
+      const paid = Number(r.paid_amount || 0);
+      const deny = isTrueDenyErrorCode(err, amt, paid);
+      const passed = !deny && (paid > 0 || !err || /^(?:-|0+|(?:W\d+)(?:[,\s]+W\d+)*)$/i.test(err));
       records.push({
         monthKey: mkey,
         keyCode: String(r.kcode || ''),
-        claimedAmount: Number(r.amount || 0),
+        claimedAmount: amt,
         stmPaidAmount: 0,
         isStm: false,
         isRep: true,
-        isDenyC: Boolean(err && !/^0+$/.test(err) && err !== '-'),
-        isPassed: !err || /^0+$/.test(err) || err === '-',
+        isDenyC: deny,
+        isPassed: passed,
       });
     }
     return records;
@@ -920,10 +943,11 @@ export async function getClaimChannelHubOverview(params: {
   for (const [kcode, rep] of repMap.entries()) {
     claimedAmount += rep.claimed;
     claimedCount += 1;
+    if (stmPaidMap.has(kcode)) continue;
     if (rep.deny) {
       denyAmount += rep.claimed;
       denyCount += 1;
-    } else if (rep.passed && !stmPaidMap.has(kcode)) {
+    } else if (rep.passed) {
       passedAwaitingAmount += rep.claimed;
       passedAwaitingCount += 1;
     }
@@ -1209,4 +1233,108 @@ export async function getClaimMonthlyComparison(params: {
     months: ordered,
     totals,
   };
+}
+
+export async function getClaimDenyCDrilldown(params: {
+  startDate: string;
+  endDate: string;
+  limit?: number;
+}) {
+  await ensureRepstmTables();
+  const startDate = String(params.startDate || '').slice(0, 10);
+  const endDate = String(params.endDate || startDate).slice(0, 10);
+  const limit = Math.max(10, Math.min(Number(params.limit || 500), 2000));
+  const repConn = await getRepstmConnection();
+  try {
+    const [repRows] = await repConn.query(
+      `SELECT COALESCE(NULLIF(an, ''), NULLIF(vn, ''), NULLIF(tran_id, ''), CONCAT('REP-', id)) AS visit_code,
+              COALESCE(hn, '') AS hn,
+              COALESCE(patient_name, '') AS patient_name,
+              DATE_FORMAT(COALESCE(admdate, senddate, created_at), '%Y-%m-%d') AS service_date,
+              COALESCE(maininscl, '') AS maininscl,
+              COALESCE(errorcode, '') AS errorcode,
+              COALESCE(income, 0) AS income,
+              COALESCE(compensated, 0) AS compensated,
+              COALESCE(filename, '') AS filename
+       FROM rep_data
+       WHERE COALESCE(admdate, senddate, created_at) BETWEEN ? AND ?
+         AND TRIM(COALESCE(errorcode, '')) <> ''
+       ORDER BY COALESCE(income, 0) DESC, id DESC`,
+      [`${startDate} 00:00:00`, `${endDate} 23:59:59`]
+    );
+
+    // Exclude cases that already received STM payment
+    const [paidRows] = await repConn.query(
+      `SELECT COALESCE(NULLIF(an, ''), NULLIF(vn, ''), NULLIF(tran_id, '')) AS visit_code
+       FROM repstm_statement_data
+       WHERE data_type = 'STM'
+         AND COALESCE(paid_amount, 0) > 0
+         AND NOT EXISTS (
+           SELECT 1 FROM repstm_import_batch r2 WHERE r2.replaces_batch_id = repstm_statement_data.batch_id
+         )`
+    );
+    const stmPaidKeys = new Set(
+      (paidRows as Array<Record<string, unknown>>)
+        .map((r) => String(r.visit_code || '').trim())
+        .filter(Boolean)
+    );
+
+    const dedup = new Map<string, {
+      visitCode: string;
+      hn: string;
+      patientName: string;
+      serviceDate: string;
+      maininscl: string;
+      errorcode: string;
+      claimedAmount: number;
+      filename: string;
+    }>();
+
+    for (const r of repRows as Array<Record<string, unknown>>) {
+      const code = String(r.visit_code || '').trim();
+      const err = String(r.errorcode || '').trim();
+      const amt = Number(r.income || 0);
+      const paid = Number(r.compensated || 0);
+      if (!code || stmPaidKeys.has(code)) continue;
+      if (!isTrueDenyErrorCode(err, amt, paid)) continue;
+
+      const prev = dedup.get(code);
+      if (!prev || amt > prev.claimedAmount) {
+        dedup.set(code, {
+          visitCode: code,
+          hn: String(r.hn || '').trim(),
+          patientName: String(r.patient_name || '').trim(),
+          serviceDate: String(r.service_date || ''),
+          maininscl: String(r.maininscl || '').trim(),
+          errorcode: err,
+          claimedAmount: amt,
+          filename: String(r.filename || '').trim(),
+        });
+      }
+    }
+
+    const allCases = Array.from(dedup.values()).sort((a, b) => b.claimedAmount - a.claimedAmount);
+    const codeStats = new Map<string, { code: string; count: number; amount: number }>();
+    let totalAmount = 0;
+    for (const item of allCases) {
+      totalAmount += item.claimedAmount;
+      const stat = codeStats.get(item.errorcode) || { code: item.errorcode, count: 0, amount: 0 };
+      stat.count += 1;
+      stat.amount += item.claimedAmount;
+      codeStats.set(item.errorcode, stat);
+    }
+
+    const topCodes = Array.from(codeStats.values())
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 12);
+
+    return {
+      totalCases: allCases.length,
+      totalAmount: Math.round(totalAmount),
+      topCodes,
+      rows: allCases.slice(0, limit),
+    };
+  } finally {
+    repConn.release();
+  }
 }

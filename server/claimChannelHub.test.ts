@@ -4,6 +4,7 @@ import {
   classifyClaimChannels,
   computeMonthlyDelta,
   getThaiFiscalYearRange,
+  isTrueDenyErrorCode,
   type HubVisitRecord,
 } from './claimChannelHubService.js';
 
@@ -113,4 +114,15 @@ test('computeMonthlyDelta suppresses partial months and flips improvement direct
     direction: 'up',
     isImprovement: true,
   });
+});
+
+test('isTrueDenyErrorCode excludes W* warnings, CheckCode headers, 0-baht rows, and paid claims', () => {
+  assert.equal(isTrueDenyErrorCode('W07', 29910, 0), false);
+  assert.equal(isTrueDenyErrorCode('W01,W05,W07,W09', 20521, 0), false);
+  assert.equal(isTrueDenyErrorCode('CheckCode', 500, 0), false);
+  assert.equal(isTrueDenyErrorCode('S01,T02', 0, 0), false);
+  assert.equal(isTrueDenyErrorCode('832,837', 5000, 1200), false);
+  assert.equal(isTrueDenyErrorCode('832,837', 664644, 0), true);
+  assert.equal(isTrueDenyErrorCode('565', 146398, 0), true);
+  assert.equal(isTrueDenyErrorCode('W05,832', 4500, 0), true);
 });

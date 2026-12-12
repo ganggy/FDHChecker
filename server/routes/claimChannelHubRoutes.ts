@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   getClaimChannelDrilldown,
   getClaimChannelHubOverview,
+  getClaimDenyCDrilldown,
   getClaimMonthlyComparison,
   type MonthlyPreset,
 } from '../claimChannelHubService.js';
@@ -54,6 +55,22 @@ claimChannelHubRouter.get('/monthly', async (req, res) => {
     res.json({ success: true, data });
   } catch (error) {
     console.error('ClaimChannelHub monthly error:', error);
+    res.status(500).json({ success: false, error: (error as Error).message });
+  }
+});
+
+claimChannelHubRouter.get('/deny-c', async (req, res) => {
+  try {
+    const startDate = String(req.query.startDate || '').trim();
+    if (!startDate) {
+      return res.status(400).json({ success: false, error: 'กรุณาระบุ startDate' });
+    }
+    const endDate = String(req.query.endDate || startDate).trim();
+    const limit = req.query.limit ? Number(req.query.limit) : 500;
+    const data = await getClaimDenyCDrilldown({ startDate, endDate, limit });
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('ClaimChannelHub deny-c error:', error);
     res.status(500).json({ success: false, error: (error as Error).message });
   }
 });

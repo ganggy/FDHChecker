@@ -144,6 +144,24 @@ interface DrilldownRow {
   isIncomplete: boolean;
 }
 
+interface DenyCRow {
+  visitCode: string;
+  hn: string;
+  patientName: string;
+  serviceDate: string;
+  maininscl: string;
+  errorcode: string;
+  claimedAmount: number;
+  filename: string;
+}
+
+interface DenyCModalData {
+  totalCases: number;
+  totalAmount: number;
+  topCodes: Array<{ code: string; count: number; amount: number }>;
+  rows: DenyCRow[];
+}
+
 const getDefaultThaiFy = () => {
   const now = new Date();
   return now.getFullYear() + 543 + (now.getMonth() >= 9 ? 1 : 0);
@@ -216,6 +234,12 @@ export const ClaimChannelHubPage: React.FC = () => {
   const [drilldownTotal, setDrilldownTotal] = useState(0);
   const [drilldownLoading, setDrilldownLoading] = useState(false);
   const [drilldownSearch, setDrilldownSearch] = useState('');
+
+  const [denyModalOpen, setDenyModalOpen] = useState(false);
+  const [denyModalLoading, setDenyModalLoading] = useState(false);
+  const [denyModalData, setDenyModalData] = useState<DenyCModalData | null>(null);
+  const [denyCodeFilter, setDenyCodeFilter] = useState<string>('ALL');
+  const [denySearch, setDenySearch] = useState('');
 
   const loadOverview = useCallback(async () => {
     setLoadingHub(true);
@@ -299,6 +323,58 @@ export const ClaimChannelHubPage: React.FC = () => {
       `${r.visitCode} ${r.hn} ${r.patientName} ${r.pdx} ${r.rightName}`.toLowerCase().includes(q)
     );
   }, [drilldownRows, drilldownSearch]);
+
+  const openDenyCModal = async (rangeOverride?: { startDate: string; endDate: string }) => {
+    const rStart = rangeOverride?.startDate || overview?.range.startDate || startDate;
+    const rEnd = rangeOverride?.endDate || overview?.range.endDate || endDate;
+    setDenyModalOpen(true);
+    setDenyModalLoading(true);
+    setDenyCodeFilter('ALL');
+    setDenySearch('');
+    try {
+      const qs = new URLSearchParams({ startDate: rStart, endDate: rEnd, limit: '1000' });
+      const res = await fetch(`/api/claim-channel-hub/deny-c?${qs.toString()}`);
+      const json = await res.json();
+      if (json.success && json.data) {
+        setDenyModalData(json.data);
+      } else {
+        setDenyModalData({ totalCases: 0, totalAmount: 0, topCodes: [], rows: [] });
+      }
+    } finally {
+      setDenyModalLoading(false);
+    }
+  };
+
+  const filteredDenyRows = useMemo(() => {
+    const list = denyModalData?.rows || [];
+    const byCode = denyCodeFilter === 'ALL'
+      ? list
+      : list.filter((r) => r.errorcode === denyCodeFilter);
+    const q = denySearch.trim().toLowerCase();
+    if (!q) return byCode;
+    return byCode.filter((r) =>
+      `${r.visitCode} ${r.hn} ${r.patientName} ${r.errorcode} ${r.maininscl} ${r.filename}`.toLowerCase().includes(q)
+    );
+  }, [denyModalData, denyCodeFilter, denySearch]);
+
+  const exportDenyExcel = () => {
+    if (filteredDenyRows.length === 0) return;
+    const ws = XLSX.utils.json_to_sheet(
+      filteredDenyRows.map((r) => ({
+        VN_AN: r.visitCode,
+        HN: r.hn,
+        'ชื่อ-สกุล': r.patientName,
+        วันที่: r.serviceDate,
+        สิทธิ: r.maininscl,
+        รหัสError: r.errorcode,
+        ยอดเรียกเก็บ: r.claimedAmount,
+        ไฟล์REP: r.filename,
+      }))
+    );
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'DenyC');
+    XLSX.writeFile(wb, `true_deny_c_${fiscalYear}.xlsx`);
+  };
 
   const exportDrilldownExcel = () => {
     if (filteredDrilldown.length === 0 || !drilldownTarget) return;
@@ -568,13 +644,21 @@ export const ClaimChannelHubPage: React.FC = () => {
                 <span>ติดตามแก้ติด C / ค้างส่ง / ข้อมูลไม่สมบูรณ์</span>
               </div>
               <div className="cch-strip-grid-3">
-                <div className="cch-mini-kpi">
+                <div
+                  className="cch-mini-kpi"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => void openDenyCModal()}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') void openDenyCModal(); }}
+                  style={{ cursor: 'pointer', borderColor: '#fecaca', background: '#fffbfb' }}
+                  title="คลิกดูรายชื่อเคสติด C จริงทั้งหมด"
+                >
                   <div className="cch-mini-kpi__label">🔴 ติด C (ไม่ผ่าน)</div>
                   <div className="cch-mini-kpi__value is-red">
                     {(overview?.actions.denyAmount || 0).toLocaleString()}
                   </div>
                   <div className="cch-mini-kpi__sub">
-                    {(overview?.actions.denyCount || 0).toLocaleString()} ราย
+                    {(overview?.actions.denyCount || 0).toLocaleString()} ราย · คลิกดูรายชื่อ
                   </div>
                 </div>
                 <div className="cch-mini-kpi">
@@ -864,14 +948,22 @@ export const ClaimChannelHubPage: React.FC = () => {
                   <Sparkline values={monthlyData.months.map((m) => m.receivedPct)} color="#0284c7" />
                 </div>
 
-                <div className="cch-dark-kpi">
+                <div
+                  className="cch-dark-kpi"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => void openDenyCModal(monthlyData.range)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') void openDenyCModal(monthlyData.range); }}
+                  style={{ cursor: 'pointer', borderColor: '#fecaca' }}
+                  title="คลิกดูรายชื่อเคสติด C จริงในช่วงนี้"
+                >
                   <div>
                     <div className="cch-dark-kpi__label">ติด C (ไม่ผ่าน)</div>
                     <div className="cch-dark-kpi__val is-red">
                       {monthlyData.totals.denyCAmount.toLocaleString()} <small style={{ fontSize: 13 }}>บาท</small>
                     </div>
                     <div className="cch-dark-kpi__sub">
-                      {monthlyData.totals.denyCCount.toLocaleString()} ราย
+                      {monthlyData.totals.denyCCount.toLocaleString()} ราย · คลิกดูรายชื่อ
                     </div>
                   </div>
                   <Sparkline values={monthlyData.months.map((m) => m.denyCAmount)} color="#dc2626" />
@@ -1313,6 +1405,118 @@ export const ClaimChannelHubPage: React.FC = () => {
                           {r.hasFdhSent ? ' · ส่ง FDH' : ''}
                           {r.isIncomplete ? ' · ไม่สมบูรณ์' : ''}
                         </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Deny C Drilldown Modal */}
+      {denyModalOpen && (
+        <div className="cch-modal-backdrop" onClick={() => setDenyModalOpen(false)}>
+          <div className="cch-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="cch-modal-head">
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16, color: '#b91c1c' }}>
+                  🔴 รายการติด C จริง (ไม่ผ่าน · ยังไม่ได้เงิน)
+                </h3>
+                <div style={{ fontSize: 12, color: '#64748b' }}>
+                  คัดเฉพาะเคสที่ยอดเรียกเก็บ &gt; 0 และยังไม่รับเงินชดเชย (ตัดรหัสเตือน W*, CheckCode และ 0 บาทออกแล้ว) · รวม{' '}
+                  <strong>{(denyModalData?.totalCases || 0).toLocaleString()}</strong> ราย (
+                  <strong>{(denyModalData?.totalAmount || 0).toLocaleString()}</strong> บาท)
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <input
+                  type="text"
+                  placeholder="ค้นหา VN / HN / รหัส Error / ไฟล์..."
+                  className="cch-select"
+                  value={denySearch}
+                  onChange={(e) => setDenySearch(e.target.value)}
+                />
+                <button type="button" className="cch-btn-monthly" onClick={exportDenyExcel}>
+                  📥 Excel
+                </button>
+                <button type="button" className="cch-btn-primary" onClick={() => setDenyModalOpen(false)}>
+                  ปิด
+                </button>
+              </div>
+            </div>
+            <div className="cch-modal-body">
+              {denyModalData && denyModalData.topCodes.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+                  <button
+                    type="button"
+                    className={`cch-btn-monthly ${denyCodeFilter === 'ALL' ? 'is-active' : ''}`}
+                    style={{
+                      height: 28,
+                      fontSize: 11.5,
+                      background: denyCodeFilter === 'ALL' ? '#1d4ed8' : undefined,
+                      color: denyCodeFilter === 'ALL' ? '#ffffff' : undefined,
+                    }}
+                    onClick={() => setDenyCodeFilter('ALL')}
+                  >
+                    ทั้งหมด ({denyModalData.totalCases.toLocaleString()})
+                  </button>
+                  {denyModalData.topCodes.map((tc) => (
+                    <button
+                      type="button"
+                      key={tc.code}
+                      className="cch-btn-monthly"
+                      style={{
+                        height: 28,
+                        fontSize: 11.5,
+                        background: denyCodeFilter === tc.code ? '#dc2626' : '#fef2f2',
+                        borderColor: '#fecaca',
+                        color: denyCodeFilter === tc.code ? '#ffffff' : '#991b1b',
+                      }}
+                      onClick={() => setDenyCodeFilter(tc.code)}
+                    >
+                      {tc.code}: {tc.count.toLocaleString()} ราย ({formatBahtSmart(tc.amount)})
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {denyModalLoading ? (
+                <div style={{ padding: 30, textAlign: 'center', color: '#64748b' }}>⏳ กำลังดึงรายการติด C จริง...</div>
+              ) : filteredDenyRows.length === 0 ? (
+                <div style={{ padding: 30, textAlign: 'center', color: '#64748b' }}>ไม่พบรายการติด C ที่ตรงเงื่อนไข</div>
+              ) : (
+                <table className="data-table" style={{ width: '100%', fontSize: 12.5 }}>
+                  <thead>
+                    <tr>
+                      <th>VN / AN</th>
+                      <th>HN</th>
+                      <th>ชื่อ-สกุล</th>
+                      <th>วันที่</th>
+                      <th>สิทธิ</th>
+                      <th>รหัส Error</th>
+                      <th style={{ textAlign: 'right' }}>ยอดเรียกเก็บ</th>
+                      <th>ไฟล์ REP</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredDenyRows.map((r) => (
+                      <tr key={r.visitCode}>
+                        <td><code>{r.visitCode}</code></td>
+                        <td>{r.hn}</td>
+                        <td>{r.patientName || '-'}</td>
+                        <td>{r.serviceDate}</td>
+                        <td>{r.maininscl || '-'}</td>
+                        <td>
+                          <span style={{ background: '#fee2e2', color: '#b91c1c', padding: '2px 7px', borderRadius: 6, fontWeight: 700, fontSize: 11.5 }}>
+                            {r.errorcode}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'right', fontWeight: 700, color: '#dc2626' }}>
+                          {r.claimedAmount.toLocaleString()}
+                        </td>
+                        <td style={{ fontSize: 11, color: '#64748b' }}>{r.filename}</td>
                       </tr>
                     ))}
                   </tbody>

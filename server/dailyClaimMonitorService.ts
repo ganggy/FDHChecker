@@ -73,6 +73,7 @@ export interface DailyClaimMonitorEncounter {
   repErrorCode?: string;
   repErrorDescription?: string;
   repErrorGuide?: string;
+  isDialysis: boolean;
 }
 
 export interface DailyClaimFundSummary {
@@ -226,9 +227,6 @@ export function classifyEncounterUuc(params: {
   uucStatus: 'UUC1' | 'UUC2' | null;
   uucLabel: string;
   uucFundNotes: string[];
-  repErrorCode?: string;
-  repErrorDescription?: string;
-  repErrorGuide?: string;
 } {
   if (params.patientType === 'IPD') {
     return { uucStatus: null, uucLabel: 'ผู้ป่วยใน (IPD)', uucFundNotes: [] };
@@ -542,6 +540,13 @@ export async function getDailyClaimMonitor(options: {
            (SELECT COUNT(*) FROM ovstdiag od WHERE od.vn = o.vn) AS diag_count,
            (SELECT COUNT(*) FROM ovstdiag od WHERE od.vn = o.vn AND od.diagtype = '1') AS main_diag_count,
            (SELECT COUNT(*) FROM opitemrece oi WHERE oi.vn = o.vn) AS charge_count,
+           CASE WHEN EXISTS (
+             SELECT 1 FROM ovstdiag od
+             WHERE od.vn = o.vn
+               AND (REPLACE(UPPER(od.icd10), '.', '') LIKE 'N185%'
+                 OR REPLACE(UPPER(od.icd10), '.', '') LIKE 'Z49%'
+                 OR REPLACE(UPPER(od.icd10), '.', '') LIKE 'Z992%')
+           ) THEN 1 ELSE 0 END AS has_dialysis_dx,
            (
              SELECT COUNT(*)
              FROM opitemrece oi
@@ -629,6 +634,13 @@ export async function getDailyClaimMonitor(options: {
            (SELECT COUNT(*) FROM iptdiag idg WHERE idg.an = i.an) AS diag_count,
            (SELECT COUNT(*) FROM iptdiag idg WHERE idg.an = i.an AND idg.diagtype = '1') AS main_diag_count,
            (SELECT COUNT(*) FROM opitemrece oi WHERE oi.an = i.an) AS charge_count,
+           CASE WHEN EXISTS (
+             SELECT 1 FROM iptdiag idg
+             WHERE idg.an = i.an
+               AND (REPLACE(UPPER(idg.icd10), '.', '') LIKE 'N185%'
+                 OR REPLACE(UPPER(idg.icd10), '.', '') LIKE 'Z49%'
+                 OR REPLACE(UPPER(idg.icd10), '.', '') LIKE 'Z992%')
+           ) THEN 1 ELSE 0 END AS has_dialysis_dx,
            (
              SELECT COUNT(*)
              FROM opitemrece oi
@@ -920,6 +932,13 @@ export async function getDailyClaimMonitor(options: {
         catchupReason = 'ready_to_send';
       }
 
+      const departmentName = text(r.department_name) || 'ไม่ระบุจุดบริการ';
+      const isDialysis =
+        yes(r.has_dialysis_dx) ||
+        /ไตเทียม|ล้างไต|ฟอกไต|dialysis|\bhd\b|\bcapd\b/i.test(
+          `${departmentName} ${pttypeName} ${uucLabel} ${uucFundNotes.join(' ')}`
+        );
+
       encounters.push({
         patientType,
         vn,
@@ -935,7 +954,7 @@ export async function getDailyClaimMonitor(options: {
         fundGroup,
         fundLabel,
         departmentCode: text(r.department_code),
-        departmentName: text(r.department_name) || 'ไม่ระบุจุดบริการ',
+        departmentName,
         income,
         paidMoney,
         claimableAmount,
@@ -961,6 +980,7 @@ export async function getDailyClaimMonitor(options: {
         ...(repErrorCode ? { repErrorCode } : {}),
         ...(repErrorDescription ? { repErrorDescription } : {}),
         ...(repErrorGuide ? { repErrorGuide } : {}),
+        isDialysis,
       });
     }
 

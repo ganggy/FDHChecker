@@ -60,6 +60,7 @@ export interface DailyClaimMonitorEncounter {
   repErrorCode?: string;
   repErrorDescription?: string;
   repErrorGuide?: string;
+  isDialysis?: boolean;
 }
 
 export interface DailyClaimFundSummary {
@@ -290,6 +291,34 @@ const renderRepErrorBlock = (enc: DailyClaimMonitorEncounter) => {
   );
 };
 
+const isDialysisEncounter = (enc: DailyClaimMonitorEncounter): boolean =>
+  Boolean(enc.isDialysis) ||
+  /ไตเทียม|ล้างไต|ฟอกไต|dialysis|\bhd\b|\bcapd\b/i.test(
+    `${enc.departmentName || ''} ${enc.pttypeName || ''} ${enc.uucLabel || ''} ${(enc.uucFundNotes || []).join(' ')}`
+  );
+
+const renderDialysisBadge = (enc: DailyClaimMonitorEncounter) => {
+  if (!isDialysisEncounter(enc)) return null;
+  return (
+    <span
+      title="กลุ่มผู้ป่วยล้างไต / ไตเทียม"
+      style={{
+        marginLeft: 6,
+        padding: '1px 7px',
+        borderRadius: 999,
+        fontSize: 11,
+        fontWeight: 700,
+        background: '#fee2e2',
+        color: '#991b1b',
+        border: '1px solid #fca5a5',
+        display: 'inline-block',
+      }}
+    >
+      🩸 ล้างไต
+    </span>
+  );
+};
+
 export const DailyClaimMonitorPage: React.FC = () => {
   const todayIso = useMemo(() => getLocalTodayIso(), []);
   const [startDate, setStartDate] = useState<string>(todayIso);
@@ -301,6 +330,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'encounters' | 'catchup' | 'funds' | 'departments' | 'history'>('encounters');
   const [stageFilter, setStageFilter] = useState<string>('ALL');
   const [uucFilter, setUucFilter] = useState<'ALL' | 'UUC1' | 'UUC2'>('ALL');
+  const [excludeDialysis, setExcludeDialysis] = useState<boolean>(false);
   const [catchupFilter, setCatchupFilter] = useState<string>('ALL');
   const [selectedCatchupVns, setSelectedCatchupVns] = useState<string[]>([]);
   const [submittingCatchup, setSubmittingCatchup] = useState<boolean>(false);
@@ -710,8 +740,14 @@ export const DailyClaimMonitorPage: React.FC = () => {
     return data.encounters.filter((enc) => enc.catchupReason != null);
   }, [data?.encounters]);
 
+  const dialysisCatchupCount = useMemo(
+    () => catchupEncounters.filter(isDialysisEncounter).length,
+    [catchupEncounters],
+  );
+
   const filteredCatchupEncounters = useMemo(() => {
     return catchupEncounters.filter((enc) => {
+      if (excludeDialysis && isDialysisEncounter(enc)) return false;
       if (catchupFilter !== 'ALL' && enc.catchupReason !== catchupFilter) return false;
       if (uucFilter !== 'ALL' && enc.uucStatus !== uucFilter) return false;
       if (deptFilter !== 'ALL' && (enc.departmentCode || enc.departmentName) !== deptFilter) return false;
@@ -731,7 +767,15 @@ export const DailyClaimMonitorPage: React.FC = () => {
       }
       return true;
     });
-  }, [catchupEncounters, catchupFilter, uucFilter, deptFilter, searchTerm]);
+  }, [catchupEncounters, excludeDialysis, catchupFilter, uucFilter, deptFilter, searchTerm]);
+
+  const handleToggleExcludeDialysis = (checked: boolean) => {
+    setExcludeDialysis(checked);
+    if (checked) {
+      const dialysisVns = new Set(catchupEncounters.filter(isDialysisEncounter).map((e) => e.vn));
+      setSelectedCatchupVns((prev) => prev.filter((vn) => !dialysisVns.has(vn)));
+    }
+  };
 
   const sendableCatchupVns = useMemo(
     () =>
@@ -1277,6 +1321,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
                             <div>
                               <span className={`fund-badge fund-${enc.fundGroup.toLowerCase()}`}>{enc.fundGroup}</span>
                               {renderUucBadge(enc)}
+                              {renderDialysisBadge(enc)}
                             </div>
                             <small className="text-muted">{enc.pttype} - {enc.pttypeName}</small>
                             {enc.uucLabel && enc.patientType === 'OPD' && (
@@ -1383,6 +1428,29 @@ export const DailyClaimMonitorPage: React.FC = () => {
                   <option value="UUC1">✅ UUC1 ขอเบิกได้ ({catchupEncounters.filter((e) => e.uucStatus === 'UUC1').length})</option>
                   <option value="UUC2">⚪ UUC2 ส่งข้อมูล/ไม่เบิก ({catchupEncounters.filter((e) => e.uucStatus === 'UUC2').length})</option>
                 </select>
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '6px 10px',
+                    borderRadius: 6,
+                    border: `1px solid ${excludeDialysis ? '#ef4444' : '#cbd5e1'}`,
+                    background: excludeDialysis ? '#fef2f2' : '#f8fafc',
+                    color: excludeDialysis ? '#991b1b' : '#334155',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={excludeDialysis}
+                    onChange={(e) => handleToggleExcludeDialysis(e.target.checked)}
+                  />
+                  🚫 ไม่รวมกลุ่มล้างไต ({dialysisCatchupCount})
+                </label>
                 {sendableCatchupVns.length > 0 && (
                   <button
                     type="button"
@@ -1477,6 +1545,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
                               <div>
                                 <span className={`fund-badge fund-${enc.fundGroup.toLowerCase()}`}>{enc.fundGroup}</span>
                                 {renderUucBadge(enc)}
+                                {renderDialysisBadge(enc)}
                               </div>
                               <small className="text-muted">{enc.pttype} - {enc.pttypeName}</small>
                               {enc.uucLabel && enc.patientType === 'OPD' && (

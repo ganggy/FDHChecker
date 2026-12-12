@@ -3555,7 +3555,7 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
         pt.amppart as AMPHUR,
         DATE_FORMAT(pt.birthday, '%Y%m%d') as DOB,
         pt.sex as SEX,
-        pt.marrystatus as MARRIAGE,
+        COALESCE(NULLIF(TRIM(pt.marrystatus), ''), '1') as MARRIAGE,
         pt.occupation as OCCUPA,
         LPAD(COALESCE(pt.nationality, ''), 3, '0') as NATION,
         CASE

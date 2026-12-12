@@ -154,7 +154,13 @@ interface VisitQuickFixContext {
   authCode: string;
   hasCloseCode: boolean;
   diagnoses: Array<{ icd10: string; diagtype: string; name: string }>;
-  missingDrugs: Array<{ icode: string; name: string }>;
+  missingDrugs: Array<{
+    icode: string;
+    name: string;
+    suggestedDids?: Array<{ did: string; matchedName: string }>;
+  }>;
+  suggestedPrimaryDiags: Array<{ code: string; name: string; source: string }>;
+  suggestedAuthCodes: Array<{ code: string; source: string; isEp: boolean }>;
   autoFixOpportunities: AutoFixOpportunity[];
 }
 
@@ -274,12 +280,16 @@ export const DailyClaimMonitorPage: React.FC = () => {
   const [fixLoading, setFixLoading] = useState<boolean>(false);
   const [fixSaving, setFixSaving] = useState<boolean>(false);
   const [fixClosingEp, setFixClosingEp] = useState<boolean>(false);
+  const [fixSubmittingFdh, setFixSubmittingFdh] = useState<boolean>(false);
   const [fixFeedback, setFixFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [fixCid, setFixCid] = useState<string>('');
   const [fixPrimaryDiag, setFixPrimaryDiag] = useState<string>('');
   const [fixAuthCode, setFixAuthCode] = useState<string>('');
   const [fixCloseCode, setFixCloseCode] = useState<string>('');
   const [fixDrugDids, setFixDrugDids] = useState<Record<string, string>>({});
+  const [icdSearchQuery, setIcdSearchQuery] = useState<string>('');
+  const [icdSearchResults, setIcdSearchResults] = useState<Array<{ code: string; name: string }>>([]);
+  const [icdSearchLoading, setIcdSearchLoading] = useState<boolean>(false);
 
   const fetchOverview = useCallback(async () => {
     setLoading(true);
@@ -333,6 +343,35 @@ export const DailyClaimMonitorPage: React.FC = () => {
     }
   }, []);
 
+  useEffect(() => {
+    const q = icdSearchQuery.trim();
+    if (!fixTarget || q.length < 2) {
+      setIcdSearchResults([]);
+      setIcdSearchLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setIcdSearchLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const qs = new URLSearchParams({ q, limit: '10' });
+        const res = await fetch(`/api/daily-claim-monitor/search-icd10?${qs.toString()}`);
+        const json = await res.json();
+        if (!cancelled && res.ok && json.success) {
+          setIcdSearchResults(Array.isArray(json.data) ? json.data : []);
+        }
+      } catch {
+        if (!cancelled) setIcdSearchResults([]);
+      } finally {
+        if (!cancelled) setIcdSearchLoading(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [fixTarget, icdSearchQuery]);
+
   const openQuickFixModal = (enc: DailyClaimMonitorEncounter) => {
     setFixTarget(enc);
     setFixContext(null);
@@ -342,7 +381,53 @@ export const DailyClaimMonitorPage: React.FC = () => {
     setFixAuthCode(enc.authCode || '');
     setFixCloseCode('');
     setFixDrugDids({});
+    setIcdSearchQuery('');
+    setIcdSearchResults([]);
     void loadVisitFixContext(enc);
+  };
+
+  const handleSubmitSingleToFdh = async () => {
+    if (!fixTarget || fixTarget.patientType !== 'OPD' || !fixTarget.vn) return;
+    setFixSubmittingFdh(true);
+    setFixFeedback(null);
+    try {
+      const uuc = resolveCatchupUuc(fixTarget);
+      const res = await fetch('/api/fdh/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vns: [fixTarget.vn],
+          patientType: 'OPD',
+          profile: 'standard',
+          uucByVn: { [fixTarget.vn]: uuc },
+          confirm: true,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        const detail = Array.isArray(json.validation?.errors) && json.validation.errors.length > 0
+          ? `: ${String(json.validation.errors[0]?.message || '')}`
+          : '';
+        throw new Error((json.error || json.message || 'ส่งข้อมูลเข้า FDH ไม่สำเร็จ') + detail);
+      }
+      await fetch('/api/fdh/track-vns', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vns: [fixTarget.vn] }),
+      }).catch(() => undefined);
+      setFixFeedback({
+        kind: 'success',
+        text: `✅ ส่ง VN ${fixTarget.vn} (UUC=${uuc}) เข้าสู่ระบบ FDH และอัปเดตสถานะเรียบร้อยแล้ว`,
+      });
+      await Promise.all([loadVisitFixContext(fixTarget), fetchOverview()]);
+    } catch (err) {
+      setFixFeedback({
+        kind: 'error',
+        text: `⚠️ ${err instanceof Error ? err.message : 'ส่งข้อมูลเข้า FDH ไม่สำเร็จ'}`,
+      });
+    } finally {
+      setFixSubmittingFdh(false);
+    }
   };
 
   const handleRunAutoFix = async () => {
@@ -1664,6 +1749,36 @@ export const DailyClaimMonitorPage: React.FC = () => {
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  {fixTarget.patientType === 'OPD' &&
+                    (fixTarget.catchupReason === 'stuck_his' || fixTarget.catchupReason === 'ready_to_send') && (
+                      <div
+                        style={{
+                          background: '#f0fdf4',
+                          border: '1px solid #86efac',
+                          borderRadius: 10,
+                          padding: '12px 14px',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 10,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ fontSize: 12.5, color: '#166534' }}>
+                          <strong>✅ ข้อมูลครบถ้วนพร้อมส่งแล้ว (ไม่ต้องกรอกเพิ่ม)</strong>
+                          <div>สามารถกดยิงส่งข้อมูล VN {fixTarget.vn} เข้าสู่ระบบ FDH ซ้ำได้ทันที</div>
+                        </div>
+                        <button
+                          type="button"
+                          className="dcm-btn-excel"
+                          disabled={fixSubmittingFdh || fixSaving || fixClosingEp}
+                          onClick={() => void handleSubmitSingleToFdh()}
+                        >
+                          {fixSubmittingFdh ? '⏳ กำลังส่ง FDH...' : '🚀 ส่งเข้า FDH ทันที'}
+                        </button>
+                      </div>
+                    )}
+
                   {fixContext && fixContext.autoFixOpportunities.length > 0 && (
                     <div
                       style={{
@@ -1802,7 +1917,119 @@ export const DailyClaimMonitorPage: React.FC = () => {
                           fontSize: 13,
                         }}
                       />
+                      {fixContext && fixContext.suggestedAuthCodes.length > 0 && (
+                        <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {fixContext.suggestedAuthCodes.map((ac) => (
+                            <button
+                              type="button"
+                              key={ac.code}
+                              onClick={() => {
+                                if (ac.isEp) {
+                                  setFixCloseCode(ac.code);
+                                } else {
+                                  setFixAuthCode(ac.code);
+                                }
+                              }}
+                              style={{
+                                fontSize: 11.5,
+                                padding: '3px 8px',
+                                borderRadius: 999,
+                                border: '1px solid #93c5fd',
+                                background: '#eff6ff',
+                                color: '#1e40af',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ✨ ใช้ {ac.code} ({ac.source})
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
+                  </div>
+
+                  {/* Smart ICD-10 Search & Auto-Suggestions */}
+                  <div
+                    style={{
+                      background: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: 10,
+                      padding: '10px 12px',
+                    }}
+                  >
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 6 }}>
+                      ✨ เลือกหรือค้นหารหัสวินิจฉัยหลักอัตโนมัติ (คลิกเพื่อเติมในช่อง ICD-10 ด้านบน)
+                    </label>
+                    <input
+                      type="text"
+                      value={icdSearchQuery}
+                      onChange={(e) => setIcdSearchQuery(e.target.value)}
+                      placeholder="🔍 ค้นหาชื่อโรคไทย/อังกฤษ หรือรหัส ICD-10 (อย่างน้อย 2 ตัวอักษร เช่น ความดัน, ไข้, E11)..."
+                      style={{
+                        width: '100%',
+                        padding: '7px 10px',
+                        borderRadius: 8,
+                        border: '1px solid #cbd5e1',
+                        fontSize: 12.5,
+                        background: '#ffffff',
+                      }}
+                    />
+                    {icdSearchLoading && (
+                      <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 6 }}>⏳ กำลังค้นหารหัสโรค...</div>
+                    )}
+                    {icdSearchResults.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                        {icdSearchResults.map((item) => (
+                          <button
+                            type="button"
+                            key={item.code}
+                            onClick={() => setFixPrimaryDiag(item.code)}
+                            style={{
+                              fontSize: 11.5,
+                              padding: '4px 9px',
+                              borderRadius: 999,
+                              border: '1px solid #93c5fd',
+                              background: '#eff6ff',
+                              color: '#1e40af',
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                            }}
+                          >
+                            <strong>{item.code}</strong>
+                            {item.name ? ` · ${item.name}` : ''}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {fixContext && fixContext.suggestedPrimaryDiags.length > 0 && (
+                      <div style={{ marginTop: 8 }}>
+                        <div style={{ fontSize: 11.5, color: '#64748b', marginBottom: 4 }}>
+                          รหัสที่แนะนำจาก Visit / ประวัติผู้ป่วย / แผนกนี้:
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {fixContext.suggestedPrimaryDiags.map((sd) => (
+                            <button
+                              type="button"
+                              key={sd.code}
+                              onClick={() => setFixPrimaryDiag(sd.code)}
+                              style={{
+                                fontSize: 11.5,
+                                padding: '4px 9px',
+                                borderRadius: 999,
+                                border: '1px solid #86efac',
+                                background: '#f0fdf4',
+                                color: '#166534',
+                                cursor: 'pointer',
+                                textAlign: 'left',
+                              }}
+                            >
+                              ✨ [{sd.source}] <strong>{sd.code}</strong>
+                              {sd.name ? ` · ${sd.name}` : ''}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {fixContext && fixContext.diagnoses.length > 0 && (
@@ -1843,23 +2070,48 @@ export const DailyClaimMonitorPage: React.FC = () => {
                       </strong>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
                         {fixContext.missingDrugs.map((drug) => (
-                          <div
-                            key={drug.icode}
-                            style={{ display: 'grid', gridTemplateColumns: '1fr 240px', gap: 10, alignItems: 'center' }}
-                          >
-                            <div style={{ fontSize: 12.5, color: '#334155' }}>
-                              <code>{drug.icode}</code> — {drug.name}
+                          <div key={drug.icode} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            <div
+                              style={{ display: 'grid', gridTemplateColumns: '1fr 240px', gap: 10, alignItems: 'center' }}
+                            >
+                              <div style={{ fontSize: 12.5, color: '#334155' }}>
+                                <code>{drug.icode}</code> — {drug.name}
+                              </div>
+                              <input
+                                type="text"
+                                maxLength={24}
+                                value={fixDrugDids[drug.icode] || ''}
+                                onChange={(e) =>
+                                  setFixDrugDids((prev) => ({ ...prev, [drug.icode]: e.target.value }))
+                                }
+                                placeholder="รหัสยา 24 หลัก (DID)"
+                                style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #fdba74', fontSize: 12.5 }}
+                              />
                             </div>
-                            <input
-                              type="text"
-                              maxLength={24}
-                              value={fixDrugDids[drug.icode] || ''}
-                              onChange={(e) =>
-                                setFixDrugDids((prev) => ({ ...prev, [drug.icode]: e.target.value }))
-                              }
-                              placeholder="รหัสยา 24 หลัก (DID)"
-                              style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #fdba74', fontSize: 12.5 }}
-                            />
+                            {drug.suggestedDids && drug.suggestedDids.length > 0 && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                {drug.suggestedDids.map((sd) => (
+                                  <button
+                                    type="button"
+                                    key={sd.did}
+                                    onClick={() =>
+                                      setFixDrugDids((prev) => ({ ...prev, [drug.icode]: sd.did }))
+                                    }
+                                    style={{
+                                      fontSize: 11.5,
+                                      padding: '3px 8px',
+                                      borderRadius: 999,
+                                      border: '1px solid #fdba74',
+                                      background: '#ffedd5',
+                                      color: '#9a3412',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    ✨ ใช้ DID: <code>{sd.did}</code> ({sd.matchedName})
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>

@@ -1078,8 +1078,43 @@ export interface VisitQuickFixContext {
   authCode: string;
   hasCloseCode: boolean;
   diagnoses: Array<{ icd10: string; diagtype: string; name: string }>;
-  missingDrugs: Array<{ icode: string; name: string }>;
+  missingDrugs: Array<{
+    icode: string;
+    name: string;
+    suggestedDids?: Array<{ did: string; matchedName: string }>;
+  }>;
+  suggestedPrimaryDiags: Array<{ code: string; name: string; source: string }>;
+  suggestedAuthCodes: Array<{ code: string; source: string; isEp: boolean }>;
   autoFixOpportunities: RepSheetZeroFixOpportunity[];
+}
+
+export async function searchIcd10Suggestions(
+  query: string,
+  limit = 12
+): Promise<Array<{ code: string; name: string }>> {
+  const q = String(query || '').trim();
+  if (q.length < 2) return [];
+  const cap = Math.max(1, Math.min(Number(limit || 12), 20));
+  const hosConn = await getUTFConnection();
+  try {
+    const has = await readHospitalSchema(hosConn, ['icd101']);
+    if (!has('icd101', 'code')) return [];
+    const like = `%${q}%`;
+    const [rows] = await hosConn.query(
+      `SELECT code, COALESCE(NULLIF(TRIM(tname), ''), NULLIF(TRIM(name), ''), '') AS diag_name
+       FROM icd101
+       WHERE UPPER(code) LIKE UPPER(?) OR tname LIKE ? OR name LIKE ?
+       ORDER BY CASE WHEN UPPER(code) LIKE UPPER(?) THEN 0 ELSE 1 END, LENGTH(code) ASC, code ASC
+       LIMIT ?`,
+      [like, like, like, `${q}%`, cap]
+    );
+    return (Array.isArray(rows) ? (rows as Record<string, unknown>[]) : []).map((r) => ({
+      code: text(r.code),
+      name: text(r.diag_name),
+    }));
+  } finally {
+    hosConn.release();
+  }
 }
 
 export async function getVisitQuickFixContext(params: {
@@ -1105,7 +1140,7 @@ export async function getVisitQuickFixContext(params: {
     let visitRow: Record<string, unknown> = {};
     if (patientType === 'IPD' && an) {
       const [rows] = await hosConn.query(
-        `SELECT COALESCE(i.vn, '') AS vn, i.an, i.hn,
+        `SELECT COALESCE(i.vn, '') AS vn, i.an, i.hn, '' AS main_dep,
                 CONCAT(COALESCE(pt.pname, ''), COALESCE(pt.fname, ''), ' ', COALESCE(pt.lname, '')) AS patient_name,
                 COALESCE(NULLIF(pt.cid, ''), '') AS cid,
                 DATE_FORMAT(COALESCE(i.dchdate, i.regdate), '%Y-%m-%d') AS service_date,
@@ -1130,7 +1165,7 @@ export async function getVisitQuickFixContext(params: {
       visitRow = Array.isArray(rows) && rows[0] ? (rows[0] as Record<string, unknown>) : {};
     } else {
       const [rows] = await hosConn.query(
-        `SELECT o.vn, COALESCE(o.an, '') AS an, o.hn,
+        `SELECT o.vn, COALESCE(o.an, '') AS an, o.hn, COALESCE(o.main_dep, '') AS main_dep,
                 CONCAT(COALESCE(pt.pname, ''), COALESCE(pt.fname, ''), ' ', COALESCE(pt.lname, '')) AS patient_name,
                 COALESCE(NULLIF(pt.cid, ''), '') AS cid,
                 DATE_FORMAT(o.vstdate, '%Y-%m-%d') AS service_date,
@@ -1201,7 +1236,11 @@ export async function getVisitQuickFixContext(params: {
 
     const drugWhereCol = patientType === 'IPD' && an ? 'oi.an = ?' : 'oi.vn = ?';
     const drugWhereVal = patientType === 'IPD' && an ? an : vn;
-    let missingDrugs: Array<{ icode: string; name: string }> = [];
+    let missingDrugs: Array<{
+      icode: string;
+      name: string;
+      suggestedDids?: Array<{ did: string; matchedName: string }>;
+    }> = [];
     if (drugWhereVal && has('opitemrece', 'icode') && has('drugitems', 'icode', 'did')) {
       const sdiJoin = has('s_drugitems', 'icode', 'did')
         ? `LEFT JOIN s_drugitems sdi ON sdi.icode = di.icode`
@@ -1209,8 +1248,13 @@ export async function getVisitQuickFixContext(params: {
       const didExpr = has('s_drugitems', 'icode', 'did')
         ? `COALESCE(NULLIF(TRIM(sdi.did), ''), NULLIF(TRIM(di.did), ''), '')`
         : `COALESCE(NULLIF(TRIM(di.did), ''), '')`;
+      const hasTmtid = has('drugitems', 'tmtid');
+      const hasGenericName = has('drugitems', 'generic_name');
       const [drugRows] = await hosConn.query(
-        `SELECT DISTINCT di.icode, COALESCE(NULLIF(TRIM(di.name), ''), di.icode) AS drug_name
+        `SELECT DISTINCT di.icode,
+                COALESCE(NULLIF(TRIM(di.name), ''), di.icode) AS drug_name
+                ${hasTmtid ? `, COALESCE(TRIM(di.tmtid), '') AS tmtid` : `, '' AS tmtid`}
+                ${hasGenericName ? `, COALESCE(TRIM(di.generic_name), '') AS generic_name` : `, '' AS generic_name`}
          FROM opitemrece oi
          JOIN drugitems di ON di.icode = oi.icode
          ${sdiJoin}
@@ -1219,13 +1263,172 @@ export async function getVisitQuickFixContext(params: {
          ORDER BY drug_name ASC`,
         [drugWhereVal]
       );
-      missingDrugs = (Array.isArray(drugRows) ? (drugRows as Record<string, unknown>[]) : []).map((d) => ({
-        icode: text(d.icode),
-        name: text(d.drug_name),
-      }));
+      const rawDrugs = Array.isArray(drugRows) ? (drugRows as Record<string, unknown>[]) : [];
+      for (const d of rawDrugs) {
+        const icode = text(d.icode);
+        const drugName = text(d.drug_name);
+        const tmtid = text(d.tmtid);
+        const genericName = text(d.generic_name);
+        let suggestedDids: Array<{ did: string; matchedName: string }> = [];
+        try {
+          const conds: string[] = [];
+          const qParams: string[] = [icode];
+          if (tmtid && hasTmtid) {
+            conds.push(`TRIM(COALESCE(di2.tmtid, '')) = ?`);
+            qParams.push(tmtid);
+          }
+          if (genericName && hasGenericName) {
+            conds.push(`TRIM(COALESCE(di2.generic_name, '')) = ?`);
+            qParams.push(genericName);
+          }
+          if (conds.length > 0) {
+            const [matchRows] = await hosConn.query(
+              `SELECT DISTINCT TRIM(di2.did) AS did, COALESCE(NULLIF(TRIM(di2.name), ''), di2.icode) AS matched_name
+               FROM drugitems di2
+               WHERE di2.icode <> ?
+                 AND TRIM(COALESCE(di2.did, '')) REGEXP '^[0-9]{24}$'
+                 AND (${conds.join(' OR ')})
+               LIMIT 3`,
+              qParams
+            );
+            suggestedDids = (Array.isArray(matchRows) ? (matchRows as Record<string, unknown>[]) : []).map((m) => ({
+              did: text(m.did),
+              matchedName: text(m.matched_name),
+            }));
+          }
+        } catch {
+          suggestedDids = [];
+        }
+        missingDrugs.push({
+          icode,
+          name: drugName,
+          ...(suggestedDids.length > 0 ? { suggestedDids } : {}),
+        });
+      }
     }
 
     const resolvedHn = text(visitRow.hn);
+    const resolvedCid = text(visitRow.cid);
+    const resolvedDate = text(visitRow.service_date);
+    const resolvedMainDep = text(visitRow.main_dep);
+
+    // Build Smart ICD-10 Primary Diag suggestions (from this visit, patient's recent visits, and department's top PDX)
+    const suggestedPrimaryMap = new Map<string, { code: string; name: string; source: string }>();
+    const addSuggestedDiag = (codeRaw: unknown, nameRaw: unknown, source: string) => {
+      const code = text(codeRaw).toUpperCase();
+      if (!code || !/^[A-TV-Z][0-9]/i.test(code)) return;
+      if (!suggestedPrimaryMap.has(code)) {
+        suggestedPrimaryMap.set(code, { code, name: text(nameRaw), source });
+      }
+    };
+
+    for (const d of diagnoses) {
+      if (d.diagtype !== '1') {
+        addSuggestedDiag(d.icd10, d.name, 'มีใน Visit นี้');
+      }
+    }
+
+    if (resolvedHn && has('ovstdiag', 'hn', 'icd10', 'diagtype', 'vstdate')) {
+      try {
+        const [histRows] = await hosConn.query(
+          `SELECT d.icd10 ${diagNameSelect}, COUNT(*) AS cnt
+           FROM ovstdiag d
+           ${diagNameJoin}
+           WHERE d.hn = ?
+             AND d.diagtype = '1'
+             AND d.vn <> ?
+             AND d.vstdate >= DATE_SUB(CURDATE(), INTERVAL 180 DAY)
+           GROUP BY d.icd10 ${hasIcdName ? ', diag_name' : ''}
+           ORDER BY MAX(d.vstdate) DESC, cnt DESC
+           LIMIT 5`,
+          [resolvedHn, vn || '']
+        );
+        for (const hr of (Array.isArray(histRows) ? histRows : []) as Record<string, unknown>[]) {
+          addSuggestedDiag(hr.icd10, hr.diag_name, 'ประวัติเดิมผู้ป่วย');
+        }
+      } catch {
+        // ignore optional suggestion error
+      }
+    }
+
+    if (suggestedPrimaryMap.size < 8 && resolvedMainDep && has('ovst', 'vn', 'main_dep', 'vstdate') && has('ovstdiag', 'vn', 'icd10', 'diagtype')) {
+      try {
+        const [depRows] = await hosConn.query(
+          `SELECT d.icd10 ${diagNameSelect}, COUNT(*) AS cnt
+           FROM ovst o
+           JOIN ovstdiag d ON d.vn = o.vn
+           ${diagNameJoin}
+           WHERE o.main_dep = ?
+             AND d.diagtype = '1'
+             AND o.vstdate >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+           GROUP BY d.icd10 ${hasIcdName ? ', diag_name' : ''}
+           ORDER BY cnt DESC
+           LIMIT 5`,
+          [resolvedMainDep]
+        );
+        for (const dr of (Array.isArray(depRows) ? depRows : []) as Record<string, unknown>[]) {
+          if (suggestedPrimaryMap.size >= 8) break;
+          addSuggestedDiag(dr.icd10, dr.diag_name, 'พบบ่อยในแผนก');
+        }
+      } catch {
+        // ignore optional suggestion error
+      }
+    }
+
+    // Build Approve/Authen/EP suggestions from authenhos & nhso_confirm_privilege
+    const suggestedAuthMap = new Map<string, { code: string; source: string; isEp: boolean }>();
+    const addSuggestedAuth = (codeRaw: unknown, source: string) => {
+      const code = text(codeRaw);
+      if (!code) return;
+      if (!suggestedAuthMap.has(code)) {
+        suggestedAuthMap.set(code, { code, source, isEp: /^EP/i.test(code) });
+      }
+    };
+
+    if (has('authenhos', 'claim_code')) {
+      try {
+        const hasPidDate = has('authenhos', 'pid', 'created_date');
+        const [authRows] = await hosConn.query(
+          hasPidDate && resolvedCid && resolvedDate
+            ? `SELECT DISTINCT TRIM(claim_code) AS claim_code,
+                      CASE WHEN vn = ? THEN 'Authen ตรง VN นี้' ELSE 'Authen จากเลขบัตร+วันที่เดียวกัน' END AS src
+               FROM authenhos
+               WHERE (vn = ? OR (pid = ? AND created_date = ?))
+                 AND TRIM(IFNULL(claim_code, '')) <> ''
+               LIMIT 6`
+            : `SELECT DISTINCT TRIM(claim_code) AS claim_code, 'Authen ตรง VN นี้' AS src
+               FROM authenhos
+               WHERE vn = ? AND TRIM(IFNULL(claim_code, '')) <> ''
+               LIMIT 6`,
+          hasPidDate && resolvedCid && resolvedDate
+            ? [vn, vn, resolvedCid, resolvedDate]
+            : [vn]
+        );
+        for (const ar of (Array.isArray(authRows) ? authRows : []) as Record<string, unknown>[]) {
+          addSuggestedAuth(ar.claim_code, text(ar.src) || 'ตาราง authenhos');
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    if (vn && has('nhso_confirm_privilege', 'vn', 'nhso_authen_code')) {
+      try {
+        const [ncpRows] = await hosConn.query(
+          `SELECT DISTINCT TRIM(nhso_authen_code) AS code
+           FROM nhso_confirm_privilege
+           WHERE vn = ? AND TRIM(IFNULL(nhso_authen_code, '')) <> ''
+           LIMIT 4`,
+          [vn]
+        );
+        for (const nr of (Array.isArray(ncpRows) ? ncpRows : []) as Record<string, unknown>[]) {
+          addSuggestedAuth(nr.code, 'ประวัติปิดสิทธิ์ NHSO');
+        }
+      } catch {
+        // ignore
+      }
+    }
+
     let autoFixOpportunities: RepSheetZeroFixOpportunity[] = [];
     if (patientType === 'OPD' && vn) {
       try {
@@ -1240,9 +1443,9 @@ export async function getVisitQuickFixContext(params: {
       vn: text(visitRow.vn) || vn,
       an: text(visitRow.an) || an,
       hn: resolvedHn,
-      cid: text(visitRow.cid),
+      cid: resolvedCid,
       patientName: text(visitRow.patient_name) || 'ไม่ระบุชื่อ',
-      serviceDate: text(visitRow.service_date),
+      serviceDate: resolvedDate,
       patientType,
       pttype: text(visitRow.pttype),
       pttypeName: text(visitRow.pttype_name),
@@ -1252,6 +1455,8 @@ export async function getVisitQuickFixContext(params: {
       hasCloseCode: yes(visitRow.has_close_code),
       diagnoses,
       missingDrugs,
+      suggestedPrimaryDiags: Array.from(suggestedPrimaryMap.values()),
+      suggestedAuthCodes: Array.from(suggestedAuthMap.values()),
       autoFixOpportunities,
     };
   } finally {

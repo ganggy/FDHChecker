@@ -3,6 +3,7 @@ import {
   applyVisitQuickFix,
   getDailyClaimMonitor,
   getVisitQuickFixContext,
+  searchIcd10Suggestions,
 } from '../dailyClaimMonitorService.js';
 import { validateDateRange } from '../requestSafety.js';
 
@@ -51,6 +52,22 @@ dailyClaimMonitorRouter.get('/visit-fix-context', async (req, res) => {
     return res.status(400).json({
       success: false,
       error: error instanceof Error ? error.message : 'ไม่สามารถดึงรายละเอียดแก้ไขของ Visit ได้',
+    });
+  }
+});
+
+// GET /api/daily-claim-monitor/search-icd10
+dailyClaimMonitorRouter.get('/search-icd10', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const limit = Number(req.query.limit || 12);
+    const data = await searchIcd10Suggestions(q, limit);
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error('Error searching ICD-10 suggestions:', error);
+    return res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ไม่สามารถค้นหารหัสโรค ICD-10 ได้',
     });
   }
 });

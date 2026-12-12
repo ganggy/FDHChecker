@@ -1353,7 +1353,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                   พบทั้งหมด {drilldownTotal.toLocaleString()} รายการ (แสดงสูงสุด 500 รายการแรก)
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <div className="cch-modal-actions">
                 <input
                   type="text"
                   placeholder="ค้นหา VN / HN / ชื่อ / รหัสโรค..."
@@ -1375,40 +1375,44 @@ export const ClaimChannelHubPage: React.FC = () => {
               ) : filteredDrilldown.length === 0 ? (
                 <div style={{ padding: 30, textAlign: 'center', color: '#64748b' }}>ไม่พบรายการที่ตรงเงื่อนไข</div>
               ) : (
-                <table className="data-table" style={{ width: '100%', fontSize: 12.5 }}>
-                  <thead>
-                    <tr>
-                      <th>VN / AN</th>
-                      <th>ประเภท</th>
-                      <th>HN</th>
-                      <th>ชื่อ-สกุล</th>
-                      <th>วันที่</th>
-                      <th>สิทธิ</th>
-                      <th>PDX</th>
-                      <th style={{ textAlign: 'right' }}>ค่ารักษา</th>
-                      <th>สถานะ</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredDrilldown.map((r) => (
-                      <tr key={r.visitCode}>
-                        <td><code>{r.visitCode}</code></td>
-                        <td>{r.patientType}</td>
-                        <td>{r.hn}</td>
-                        <td>{r.patientName}</td>
-                        <td>{r.serviceDate}</td>
-                        <td>{r.rightName}</td>
-                        <td><strong>{r.pdx || '-'}</strong></td>
-                        <td style={{ textAlign: 'right' }}>{r.income.toLocaleString()}</td>
-                        <td>
-                          {r.isPrimaryMatch ? 'ช่องหลัก' : 'ซ้ำช่องอื่น'}
-                          {r.hasFdhSent ? ' · ส่ง FDH' : ''}
-                          {r.isIncomplete ? ' · ไม่สมบูรณ์' : ''}
-                        </td>
+                <div className="cch-modal-table-wrap">
+                  <table className="cch-modal-table">
+                    <thead>
+                      <tr>
+                        <th>VN / AN</th>
+                        <th>ประเภท</th>
+                        <th>HN</th>
+                        <th>ชื่อ-สกุล</th>
+                        <th>วันที่</th>
+                        <th>สิทธิ</th>
+                        <th>PDX</th>
+                        <th style={{ textAlign: 'right' }}>ค่ารักษา</th>
+                        <th>สถานะ</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {filteredDrilldown.map((r) => (
+                        <tr key={r.visitCode}>
+                          <td className="cch-col-code">{r.visitCode}</td>
+                          <td className="cch-col-nowrap">{r.patientType}</td>
+                          <td className="cch-col-hn">{r.hn}</td>
+                          <td className="cch-col-name">{r.patientName}</td>
+                          <td className="cch-col-nowrap">{r.serviceDate}</td>
+                          <td>{r.rightName}</td>
+                          <td className="cch-col-nowrap"><strong>{r.pdx || '-'}</strong></td>
+                          <td className="cch-col-amount">
+                            {r.income.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                          <td className="cch-col-nowrap">
+                            {r.isPrimaryMatch ? 'ช่องหลัก' : 'ซ้ำช่องอื่น'}
+                            {r.hasFdhSent ? ' · ส่ง FDH' : ''}
+                            {r.isIncomplete ? ' · ไม่สมบูรณ์' : ''}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           </div>
@@ -1430,7 +1434,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                   <strong>{(denyModalData?.totalAmount || 0).toLocaleString()}</strong> บาท)
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <div className="cch-modal-actions">
                 <input
                   type="text"
                   placeholder="ค้นหา VN / HN / รหัส Error / ไฟล์..."
@@ -1487,40 +1491,42 @@ export const ClaimChannelHubPage: React.FC = () => {
               ) : filteredDenyRows.length === 0 ? (
                 <div style={{ padding: 30, textAlign: 'center', color: '#64748b' }}>ไม่พบรายการติด C ที่ตรงเงื่อนไข</div>
               ) : (
-                <table className="data-table" style={{ width: '100%', fontSize: 12.5 }}>
-                  <thead>
-                    <tr>
-                      <th>VN / AN</th>
-                      <th>HN</th>
-                      <th>ชื่อ-สกุล</th>
-                      <th>วันที่</th>
-                      <th>สิทธิ</th>
-                      <th>รหัส Error</th>
-                      <th style={{ textAlign: 'right' }}>ยอดเรียกเก็บ</th>
-                      <th>ไฟล์ REP</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredDenyRows.map((r) => (
-                      <tr key={r.visitCode}>
-                        <td><code>{r.visitCode}</code></td>
-                        <td>{r.hn}</td>
-                        <td>{r.patientName || '-'}</td>
-                        <td>{r.serviceDate}</td>
-                        <td>{r.maininscl || '-'}</td>
-                        <td>
-                          <span style={{ background: '#fee2e2', color: '#b91c1c', padding: '2px 7px', borderRadius: 6, fontWeight: 700, fontSize: 11.5 }}>
-                            {r.errorcode}
-                          </span>
-                        </td>
-                        <td style={{ textAlign: 'right', fontWeight: 700, color: '#dc2626' }}>
-                          {r.claimedAmount.toLocaleString()}
-                        </td>
-                        <td style={{ fontSize: 11, color: '#64748b' }}>{r.filename}</td>
+                <div className="cch-modal-table-wrap">
+                  <table className="cch-modal-table">
+                    <thead>
+                      <tr>
+                        <th>VN / AN</th>
+                        <th>HN</th>
+                        <th>ชื่อ-สกุล</th>
+                        <th>วันที่</th>
+                        <th>สิทธิ</th>
+                        <th>รหัส Error</th>
+                        <th style={{ textAlign: 'right' }}>ยอดเรียกเก็บ</th>
+                        <th>ไฟล์ REP</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {filteredDenyRows.map((r) => (
+                        <tr key={r.visitCode}>
+                          <td className="cch-col-code">{r.visitCode}</td>
+                          <td className="cch-col-hn">{r.hn}</td>
+                          <td className="cch-col-name">{r.patientName || '-'}</td>
+                          <td className="cch-col-nowrap">{r.serviceDate}</td>
+                          <td className="cch-col-nowrap">{r.maininscl || '-'}</td>
+                          <td className="cch-col-nowrap">
+                            <span style={{ background: '#fee2e2', color: '#b91c1c', padding: '2px 8px', borderRadius: 6, fontWeight: 700, fontSize: 11.5, display: 'inline-block' }}>
+                              {r.errorcode}
+                            </span>
+                          </td>
+                          <td className="cch-col-amount" style={{ color: '#dc2626' }}>
+                            {r.claimedAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                          <td className="cch-col-file">{r.filename}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           </div>

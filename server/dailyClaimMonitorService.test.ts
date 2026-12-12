@@ -347,4 +347,27 @@ test('determineMonitorStage treats LGO received/stuck_his on FDH as sent via e-C
     fdhMessage: 'บันทึกข้อมูลจาก his',
   });
   assert.equal(ucsHis.catchupReason, 'stuck_his');
+
+  const ofcHisValid = determineMonitorStage({
+    ...baseParams,
+    fundGroup: 'OFC',
+    hasCloseCode: false,
+    hasAuthCode: true,
+    authCode: '123456',
+    fdhMessage: 'บันทึกข้อมูลจาก his',
+  });
+  assert.equal(ofcHisValid.stage, 'sent');
+  assert.equal(ofcHisValid.stageLabel, 'ส่งแล้ว (เบิกผ่าน CSOP/e-Claim OFC)');
+  assert.equal(ofcHisValid.catchupReason, null);
+
+  const ofcHisMissingApprove = determineMonitorStage({
+    ...baseParams,
+    fundGroup: 'OFC',
+    hasCloseCode: false,
+    hasAuthCode: false,
+    authCode: '',
+    fdhMessage: 'บันทึกข้อมูลจาก his',
+  });
+  assert.equal(ofcHisMissingApprove.stage, 'incomplete');
+  assert.equal(ofcHisMissingApprove.catchupReason, 'missing_ofc_approve');
 });

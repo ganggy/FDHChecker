@@ -351,6 +351,14 @@ export function determineMonitorStage(params: {
         issues,
       };
     }
+    if (params.fundGroup === 'OFC' && !missingOfcApprove) {
+      return {
+        stage: 'sent',
+        stageLabel: 'ส่งแล้ว (เบิกผ่าน CSOP/e-Claim OFC)',
+        catchupReason: null,
+        issues,
+      };
+    }
     if (!issues.includes('ค้างสถานะ: บันทึกข้อมูลจาก his (ยังไม่ส่งถึง FDH)')) {
       issues.push('ค้างสถานะ: บันทึกข้อมูลจาก his (ยังไม่ถึงขั้น สปสช.รับข้อมูล)');
     }

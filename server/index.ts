@@ -1570,6 +1570,82 @@ app.use('/api/executive-monitor', executiveMonitorRouter);
 app.use('/api/claim-channel-hub', claimChannelHubRouter);
 app.use('/api/ssj-rawserv', ssjRawServRouter);
 app.use('/api/unit-cost', unitCostRouter);
+app.post('/api/daily-claim-monitor/close-privilege', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const vn = String(body.vn || '').trim();
+    const cid = String(body.cid || '').trim();
+    if (!vn) {
+      return res.status(400).json({ success: false, error: 'กรุณาระบุ VN สำหรับปิดสิทธิ์' });
+    }
+    if (!/^\d{13}$/.test(cid)) {
+      return res.status(400).json({ success: false, error: 'กรุณากรอกเลขบัตรประชาชน 13 หลักให้ถูกต้องก่อนปิดสิทธิ์' });
+    }
+
+    const settings = await getResolvedNhsoCloseConfig();
+    const token = String(settings.token || '').trim();
+    const apiBaseUrl = String(settings.apiBaseUrl || '').trim();
+    const recorderPid = String(settings.recorderPid || '').trim();
+    const sourceId = String(settings.sourceId || 'KSPAPI').trim() || 'KSPAPI';
+    const claimServiceCode = String(settings.claimServiceCode || 'PG0060001').trim() || 'PG0060001';
+    const hospitalCode = await getResolvedHospitalCode();
+    const environment = String(settings.environment || 'prd') === 'uat' ? 'uat' : 'prd';
+
+    if (!token) {
+      return res.status(400).json({ success: false, error: 'ยังไม่ได้ตั้งค่า Token สำหรับปิดสิทธิ NHSO' });
+    }
+    if (!recorderPid) {
+      return res.status(400).json({ success: false, error: 'ยังไม่ได้ตั้งค่า Recorder PID' });
+    }
+    if (!hospitalCode) {
+      return res.status(400).json({ success: false, error: 'ยังไม่พบ Hospital Code' });
+    }
+
+    const serviceDate = String(body.serviceDate || new Date().toISOString().slice(0, 10)).trim();
+    const serviceTime = String(body.serviceTime || '09:00:00').trim() || '09:00:00';
+    const income = Number(body.income || 0) || 0;
+    const paidMoney = Number(body.paidMoney || 0) || 0;
+    const ucMoney = Math.max(0, income - paidMoney);
+
+    const summary = await submitNhsoClosePrivileges({
+      token,
+      baseUrl: apiBaseUrl,
+      hospitalCode,
+      recorderPid,
+      sourceId,
+      claimServiceCode,
+      environment,
+      items: [
+        {
+          vn,
+          cid,
+          vstDateTime: `${serviceDate} ${serviceTime}`,
+          mainInscl: String(body.hipdataCode || body.fundGroup || '').trim(),
+          income,
+          rcptMoney: paidMoney,
+          ucMoney,
+          pttypeName: String(body.pttypeName || '').trim(),
+        },
+      ],
+    });
+
+    const firstResult = (summary.results?.[0] || {}) as Record<string, unknown>;
+    if (summary.errors > 0) {
+      return res.status(400).json({
+        success: false,
+        error: String(firstResult.message || 'ยิงปิดสิทธิ์ NHSO ไม่สำเร็จ'),
+        summary,
+      });
+    }
+    return res.json({ success: true, summary, data: firstResult });
+  } catch (error) {
+    console.error('Error closing privilege from daily claim monitor:', error);
+    return res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'เกิดข้อผิดพลาดในการยิงปิดสิทธิ์ NHSO',
+    });
+  }
+});
 app.use('/api/daily-claim-monitor', dailyClaimMonitorRouter);
 
 // Protect HOSxP from accidental multi-year scans while retaining fiscal-year reports elsewhere.

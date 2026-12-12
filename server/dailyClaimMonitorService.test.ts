@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyEncounterUuc, classifyFdhMessageState, classifyFundGroup, determineMonitorStage } from './dailyClaimMonitorService.js';
+import {
+  classifyEncounterUuc,
+  classifyFdhMessageState,
+  classifyFundGroup,
+  determineMonitorStage,
+  validateQuickFixInput,
+} from './dailyClaimMonitorService.js';
 import { buildDailyWorkOverviewMessages, classifyDailyWorkVisits, type DailyWorkVisit } from './dailyWorkOverview.js';
 
 test('classifyFdhMessageState distinguishes accepted, stuck_his, no_claim, rejected, and unsent Thai statuses', () => {
@@ -404,4 +410,35 @@ test('determineMonitorStage treats LGO received/stuck_his on FDH as sent via e-C
   assert.equal(ofcReadyCsop.stage, 'ready');
   assert.equal(ofcReadyCsop.stageLabel, 'พร้อมส่ง CSOP/e-Claim (OFC)');
   assert.equal(ofcReadyCsop.catchupReason, null);
+});
+
+test('validateQuickFixInput validates CID, ICD-10, Approve Code, EP code, and 24-digit drug DID strictly', () => {
+  const valid = validateQuickFixInput({
+    cid: '1234567890123',
+    primaryDiag: ' e11.9 ',
+    authCode: 'AB123456',
+    closeCode: 'ep261211000123',
+    drugDids: [
+      { icode: '1000001', did: '123456789012345678901234' },
+      { icode: '1000002', did: '' },
+    ],
+  });
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.equal(valid.normalized.primaryDiag, 'E11.9');
+    assert.equal(valid.normalized.closeCode, 'EP261211000123');
+    assert.equal(valid.normalized.drugDids.length, 1);
+  }
+
+  const badCid = validateQuickFixInput({ cid: '12345' });
+  assert.equal(badCid.ok, false);
+
+  const badDiag = validateQuickFixInput({ primaryDiag: '99999' });
+  assert.equal(badDiag.ok, false);
+
+  const badEp = validateQuickFixInput({ closeCode: 'PP123456' });
+  assert.equal(badEp.ok, false);
+
+  const badDid = validateQuickFixInput({ drugDids: [{ icode: '1000001', did: '12345' }] });
+  assert.equal(badDid.ok, false);
 });

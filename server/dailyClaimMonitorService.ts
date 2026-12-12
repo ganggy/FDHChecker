@@ -1,6 +1,9 @@
 import { ensureNhsoClosePrivilegeTable, getRepstmConnection, getUTFConnection } from './db.js';
 import { getCheckData } from './repositories/claims.repository.js';
 import { evaluateBillingLogic } from '../src/utils/billingUtils.js';
+import { detectRepSheetZeroFix, applyRepSheetZeroFix, type RepSheetZeroFixOpportunity } from './repSheetZeroAutoFix.js';
+import { readHospitalSchema } from './hospitalSchema.js';
+import { getNextHospitalSerial } from './hospitalDatabase.js';
 import {
   hasApproveCode,
   isCashOrSelfPaidRight,
@@ -994,5 +997,495 @@ export async function getDailyClaimMonitor(options: {
   } finally {
     hosConn?.release();
     repConn?.release();
+  }
+}
+
+export interface VisitQuickFixInput {
+  cid?: string;
+  primaryDiag?: string;
+  authCode?: string;
+  closeCode?: string;
+  drugDids?: Array<{ icode: string; did: string }>;
+}
+
+export interface NormalizedVisitQuickFixInput {
+  cid: string;
+  primaryDiag: string;
+  authCode: string;
+  closeCode: string;
+  drugDids: Array<{ icode: string; did: string }>;
+}
+
+export function validateQuickFixInput(
+  input: VisitQuickFixInput
+): { ok: true; normalized: NormalizedVisitQuickFixInput } | { ok: false; error: string } {
+  const cid = String(input.cid ?? '').trim();
+  if (cid && !/^\d{13}$/.test(cid)) {
+    return { ok: false, error: 'เลขบัตรประชาชน (CID) ต้องเป็นตัวเลข 13 หลัก' };
+  }
+
+  const primaryDiag = String(input.primaryDiag ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
+  if (primaryDiag && !/^[A-TV-Z][0-9][0-9A-Z](?:\.?[0-9A-Z]{1,4})?$/.test(primaryDiag)) {
+    return { ok: false, error: 'รหัส ICD-10 หลักไม่ถูกต้อง (ตัวอย่าง: J00, E11.9, Z515)' };
+  }
+
+  const authCode = String(input.authCode ?? '').trim();
+  if (authCode && !/^[A-Za-z0-9-]{4,30}$/.test(authCode)) {
+    return { ok: false, error: 'รหัส Approve Code / Authen Code ต้องเป็นตัวอักษรหรือตัวเลข 4-30 ตัวอักษร' };
+  }
+
+  const closeCode = String(input.closeCode ?? '').trim().toUpperCase();
+  if (closeCode && !/^EP[A-Za-z0-9]{4,30}$/.test(closeCode)) {
+    return { ok: false, error: 'รหัสปิดสิทธิ์ (EP) ต้องขึ้นต้นด้วย EP ตามด้วยตัวอักษรหรือตัวเลข 4-30 ตัวอักษร' };
+  }
+
+  const rawDrugDids = Array.isArray(input.drugDids) ? input.drugDids : [];
+  const drugDids: Array<{ icode: string; did: string }> = [];
+  for (const row of rawDrugDids) {
+    const icode = String(row?.icode ?? '').trim();
+    const did = String(row?.did ?? '').trim();
+    if (!did) continue;
+    if (!icode) {
+      return { ok: false, error: 'ไม่พบรหัสยา (icode) สำหรับบันทึก DID 24 หลัก' };
+    }
+    if (!/^\d{24}$/.test(did)) {
+      return { ok: false, error: `รหัสยา 24 หลัก (DID) ของ ${icode} ไม่ถูกต้อง ต้องเป็นตัวเลข 24 หลัก` };
+    }
+    drugDids.push({ icode, did });
+  }
+
+  return {
+    ok: true,
+    normalized: { cid, primaryDiag, authCode, closeCode, drugDids },
+  };
+}
+
+export interface VisitQuickFixContext {
+  vn: string;
+  an: string;
+  hn: string;
+  cid: string;
+  patientName: string;
+  serviceDate: string;
+  patientType: 'OPD' | 'IPD';
+  pttype: string;
+  pttypeName: string;
+  hipdataCode: string;
+  income: number;
+  authCode: string;
+  hasCloseCode: boolean;
+  diagnoses: Array<{ icd10: string; diagtype: string; name: string }>;
+  missingDrugs: Array<{ icode: string; name: string }>;
+  autoFixOpportunities: RepSheetZeroFixOpportunity[];
+}
+
+export async function getVisitQuickFixContext(params: {
+  vn: string;
+  an?: string;
+  patientType: 'OPD' | 'IPD';
+}): Promise<VisitQuickFixContext> {
+  const vn = text(params.vn);
+  const an = text(params.an);
+  const patientType = params.patientType === 'IPD' ? 'IPD' : 'OPD';
+  if (!vn && !an) {
+    throw new Error('กรุณาระบุ VN หรือ AN');
+  }
+
+  const hosConn = await getUTFConnection();
+  try {
+    const has = await readHospitalSchema(hosConn, [
+      'ovst', 'ipt', 'patient', 'pttype', 'ovstdiag', 'iptdiag', 'icd101',
+      'opitemrece', 'drugitems', 's_drugitems', 'visit_pttype', 'authenhos',
+      'nhso_confirm_privilege', 'vn_stat', 'an_stat',
+    ]);
+
+    let visitRow: Record<string, unknown> = {};
+    if (patientType === 'IPD' && an) {
+      const [rows] = await hosConn.query(
+        `SELECT COALESCE(i.vn, '') AS vn, i.an, i.hn,
+                CONCAT(COALESCE(pt.pname, ''), COALESCE(pt.fname, ''), ' ', COALESCE(pt.lname, '')) AS patient_name,
+                COALESCE(NULLIF(pt.cid, ''), '') AS cid,
+                DATE_FORMAT(COALESCE(i.dchdate, i.regdate), '%Y-%m-%d') AS service_date,
+                IFNULL(i.pttype, '') AS pttype,
+                IFNULL(ptt.name, '') AS pttype_name,
+                IFNULL(ptt.hipdata_code, '') AS hipdata_code,
+                COALESCE(a.income, 0) AS income,
+                COALESCE(
+                  (SELECT TRIM(ah.claim_code) FROM authenhos ah WHERE ah.vn IN (i.vn, i.an) AND TRIM(IFNULL(ah.claim_code, '')) <> '' LIMIT 1),
+                  (SELECT TRIM(vp.auth_code) FROM visit_pttype vp WHERE vp.vn = i.vn AND TRIM(IFNULL(vp.auth_code, '')) <> '' LIMIT 1),
+                  ''
+                ) AS auth_code,
+                1 AS has_close_code
+         FROM ipt i
+         LEFT JOIN patient pt ON pt.hn = i.hn
+         LEFT JOIN pttype ptt ON ptt.pttype = i.pttype
+         LEFT JOIN an_stat a ON a.an = i.an
+         WHERE i.an = ?
+         LIMIT 1`,
+        [an]
+      );
+      visitRow = Array.isArray(rows) && rows[0] ? (rows[0] as Record<string, unknown>) : {};
+    } else {
+      const [rows] = await hosConn.query(
+        `SELECT o.vn, COALESCE(o.an, '') AS an, o.hn,
+                CONCAT(COALESCE(pt.pname, ''), COALESCE(pt.fname, ''), ' ', COALESCE(pt.lname, '')) AS patient_name,
+                COALESCE(NULLIF(pt.cid, ''), '') AS cid,
+                DATE_FORMAT(o.vstdate, '%Y-%m-%d') AS service_date,
+                IFNULL(o.pttype, '') AS pttype,
+                IFNULL(ptt.name, '') AS pttype_name,
+                IFNULL(ptt.hipdata_code, '') AS hipdata_code,
+                COALESCE(v.income, 0) AS income,
+                COALESCE(
+                  (SELECT TRIM(vp.auth_code) FROM visit_pttype vp WHERE vp.vn = o.vn AND TRIM(IFNULL(vp.auth_code, '')) <> '' AND TRIM(vp.auth_code) NOT REGEXP '^(PP|EP)' LIMIT 1),
+                  (SELECT TRIM(ah.claim_code) FROM authenhos ah WHERE ah.vn = o.vn AND TRIM(IFNULL(ah.claim_code, '')) <> '' AND TRIM(ah.claim_code) NOT REGEXP '^(PP|EP)' LIMIT 1),
+                  (SELECT TRIM(vp.auth_code) FROM visit_pttype vp WHERE vp.vn = o.vn AND TRIM(IFNULL(vp.auth_code, '')) <> '' LIMIT 1),
+                  ''
+                ) AS auth_code,
+                CASE WHEN EXISTS (
+                  SELECT 1 FROM nhso_confirm_privilege ncp WHERE ncp.vn = o.vn AND ncp.nhso_status = 'Y' AND ncp.nhso_authen_code REGEXP '^EP'
+                ) OR EXISTS (
+                  SELECT 1 FROM authenhos ah WHERE ah.vn = o.vn AND ah.claim_code REGEXP '^EP'
+                ) OR EXISTS (
+                  SELECT 1 FROM visit_pttype vp WHERE vp.vn = o.vn AND vp.auth_code REGEXP '^EP'
+                ) THEN 1 ELSE 0 END AS has_close_code
+         FROM ovst o
+         LEFT JOIN patient pt ON pt.hn = o.hn
+         LEFT JOIN pttype ptt ON ptt.pttype = o.pttype
+         LEFT JOIN vn_stat v ON v.vn = o.vn
+         WHERE o.vn = ?
+         LIMIT 1`,
+        [vn]
+      );
+      visitRow = Array.isArray(rows) && rows[0] ? (rows[0] as Record<string, unknown>) : {};
+    }
+
+    const hasIcdName = has('icd101', 'code');
+    const diagNameSelect = hasIcdName
+      ? `, COALESCE(NULLIF(TRIM(ic.tname), ''), NULLIF(TRIM(ic.name), ''), '') AS diag_name`
+      : `, '' AS diag_name`;
+    const diagNameJoin = hasIcdName ? `LEFT JOIN icd101 ic ON ic.code = d.icd10` : '';
+
+    let diagnoses: Array<{ icd10: string; diagtype: string; name: string }> = [];
+    if (patientType === 'IPD' && an && has('iptdiag', 'an', 'icd10')) {
+      const [dxRows] = await hosConn.query(
+        `SELECT d.icd10, COALESCE(d.diagtype, '') AS diagtype ${diagNameSelect}
+         FROM iptdiag d
+         ${diagNameJoin}
+         WHERE d.an = ?
+         ORDER BY d.diagtype ASC, d.iptdiag_id ASC`,
+        [an]
+      );
+      diagnoses = (Array.isArray(dxRows) ? (dxRows as Record<string, unknown>[]) : []).map((d) => ({
+        icd10: text(d.icd10),
+        diagtype: text(d.diagtype),
+        name: text(d.diag_name),
+      }));
+    } else if (vn && has('ovstdiag', 'vn', 'icd10')) {
+      const [dxRows] = await hosConn.query(
+        `SELECT d.icd10, COALESCE(d.diagtype, '') AS diagtype ${diagNameSelect}
+         FROM ovstdiag d
+         ${diagNameJoin}
+         WHERE d.vn = ?
+         ORDER BY d.diagtype ASC, d.ovst_diag_id ASC`,
+        [vn]
+      );
+      diagnoses = (Array.isArray(dxRows) ? (dxRows as Record<string, unknown>[]) : []).map((d) => ({
+        icd10: text(d.icd10),
+        diagtype: text(d.diagtype),
+        name: text(d.diag_name),
+      }));
+    }
+
+    const drugWhereCol = patientType === 'IPD' && an ? 'oi.an = ?' : 'oi.vn = ?';
+    const drugWhereVal = patientType === 'IPD' && an ? an : vn;
+    let missingDrugs: Array<{ icode: string; name: string }> = [];
+    if (drugWhereVal && has('opitemrece', 'icode') && has('drugitems', 'icode', 'did')) {
+      const sdiJoin = has('s_drugitems', 'icode', 'did')
+        ? `LEFT JOIN s_drugitems sdi ON sdi.icode = di.icode`
+        : '';
+      const didExpr = has('s_drugitems', 'icode', 'did')
+        ? `COALESCE(NULLIF(TRIM(sdi.did), ''), NULLIF(TRIM(di.did), ''), '')`
+        : `COALESCE(NULLIF(TRIM(di.did), ''), '')`;
+      const [drugRows] = await hosConn.query(
+        `SELECT DISTINCT di.icode, COALESCE(NULLIF(TRIM(di.name), ''), di.icode) AS drug_name
+         FROM opitemrece oi
+         JOIN drugitems di ON di.icode = oi.icode
+         ${sdiJoin}
+         WHERE ${drugWhereCol}
+           AND ${didExpr} = ''
+         ORDER BY drug_name ASC`,
+        [drugWhereVal]
+      );
+      missingDrugs = (Array.isArray(drugRows) ? (drugRows as Record<string, unknown>[]) : []).map((d) => ({
+        icode: text(d.icode),
+        name: text(d.drug_name),
+      }));
+    }
+
+    const resolvedHn = text(visitRow.hn);
+    let autoFixOpportunities: RepSheetZeroFixOpportunity[] = [];
+    if (patientType === 'OPD' && vn) {
+      try {
+        const detection = await detectRepSheetZeroFix({ vn, an, hn: resolvedHn });
+        autoFixOpportunities = detection.opportunities || [];
+      } catch {
+        autoFixOpportunities = [];
+      }
+    }
+
+    return {
+      vn: text(visitRow.vn) || vn,
+      an: text(visitRow.an) || an,
+      hn: resolvedHn,
+      cid: text(visitRow.cid),
+      patientName: text(visitRow.patient_name) || 'ไม่ระบุชื่อ',
+      serviceDate: text(visitRow.service_date),
+      patientType,
+      pttype: text(visitRow.pttype),
+      pttypeName: text(visitRow.pttype_name),
+      hipdataCode: text(visitRow.hipdata_code),
+      income: num(visitRow.income),
+      authCode: text(visitRow.auth_code),
+      hasCloseCode: yes(visitRow.has_close_code),
+      diagnoses,
+      missingDrugs,
+      autoFixOpportunities,
+    };
+  } finally {
+    hosConn.release();
+  }
+}
+
+export async function applyVisitQuickFix(params: {
+  vn: string;
+  an?: string;
+  hn?: string;
+  patientType: 'OPD' | 'IPD';
+  runAutoFix?: boolean;
+  cid?: string;
+  primaryDiag?: string;
+  authCode?: string;
+  closeCode?: string;
+  drugDids?: Array<{ icode: string; did: string }>;
+  actorName?: string;
+}): Promise<{ actionsApplied: string[] }> {
+  const vn = text(params.vn);
+  const an = text(params.an);
+  const patientType = params.patientType === 'IPD' ? 'IPD' : 'OPD';
+  const actorName = text(params.actorName) || 'admin';
+  if (!vn && !an) {
+    throw new Error('กรุณาระบุ VN หรือ AN');
+  }
+
+  const validation = validateQuickFixInput({
+    cid: params.cid,
+    primaryDiag: params.primaryDiag,
+    authCode: params.authCode,
+    closeCode: params.closeCode,
+    drugDids: params.drugDids,
+  });
+  if (!validation.ok) {
+    throw new Error(validation.error);
+  }
+  const { cid, primaryDiag, authCode, closeCode, drugDids } = validation.normalized;
+  const actionsApplied: string[] = [];
+
+  if (params.runAutoFix && (vn || an)) {
+    const autoRes = await applyRepSheetZeroFix({ vn, an, fixType: 'ALL', actorName });
+    if (autoRes.actionsApplied.length > 0) {
+      actionsApplied.push(...autoRes.actionsApplied);
+    }
+  }
+
+  const hasManualUpdates = Boolean(cid || primaryDiag || authCode || closeCode || drugDids.length > 0);
+  if (!hasManualUpdates) {
+    return { actionsApplied };
+  }
+
+  const hosConn = await getUTFConnection();
+  try {
+    const has = await readHospitalSchema(hosConn, [
+      'ovst', 'ipt', 'patient', 'ovstdiag', 'iptdiag', 'icd101',
+      'vn_stat', 'an_stat', 'visit_pttype', 'drugitems', 's_drugitems', 'nhso_confirm_privilege',
+    ]);
+
+    let resolvedHn = text(params.hn);
+    let vstdate = '';
+    let vsttime = '09:00:00';
+    let doctor = '900';
+    let visitPttype = '';
+
+    if (patientType === 'IPD' && an && has('ipt', 'an')) {
+      const [iptRows] = await hosConn.query(
+        `SELECT hn, DATE_FORMAT(COALESCE(dchdate, regdate), '%Y-%m-%d') AS sdate, IFNULL(pttype, '') AS pttype FROM ipt WHERE an = ? LIMIT 1`,
+        [an]
+      );
+      const r = Array.isArray(iptRows) ? (iptRows[0] as Record<string, unknown> | undefined) : undefined;
+      if (r) {
+        resolvedHn = resolvedHn || text(r.hn);
+        vstdate = text(r.sdate);
+        visitPttype = text(r.pttype);
+      }
+    } else if (vn && has('ovst', 'vn')) {
+      const [ovstRows] = await hosConn.query(
+        `SELECT hn, DATE_FORMAT(vstdate, '%Y-%m-%d') AS sdate, TIME_FORMAT(vsttime, '%H:%i:%s') AS stime, IFNULL(doctor, '900') AS doctor, IFNULL(pttype, '') AS pttype FROM ovst WHERE vn = ? LIMIT 1`,
+        [vn]
+      );
+      const r = Array.isArray(ovstRows) ? (ovstRows[0] as Record<string, unknown> | undefined) : undefined;
+      if (r) {
+        resolvedHn = resolvedHn || text(r.hn);
+        vstdate = text(r.sdate);
+        vsttime = text(r.stime) || '09:00:00';
+        doctor = text(r.doctor) || '900';
+        visitPttype = text(r.pttype);
+      }
+    }
+
+    if (primaryDiag && has('icd101', 'code')) {
+      const [icRows] = await hosConn.query(
+        `SELECT code FROM icd101 WHERE UPPER(code) = ? OR REPLACE(UPPER(code), '.', '') = ? LIMIT 1`,
+        [primaryDiag, primaryDiag.replace(/\./g, '')]
+      );
+      if (!Array.isArray(icRows) || icRows.length === 0) {
+        throw new Error(`ไม่พบรหัสโรค ICD-10 "${primaryDiag}" ในตาราง icd101 ของ HOSxP`);
+      }
+    }
+
+    await hosConn.beginTransaction();
+    try {
+      // 1. CID 13 digits
+      if (cid) {
+        if (!resolvedHn) throw new Error('ไม่พบ HN ของผู้ป่วยสำหรับบันทึกเลขบัตรประชาชน');
+        if (has('patient', 'hn', 'cid')) {
+          await hosConn.query(`UPDATE patient SET cid = ? WHERE hn = ?`, [cid, resolvedHn]);
+          actionsApplied.push(`บันทึกเลขบัตรประชาชน (CID: ${cid}) ในตาราง patient เรียบร้อย`);
+        }
+      }
+
+      // 2. Primary ICD-10 (PDX)
+      if (primaryDiag) {
+        if (patientType === 'IPD' && an && has('iptdiag', 'an', 'icd10', 'diagtype')) {
+          const [existing] = await hosConn.query(
+            `SELECT iptdiag_id, diagtype FROM iptdiag WHERE an = ? AND REPLACE(UPPER(icd10), '.', '') = ? LIMIT 1`,
+            [an, primaryDiag.replace(/\./g, '')]
+          );
+          await hosConn.query(`UPDATE iptdiag SET diagtype = '2' WHERE an = ? AND diagtype = '1'`, [an]);
+          const exRow = Array.isArray(existing) ? (existing[0] as Record<string, unknown> | undefined) : undefined;
+          if (exRow?.iptdiag_id) {
+            await hosConn.query(`UPDATE iptdiag SET diagtype = '1' WHERE iptdiag_id = ?`, [exRow.iptdiag_id]);
+          } else {
+            const nextId = await getNextHospitalSerial(hosConn, 'iptdiag_id', 'iptdiag', 'iptdiag_id');
+            await hosConn.query(
+              `INSERT INTO iptdiag (iptdiag_id, an, icd10, diagtype, doctor) VALUES (?, ?, ?, '1', ?)`,
+              [nextId, an, primaryDiag, doctor]
+            );
+          }
+          if (has('an_stat', 'an', 'pdx')) {
+            await hosConn.query(`UPDATE an_stat SET pdx = ? WHERE an = ?`, [primaryDiag, an]);
+          }
+          actionsApplied.push(`กำหนดวินิจฉัยหลัก (PDX: ${primaryDiag}) ใน iptdiag/an_stat เรียบร้อย`);
+        } else if (vn && has('ovstdiag', 'vn', 'icd10', 'diagtype')) {
+          const [existing] = await hosConn.query(
+            `SELECT ovst_diag_id, diagtype FROM ovstdiag WHERE vn = ? AND REPLACE(UPPER(icd10), '.', '') = ? LIMIT 1`,
+            [vn, primaryDiag.replace(/\./g, '')]
+          );
+          await hosConn.query(`UPDATE ovstdiag SET diagtype = '2' WHERE vn = ? AND diagtype = '1'`, [vn]);
+          const exRow = Array.isArray(existing) ? (existing[0] as Record<string, unknown> | undefined) : undefined;
+          if (exRow?.ovst_diag_id) {
+            await hosConn.query(`UPDATE ovstdiag SET diagtype = '1' WHERE ovst_diag_id = ?`, [exRow.ovst_diag_id]);
+          } else {
+            const nextId = await getNextHospitalSerial(hosConn, 'ovst_diag_id', 'ovstdiag', 'ovst_diag_id');
+            await hosConn.query(
+              `INSERT INTO ovstdiag (ovst_diag_id, vn, hn, vstdate, vsttime, icd10, diagtype, doctor, staff, episode)
+               VALUES (?, ?, ?, ?, ?, ?, '1', ?, ?, 1)`,
+              [nextId, vn, resolvedHn, vstdate || new Date().toISOString().slice(0, 10), vsttime, primaryDiag, doctor, actorName]
+            );
+          }
+          if (has('vn_stat', 'vn', 'pdx')) {
+            await hosConn.query(`UPDATE vn_stat SET pdx = ? WHERE vn = ?`, [primaryDiag, vn]);
+          }
+          actionsApplied.push(`กำหนดวินิจฉัยหลัก (PDX: ${primaryDiag}) ใน ovstdiag/vn_stat เรียบร้อย`);
+        }
+      }
+
+      // 3. Approve Code / Authen Code
+      if (authCode && vn) {
+        let updated = false;
+        if (has('visit_pttype', 'vn', 'auth_code')) {
+          const [resVp] = await hosConn.query(`UPDATE visit_pttype SET auth_code = ? WHERE vn = ?`, [authCode, vn]);
+          if (Number((resVp as { affectedRows?: number })?.affectedRows || 0) > 0) updated = true;
+        }
+        if (has('ovst', 'vn', 'claim_code')) {
+          await hosConn.query(`UPDATE ovst SET claim_code = ? WHERE vn = ?`, [authCode, vn]);
+          updated = true;
+        }
+        if (updated) {
+          actionsApplied.push(`บันทึก Approve/Authen Code (${authCode}) เรียบร้อย`);
+        }
+      }
+
+      // 4. Manual Close Code (EP...)
+      if (closeCode && vn) {
+        if (has('visit_pttype', 'vn', 'auth_code')) {
+          await hosConn.query(
+            `UPDATE visit_pttype SET auth_code = ? WHERE vn = ? AND (auth_code IS NULL OR TRIM(auth_code) = '' OR TRIM(auth_code) NOT REGEXP '^EP')`,
+            [closeCode, vn]
+          );
+        }
+        if (has('ovst', 'vn', 'claim_code')) {
+          await hosConn.query(
+            `UPDATE ovst SET claim_code = ? WHERE vn = ? AND (claim_code IS NULL OR TRIM(claim_code) = '')`,
+            [closeCode, vn]
+          );
+        }
+        if (has('nhso_confirm_privilege', 'vn', 'nhso_authen_code', 'nhso_status')) {
+          const [ncpRows] = await hosConn.query(
+            `SELECT nhso_confirm_privilege_id FROM nhso_confirm_privilege WHERE vn = ? LIMIT 1`,
+            [vn]
+          );
+          if (Array.isArray(ncpRows) && ncpRows.length > 0) {
+            await hosConn.query(
+              `UPDATE nhso_confirm_privilege SET nhso_authen_code = ?, nhso_status = 'Y', update_datetime = NOW() WHERE vn = ?`,
+              [closeCode, vn]
+            );
+          } else {
+            await hosConn.query(
+              `INSERT INTO nhso_confirm_privilege (vn, nhso_authen_code, nhso_status, confirm_datetime, request_datetime, update_datetime, pttype)
+               VALUES (?, ?, 'Y', NOW(), NOW(), NOW(), ?)`,
+              [vn, closeCode, visitPttype || null]
+            );
+          }
+        }
+        actionsApplied.push(`บันทึกรหัสปิดสิทธิ์ (${closeCode}) เรียบร้อย`);
+      }
+
+      // 5. 24-digit Drug DID
+      if (drugDids.length > 0) {
+        let didUpdated = 0;
+        for (const d of drugDids) {
+          if (has('drugitems', 'icode', 'did')) {
+            await hosConn.query(`UPDATE drugitems SET did = ? WHERE icode = ?`, [d.did, d.icode]);
+            didUpdated += 1;
+          }
+          if (has('s_drugitems', 'icode', 'did')) {
+            await hosConn.query(`UPDATE s_drugitems SET did = ? WHERE icode = ?`, [d.did, d.icode]);
+          }
+        }
+        if (didUpdated > 0) {
+          actionsApplied.push(`บันทึกรหัสยา 24 หลัก (DID) จำนวน ${didUpdated} รายการเรียบร้อย`);
+        }
+      }
+
+      await hosConn.commit();
+      return { actionsApplied };
+    } catch (err) {
+      await hosConn.rollback();
+      throw err;
+    }
+  } finally {
+    hosConn.release();
   }
 }

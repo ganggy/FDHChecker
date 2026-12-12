@@ -132,6 +132,32 @@ export interface DailyClaimMonitorResponse {
   encounters: DailyClaimMonitorEncounter[];
 }
 
+interface AutoFixOpportunity {
+  fixType: string;
+  title: string;
+  detail: string;
+  autoFixable: boolean;
+}
+
+interface VisitQuickFixContext {
+  vn: string;
+  an: string;
+  hn: string;
+  cid: string;
+  patientName: string;
+  serviceDate: string;
+  patientType: 'OPD' | 'IPD';
+  pttype: string;
+  pttypeName: string;
+  hipdataCode: string;
+  income: number;
+  authCode: string;
+  hasCloseCode: boolean;
+  diagnoses: Array<{ icd10: string; diagtype: string; name: string }>;
+  missingDrugs: Array<{ icode: string; name: string }>;
+  autoFixOpportunities: AutoFixOpportunity[];
+}
+
 function getLocalTodayIso(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -243,6 +269,18 @@ export const DailyClaimMonitorPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<DailyClaimMonitorResponse | null>(null);
 
+  const [fixTarget, setFixTarget] = useState<DailyClaimMonitorEncounter | null>(null);
+  const [fixContext, setFixContext] = useState<VisitQuickFixContext | null>(null);
+  const [fixLoading, setFixLoading] = useState<boolean>(false);
+  const [fixSaving, setFixSaving] = useState<boolean>(false);
+  const [fixClosingEp, setFixClosingEp] = useState<boolean>(false);
+  const [fixFeedback, setFixFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [fixCid, setFixCid] = useState<string>('');
+  const [fixPrimaryDiag, setFixPrimaryDiag] = useState<string>('');
+  const [fixAuthCode, setFixAuthCode] = useState<string>('');
+  const [fixCloseCode, setFixCloseCode] = useState<string>('');
+  const [fixDrugDids, setFixDrugDids] = useState<Record<string, string>>({});
+
   const fetchOverview = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -265,6 +303,213 @@ export const DailyClaimMonitorPage: React.FC = () => {
       setLoading(false);
     }
   }, [startDate, endDate, fund, patientType]);
+
+  const loadVisitFixContext = useCallback(async (enc: DailyClaimMonitorEncounter) => {
+    setFixLoading(true);
+    try {
+      const qs = new URLSearchParams({
+        vn: enc.vn,
+        an: enc.an || '',
+        patientType: enc.patientType,
+      });
+      const res = await fetch(`/api/daily-claim-monitor/visit-fix-context?${qs.toString()}`);
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'ไม่สามารถดึงรายละเอียด Visit ได้');
+      }
+      const ctx = json.data as VisitQuickFixContext;
+      setFixContext(ctx);
+      setFixCid(ctx.cid || enc.cid || '');
+      setFixAuthCode(ctx.authCode || enc.authCode || '');
+      const primary = ctx.diagnoses.find((d) => d.diagtype === '1')?.icd10 || '';
+      setFixPrimaryDiag(primary);
+    } catch (err) {
+      setFixFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'ไม่สามารถดึงรายละเอียด Visit ได้',
+      });
+    } finally {
+      setFixLoading(false);
+    }
+  }, []);
+
+  const openQuickFixModal = (enc: DailyClaimMonitorEncounter) => {
+    setFixTarget(enc);
+    setFixContext(null);
+    setFixFeedback(null);
+    setFixCid(enc.cid || '');
+    setFixPrimaryDiag('');
+    setFixAuthCode(enc.authCode || '');
+    setFixCloseCode('');
+    setFixDrugDids({});
+    void loadVisitFixContext(enc);
+  };
+
+  const handleRunAutoFix = async () => {
+    if (!fixTarget) return;
+    setFixSaving(true);
+    setFixFeedback(null);
+    try {
+      const res = await fetch('/api/daily-claim-monitor/quick-fix', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vn: fixTarget.vn,
+          an: fixTarget.an,
+          hn: fixTarget.hn,
+          patientType: fixTarget.patientType,
+          runAutoFix: true,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'แก้ไขอัตโนมัติไม่สำเร็จ');
+      }
+      const actions: string[] = json.data?.actionsApplied || [];
+      setFixFeedback({
+        kind: 'success',
+        text: actions.length > 0
+          ? `✅ ${actions.join(' · ')}`
+          : 'ℹ️ ไม่พบรายการที่แก้ไขอัตโนมัติได้เพิ่มเติม กรุณากรอกข้อมูลในแบบฟอร์มด้านล่าง',
+      });
+      await Promise.all([loadVisitFixContext(fixTarget), fetchOverview()]);
+    } catch (err) {
+      setFixFeedback({
+        kind: 'error',
+        text: `⚠️ ${err instanceof Error ? err.message : 'แก้ไขอัตโนมัติไม่สำเร็จ'}`,
+      });
+    } finally {
+      setFixSaving(false);
+    }
+  };
+
+  const handleClosePrivilegeNow = async () => {
+    if (!fixTarget) return;
+    const effectiveCid = (fixCid || fixContext?.cid || fixTarget.cid || '').trim();
+    if (!/^\d{13}$/.test(effectiveCid)) {
+      setFixFeedback({
+        kind: 'error',
+        text: '⚠️ กรุณากรอกเลขบัตรประชาชน 13 หลักให้ถูกต้องก่อนยิงปิดสิทธิ์ NHSO (EP)',
+      });
+      return;
+    }
+    setFixClosingEp(true);
+    setFixFeedback(null);
+    try {
+      const res = await fetch('/api/daily-claim-monitor/close-privilege', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vn: fixTarget.vn,
+          cid: effectiveCid,
+          serviceDate: fixTarget.serviceDate,
+          serviceTime: fixTarget.serviceTime,
+          hipdataCode: fixTarget.hipdataCode,
+          fundGroup: fixTarget.fundGroup,
+          income: fixTarget.income,
+          paidMoney: fixTarget.paidMoney,
+          pttypeName: fixTarget.pttypeName,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'ยิงปิดสิทธิ์ NHSO ไม่สำเร็จ');
+      }
+      const code = json.data?.authen_code || json.data?.nhso_seq || '';
+      setFixFeedback({
+        kind: 'success',
+        text: `✅ ปิดสิทธิ์ NHSO สำเร็จ${code ? ` (${code})` : ''}`,
+      });
+      await Promise.all([loadVisitFixContext(fixTarget), fetchOverview()]);
+    } catch (err) {
+      setFixFeedback({
+        kind: 'error',
+        text: `⚠️ ${err instanceof Error ? err.message : 'ยิงปิดสิทธิ์ NHSO ไม่สำเร็จ'}`,
+      });
+    } finally {
+      setFixClosingEp(false);
+    }
+  };
+
+  const handleSaveQuickFix = async () => {
+    if (!fixTarget) return;
+    const origCid = (fixContext?.cid ?? fixTarget.cid ?? '').trim();
+    const origAuth = (fixContext?.authCode ?? fixTarget.authCode ?? '').trim();
+    const origDiag = (fixContext?.diagnoses.find((d) => d.diagtype === '1')?.icd10 ?? '').trim().toUpperCase();
+
+    const nextCid = fixCid.trim();
+    const nextAuth = fixAuthCode.trim();
+    const nextDiag = fixPrimaryDiag.trim().toUpperCase();
+    const nextClose = fixCloseCode.trim().toUpperCase();
+    const drugDidsPayload = Object.entries(fixDrugDids)
+      .map(([icode, did]) => ({ icode, did: did.trim() }))
+      .filter((d) => d.did.length > 0);
+
+    const payload: Record<string, unknown> = {
+      vn: fixTarget.vn,
+      an: fixTarget.an,
+      hn: fixTarget.hn,
+      patientType: fixTarget.patientType,
+    };
+    let hasChanges = false;
+    if (nextCid && nextCid !== origCid) {
+      payload.cid = nextCid;
+      hasChanges = true;
+    }
+    if (nextDiag && nextDiag !== origDiag) {
+      payload.primaryDiag = nextDiag;
+      hasChanges = true;
+    }
+    if (nextAuth && nextAuth !== origAuth) {
+      payload.authCode = nextAuth;
+      hasChanges = true;
+    }
+    if (nextClose) {
+      payload.closeCode = nextClose;
+      hasChanges = true;
+    }
+    if (drugDidsPayload.length > 0) {
+      payload.drugDids = drugDidsPayload;
+      hasChanges = true;
+    }
+
+    if (!hasChanges) {
+      setFixFeedback({
+        kind: 'error',
+        text: 'ℹ️ กรุณากรอกหรือแก้ไขข้อมูลอย่างน้อย 1 ช่องก่อนกดบันทึก',
+      });
+      return;
+    }
+
+    setFixSaving(true);
+    setFixFeedback(null);
+    try {
+      const res = await fetch('/api/daily-claim-monitor/quick-fix', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'บันทึกการแก้ไขไม่สำเร็จ');
+      }
+      const actions: string[] = json.data?.actionsApplied || [];
+      setFixFeedback({
+        kind: 'success',
+        text: actions.length > 0 ? `✅ ${actions.join(' · ')}` : '✅ บันทึกการแก้ไขเรียบร้อยแล้ว',
+      });
+      setFixCloseCode('');
+      setFixDrugDids({});
+      await Promise.all([loadVisitFixContext(fixTarget), fetchOverview()]);
+    } catch (err) {
+      setFixFeedback({
+        kind: 'error',
+        text: `⚠️ ${err instanceof Error ? err.message : 'บันทึกการแก้ไขไม่สำเร็จ'}`,
+      });
+    } finally {
+      setFixSaving(false);
+    }
+  };
 
   useEffect(() => {
     void fetchOverview();
@@ -952,6 +1197,27 @@ export const DailyClaimMonitorPage: React.FC = () => {
                             ) : (
                               <span className="text-success">ครบถ้วน</span>
                             )}
+                            <div style={{ marginTop: 6 }}>
+                              <button
+                                type="button"
+                                className="dcm-btn-small"
+                                style={
+                                  enc.issues.length > 0 || enc.stage === 'incomplete' || enc.stage === 'pending_close'
+                                    ? {
+                                        background: '#fff7ed',
+                                        borderColor: '#fb923c',
+                                        color: '#9a3412',
+                                        fontWeight: 700,
+                                      }
+                                    : undefined
+                                }
+                                onClick={() => openQuickFixModal(enc)}
+                              >
+                                {enc.issues.length > 0 || enc.stage === 'incomplete' || enc.stage === 'pending_close'
+                                  ? '🛠️ แก้ไข / เติมข้อมูล'
+                                  : '✏️ แก้ไข'}
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -1114,6 +1380,27 @@ export const DailyClaimMonitorPage: React.FC = () => {
                                   ))}
                                 </ul>
                               )}
+                              <div style={{ marginTop: 6 }}>
+                                <button
+                                  type="button"
+                                  className="dcm-btn-small"
+                                  style={
+                                    enc.issues.length > 0 || enc.stage === 'incomplete' || enc.stage === 'pending_close'
+                                      ? {
+                                          background: '#fff7ed',
+                                          borderColor: '#fb923c',
+                                          color: '#9a3412',
+                                          fontWeight: 700,
+                                        }
+                                      : undefined
+                                  }
+                                  onClick={() => openQuickFixModal(enc)}
+                                >
+                                  {enc.issues.length > 0 || enc.stage === 'incomplete' || enc.stage === 'pending_close'
+                                    ? '🛠️ แก้ไข / เติมข้อมูล'
+                                    : '✏️ แก้ไข'}
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1270,6 +1557,347 @@ export const DailyClaimMonitorPage: React.FC = () => {
             </div>
           )}
         </>
+      )}
+
+      {/* Quick-Fix & Fill Missing Claim Data Modal */}
+      {fixTarget && (
+        <div
+          onClick={() => !fixSaving && !fixClosingEp && setFixTarget(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            zIndex: 1300,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: '#ffffff',
+              borderRadius: 14,
+              width: 'min(760px, 96vw)',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              boxShadow: '0 24px 60px rgba(15, 23, 42, 0.35)',
+            }}
+          >
+            <div
+              style={{
+                padding: '14px 18px',
+                background: '#f8fafc',
+                borderBottom: '1px solid #e2e8f0',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 12,
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16, color: '#0f172a' }}>
+                  🛠️ แก้ไข / เติมข้อมูลให้ครบตามเงื่อนไขการเบิก
+                </h3>
+                <div style={{ fontSize: 12.5, color: '#475569', marginTop: 3 }}>
+                  <span className={`type-badge type-${fixTarget.patientType.toLowerCase()}`}>{fixTarget.patientType}</span>{' '}
+                  <strong>{fixTarget.an ? `AN ${fixTarget.an}` : `VN ${fixTarget.vn}`}</strong> · HN{' '}
+                  <strong>{fixTarget.hn}</strong> · {fixTarget.patientName} ·{' '}
+                  <span className={`fund-badge fund-${fixTarget.fundGroup.toLowerCase()}`}>{fixTarget.fundGroup}</span>
+                  {renderUucBadge(fixTarget)}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="dcm-btn-small"
+                disabled={fixSaving || fixClosingEp}
+                onClick={() => setFixTarget(null)}
+              >
+                ✕ ปิด
+              </button>
+            </div>
+
+            <div style={{ padding: '16px 18px', overflowY: 'auto', flex: 1 }}>
+              {fixTarget.issues.length > 0 && (
+                <div
+                  style={{
+                    background: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    borderRadius: 10,
+                    padding: '10px 14px',
+                    marginBottom: 14,
+                    fontSize: 12.5,
+                    color: '#991b1b',
+                  }}
+                >
+                  <strong>⚠️ ประเด็นที่ยังไม่สมบูรณ์:</strong>
+                  <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
+                    {fixTarget.issues.map((iss, idx) => (
+                      <li key={idx}>{iss}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {fixFeedback && (
+                <div
+                  style={{
+                    background: fixFeedback.kind === 'error' ? '#fef2f2' : '#f0fdf4',
+                    border: `1px solid ${fixFeedback.kind === 'error' ? '#fecaca' : '#bbf7d0'}`,
+                    color: fixFeedback.kind === 'error' ? '#991b1b' : '#166534',
+                    borderRadius: 10,
+                    padding: '10px 14px',
+                    marginBottom: 14,
+                    fontSize: 13,
+                  }}
+                >
+                  {fixFeedback.text}
+                </div>
+              )}
+
+              {fixLoading ? (
+                <div style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>
+                  ⏳ กำลังตรวจสอบข้อมูลใน HOSxP...
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  {fixContext && fixContext.autoFixOpportunities.length > 0 && (
+                    <div
+                      style={{
+                        background: '#eff6ff',
+                        border: '1px solid #bfdbfe',
+                        borderRadius: 10,
+                        padding: '12px 14px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <strong style={{ color: '#1e40af', fontSize: 13 }}>
+                          ⚡ พบรายการที่ระบบแก้ไขอัตโนมัติได้ ({fixContext.autoFixOpportunities.length} รายการ)
+                        </strong>
+                        <button
+                          type="button"
+                          className="dcm-btn-refresh"
+                          disabled={fixSaving || fixClosingEp}
+                          onClick={() => void handleRunAutoFix()}
+                        >
+                          {fixSaving ? '⏳ กำลังแก้ไข...' : '⚡ แก้ไขอัตโนมัติทันที'}
+                        </button>
+                      </div>
+                      <ul style={{ margin: '8px 0 0 18px', padding: 0, fontSize: 12, color: '#1e3a8a' }}>
+                        {fixContext.autoFixOpportunities.map((op, i) => (
+                          <li key={i}>
+                            <strong>{op.title}:</strong> {op.detail}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {fixTarget.patientType === 'OPD' &&
+                    (fixTarget.fundGroup === 'UCS' || fixTarget.fundGroup === 'LGO') &&
+                    !(fixContext?.hasCloseCode ?? fixTarget.hasCloseCode) && (
+                      <div
+                        style={{
+                          background: '#fffbeb',
+                          border: '1px solid #fde68a',
+                          borderRadius: 10,
+                          padding: '12px 14px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                          <div style={{ fontSize: 12.5, color: '#92400e' }}>
+                            <strong>🪪 ยังไม่มีรหัสปิดสิทธิ์ NHSO (EP)</strong>
+                            <div>สามารถกดยิงปิดสิทธิ์ NHSO อัตโนมัติ หรือกรอกรหัส EP ด้านล่าง</div>
+                          </div>
+                          <button
+                            type="button"
+                            className="dcm-btn-excel"
+                            disabled={fixClosingEp || fixSaving}
+                            onClick={() => void handleClosePrivilegeNow()}
+                          >
+                            {fixClosingEp ? '⏳ กำลังปิดสิทธิ์...' : '🪪 ยิงปิดสิทธิ์ NHSO (EP) อัตโนมัติ'}
+                          </button>
+                        </div>
+                        <div style={{ marginTop: 10 }}>
+                          <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#78350f', marginBottom: 4 }}>
+                            หรือระบุรหัสปิดสิทธิ์ (EP...) ด้วยตนเอง
+                          </label>
+                          <input
+                            type="text"
+                            value={fixCloseCode}
+                            onChange={(e) => setFixCloseCode(e.target.value)}
+                            placeholder="เช่น EP261211000123"
+                            style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #fcd34d', fontSize: 13 }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 4 }}>
+                        เลขบัตรประชาชน 13 หลัก (CID)
+                        {!/^\d{13}$/.test(fixCid.trim()) && (
+                          <span style={{ color: '#dc2626', marginLeft: 6 }}>(ขาด/ไม่ครบ 13 หลัก)</span>
+                        )}
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={13}
+                        value={fixCid}
+                        onChange={(e) => setFixCid(e.target.value)}
+                        placeholder="กรอกเลขบัตรประชาชน 13 หลัก"
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          border: `1px solid ${!/^\d{13}$/.test(fixCid.trim()) ? '#f87171' : '#cbd5e1'}`,
+                          fontSize: 13,
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 4 }}>
+                        รหัสวินิจฉัยหลัก (Primary ICD-10 / PDX)
+                        {fixTarget.mainDiagCount === 0 && (
+                          <span style={{ color: '#dc2626', marginLeft: 6 }}>(ขาดโรคหลัก)</span>
+                        )}
+                      </label>
+                      <input
+                        type="text"
+                        value={fixPrimaryDiag}
+                        onChange={(e) => setFixPrimaryDiag(e.target.value.toUpperCase())}
+                        placeholder="เช่น J00, E11.9, Z515"
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          border: `1px solid ${fixTarget.mainDiagCount === 0 && !fixPrimaryDiag.trim() ? '#f87171' : '#cbd5e1'}`,
+                          fontSize: 13,
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 4 }}>
+                        Approve Code KTB / Authen Code
+                        {fixTarget.fundGroup === 'OFC' && fixTarget.patientType === 'OPD' && !fixAuthCode.trim() && (
+                          <span style={{ color: '#dc2626', marginLeft: 6 }}>(OFC ขาด Approve Code)</span>
+                        )}
+                      </label>
+                      <input
+                        type="text"
+                        value={fixAuthCode}
+                        onChange={(e) => setFixAuthCode(e.target.value)}
+                        placeholder="กรอกรหัส Approve / Authen Code"
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          border: `1px solid ${fixTarget.fundGroup === 'OFC' && fixTarget.patientType === 'OPD' && !fixAuthCode.trim() ? '#f87171' : '#cbd5e1'}`,
+                          fontSize: 13,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {fixContext && fixContext.diagnoses.length > 0 && (
+                    <div style={{ fontSize: 12, color: '#475569' }}>
+                      <strong>รหัสโรคที่ลงไว้ใน Visit:</strong>{' '}
+                      {fixContext.diagnoses.map((d, idx) => (
+                        <span
+                          key={`${d.icd10}-${idx}`}
+                          style={{
+                            display: 'inline-block',
+                            margin: '3px 4px 0 0',
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            background: d.diagtype === '1' ? '#dbeafe' : '#f1f5f9',
+                            color: d.diagtype === '1' ? '#1e40af' : '#334155',
+                            fontWeight: d.diagtype === '1' ? 700 : 500,
+                          }}
+                        >
+                          {d.diagtype === '1' ? 'PDX ' : `Dx${d.diagtype} `}
+                          {d.icd10}
+                          {d.name ? ` (${d.name})` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {fixContext && fixContext.missingDrugs.length > 0 && (
+                    <div
+                      style={{
+                        background: '#fff7ed',
+                        border: '1px solid #fed7aa',
+                        borderRadius: 10,
+                        padding: '12px 14px',
+                      }}
+                    >
+                      <strong style={{ fontSize: 12.5, color: '#9a3412' }}>
+                        💊 ยาที่ขาดรหัส 24 หลัก (DID) — เสี่ยงติด C-565 ({fixContext.missingDrugs.length} รายการ)
+                      </strong>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                        {fixContext.missingDrugs.map((drug) => (
+                          <div
+                            key={drug.icode}
+                            style={{ display: 'grid', gridTemplateColumns: '1fr 240px', gap: 10, alignItems: 'center' }}
+                          >
+                            <div style={{ fontSize: 12.5, color: '#334155' }}>
+                              <code>{drug.icode}</code> — {drug.name}
+                            </div>
+                            <input
+                              type="text"
+                              maxLength={24}
+                              value={fixDrugDids[drug.icode] || ''}
+                              onChange={(e) =>
+                                setFixDrugDids((prev) => ({ ...prev, [drug.icode]: e.target.value }))
+                              }
+                              placeholder="รหัสยา 24 หลัก (DID)"
+                              style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #fdba74', fontSize: 12.5 }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div
+              style={{
+                padding: '12px 18px',
+                background: '#f8fafc',
+                borderTop: '1px solid #e2e8f0',
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: 8,
+              }}
+            >
+              <button
+                type="button"
+                className="dcm-btn-small"
+                disabled={fixSaving || fixClosingEp}
+                onClick={() => setFixTarget(null)}
+              >
+                ปิด
+              </button>
+              <button
+                type="button"
+                className="dcm-btn-refresh"
+                disabled={fixLoading || fixSaving || fixClosingEp}
+                onClick={() => void handleSaveQuickFix()}
+              >
+                {fixSaving ? '⏳ กำลังบันทึก...' : '💾 บันทึกการแก้ไข'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

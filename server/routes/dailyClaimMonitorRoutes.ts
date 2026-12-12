@@ -1,5 +1,9 @@
 import { Router } from 'express';
-import { getDailyClaimMonitor } from '../dailyClaimMonitorService.js';
+import {
+  applyVisitQuickFix,
+  getDailyClaimMonitor,
+  getVisitQuickFixContext,
+} from '../dailyClaimMonitorService.js';
 import { validateDateRange } from '../requestSafety.js';
 
 export const dailyClaimMonitorRouter = Router();
@@ -29,6 +33,56 @@ dailyClaimMonitorRouter.get('/overview', async (req, res) => {
     return res.status(500).json({
       success: false,
       error: error instanceof Error ? error.message : 'เกิดข้อผิดพลาดในการดึงข้อมูลมอนิเตอร์งานเคลม',
+    });
+  }
+});
+
+// GET /api/daily-claim-monitor/visit-fix-context
+dailyClaimMonitorRouter.get('/visit-fix-context', async (req, res) => {
+  try {
+    const vn = String(req.query.vn || '').trim();
+    const an = String(req.query.an || '').trim();
+    const patientType = String(req.query.patientType || 'OPD').toUpperCase() === 'IPD' ? 'IPD' : 'OPD';
+
+    const data = await getVisitQuickFixContext({ vn, an, patientType });
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error('Error loading visit quick-fix context:', error);
+    return res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ไม่สามารถดึงรายละเอียดแก้ไขของ Visit ได้',
+    });
+  }
+});
+
+// POST /api/daily-claim-monitor/quick-fix
+dailyClaimMonitorRouter.post('/quick-fix', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const actorName = String(
+      (req as any).authUser?.display_name || (req as any).authUser?.username || 'admin'
+    ).trim();
+
+    const data = await applyVisitQuickFix({
+      vn: String(body.vn || ''),
+      an: String(body.an || ''),
+      hn: String(body.hn || ''),
+      patientType: String(body.patientType || 'OPD').toUpperCase() === 'IPD' ? 'IPD' : 'OPD',
+      runAutoFix: Boolean(body.runAutoFix),
+      cid: body.cid !== undefined ? String(body.cid) : undefined,
+      primaryDiag: body.primaryDiag !== undefined ? String(body.primaryDiag) : undefined,
+      authCode: body.authCode !== undefined ? String(body.authCode) : undefined,
+      closeCode: body.closeCode !== undefined ? String(body.closeCode) : undefined,
+      drugDids: Array.isArray(body.drugDids) ? body.drugDids : undefined,
+      actorName,
+    });
+
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error('Error applying visit quick-fix:', error);
+    return res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'บันทึกการแก้ไขข้อมูลไม่สำเร็จ',
     });
   }
 });

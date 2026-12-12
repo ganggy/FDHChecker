@@ -185,7 +185,7 @@ test('classifyFundGroup and determineMonitorStage stay consistent across OFC, CS
     repStatus: '',
   });
   assert.equal(lgoPendingEp.stage, 'pending_close');
-  assert.equal(lgoPendingEp.catchupReason, 'missing_ep_close');
+  assert.equal(lgoPendingEp.catchupReason, null);
 
   // SSS does NOT require NHSO EP close or KTB Approve Code
   const sssReady = determineMonitorStage({
@@ -370,4 +370,24 @@ test('determineMonitorStage treats LGO received/stuck_his on FDH as sent via e-C
   });
   assert.equal(ofcHisMissingApprove.stage, 'incomplete');
   assert.equal(ofcHisMissingApprove.catchupReason, 'missing_ofc_approve');
+
+  // LGO is submitted via NHSO e-Claim, so unsent/incomplete LGO never enters FDH catch-up queue
+  const lgoReadyEclaim = determineMonitorStage({
+    ...baseParams,
+    fundGroup: 'LGO',
+    fdhMessage: 'ยังไม่พบข้อมูลใน FDH',
+  });
+  assert.equal(lgoReadyEclaim.stage, 'ready');
+  assert.equal(lgoReadyEclaim.stageLabel, 'พร้อมส่ง e-Claim (LGO)');
+  assert.equal(lgoReadyEclaim.catchupReason, null);
+
+  const lgoIncomplete = determineMonitorStage({
+    ...baseParams,
+    fundGroup: 'LGO',
+    diagCount: 0,
+    mainDiagCount: 0,
+    fdhMessage: '',
+  });
+  assert.equal(lgoIncomplete.stage, 'incomplete');
+  assert.equal(lgoIncomplete.catchupReason, null);
 });

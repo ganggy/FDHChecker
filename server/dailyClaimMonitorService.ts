@@ -327,7 +327,7 @@ export function determineMonitorStage(params: {
     return {
       stage: 'rep_rejected',
       stageLabel: 'ส่งไม่ผ่าน / รอแก้ไข',
-      catchupReason: params.fundGroup === 'OTHER' ? null : 'fdh_rejected',
+      catchupReason: params.fundGroup === 'OTHER' || params.fundGroup === 'LGO' ? null : 'fdh_rejected',
       issues,
     };
   }
@@ -393,7 +393,7 @@ export function determineMonitorStage(params: {
     return {
       stage: 'incomplete',
       stageLabel: 'ข้อมูลไม่ครบ / ติด Error',
-      catchupReason: 'missing_clinical',
+      catchupReason: params.fundGroup === 'LGO' ? null : 'missing_clinical',
       issues,
     };
   }
@@ -403,13 +403,27 @@ export function determineMonitorStage(params: {
     return {
       stage: 'pending_close',
       stageLabel: 'รอปิดสิทธิ์ NHSO',
-      catchupReason: 'missing_ep_close',
+      catchupReason: params.fundGroup === 'LGO' ? null : 'missing_ep_close',
       issues: [...issues, 'ยังไม่มีรหัสปิดสิทธิ์ (EP)'],
     };
   }
 
   if (hasBlockingClinicalIssue) {
-    return { stage: 'incomplete', stageLabel: 'ข้อมูลไม่ครบ / ติด Error', catchupReason: 'missing_clinical', issues };
+    return {
+      stage: 'incomplete',
+      stageLabel: 'ข้อมูลไม่ครบ / ติด Error',
+      catchupReason: params.fundGroup === 'LGO' ? null : 'missing_clinical',
+      issues,
+    };
+  }
+
+  if (params.fundGroup === 'LGO') {
+    return {
+      stage: 'ready',
+      stageLabel: 'พร้อมส่ง e-Claim (LGO)',
+      catchupReason: null,
+      issues,
+    };
   }
 
   return {

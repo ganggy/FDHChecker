@@ -90,9 +90,9 @@
 }
 
 .cch-seg button.is-active {
-  background: #0f172a;
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
   color: #ffffff;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.2);
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);
 }
 
 .cch-select,
@@ -111,7 +111,7 @@
   padding: 0 16px;
   border: none;
   border-radius: 8px;
-  background: #0f172a;
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
   color: #ffffff;
   font-size: 12.5px;
   font-weight: 700;
@@ -119,10 +119,11 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
 }
 
 .cch-btn-primary:hover {
-  background: #1e293b;
+  background: linear-gradient(135deg, #1d4ed8, #1e40af);
 }
 
 .cch-btn-primary:disabled {
@@ -461,17 +462,17 @@
 
 .cch-hub-base-box {
   width: 100%;
-  background: linear-gradient(135deg, #0f172a, #1e293b);
+  background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 52%, #2563eb 100%);
   color: #ffffff;
   border-radius: 14px;
   padding: 14px 12px;
   margin-top: 10px;
-  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.25);
+  box-shadow: 0 10px 24px rgba(30, 64, 175, 0.26);
 }
 
 .cch-hub-base-box__label {
   font-size: 11.5px;
-  color: #cbd5e1;
+  color: #dbeafe;
   font-weight: 600;
 }
 
@@ -484,7 +485,7 @@
 
 .cch-hub-base-box__sub {
   font-size: 11px;
-  color: #94a3b8;
+  color: #bfdbfe;
 }
 
 .cch-hub-reconcile-pill {
@@ -579,19 +580,17 @@
   gap: 14px;
 }
 
-/* Dark Monthly Comparison Mode (Screenshots 2 & 3) */
+/* FDH Checker Royal-Blue Monthly Comparison Theme */
 .cch-monthly-dark {
-  background: radial-gradient(circle at top right, #0f2544 0%, #071121 55%, #050b16 100%);
+  background: transparent;
   border-radius: 16px;
-  padding: 20px 22px 26px;
-  color: #e2e8f0;
-  border: 1px solid rgba(56, 189, 248, 0.22);
-  box-shadow: 0 18px 42px rgba(2, 6, 23, 0.45);
+  padding: 2px 0 12px;
+  color: #0f172a;
 }
 
 .cch-dark-hero {
-  background: rgba(15, 31, 56, 0.72);
-  border: 1px solid rgba(56, 189, 248, 0.24);
+  background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 55%, #2563eb 100%);
+  border: 1px solid #3b82f6;
   border-radius: 14px;
   padding: 16px 20px;
   display: flex;
@@ -599,11 +598,12 @@
   justify-content: space-between;
   align-items: center;
   gap: 14px;
+  box-shadow: 0 8px 22px rgba(30, 64, 175, 0.2);
 }
 
 .cch-dark-hero h2 {
   margin: 0;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 800;
   color: #ffffff;
 }
@@ -611,7 +611,7 @@
 .cch-dark-hero p {
   margin: 4px 0 12px;
   font-size: 12.5px;
-  color: #94a3b8;
+  color: #dbeafe;
 }
 
 .cch-dark-filter-row {
@@ -623,21 +623,21 @@
 
 .cch-dark-select {
   height: 32px;
-  background: #0f172a;
-  color: #f8fafc;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: #ffffff;
+  color: #1e3a8a;
+  border: 1px solid #bfdbfe;
   border-radius: 8px;
   padding: 0 10px;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .cch-preset-btn {
   padding: 5px 11px;
   border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(15, 23, 42, 0.65);
-  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  color: #eff6ff;
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
@@ -645,22 +645,27 @@
 }
 
 .cch-preset-btn:hover {
-  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(255, 255, 255, 0.25);
   color: #ffffff;
 }
 
 .cch-preset-btn.is-active {
-  background: linear-gradient(135deg, #0ea5e9, #38bdf8);
-  color: #031526;
-  border-color: #7dd3fc;
+  background: #ffffff;
+  color: #1d4ed8;
+  border-color: #ffffff;
   font-weight: 800;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
 }
 
 .cch-dark-headline {
-  margin: 14px 0;
-  font-size: 13.5px;
+  margin: 12px 0;
+  padding: 9px 14px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  font-size: 13px;
   font-weight: 600;
-  color: #cbd5e1;
+  color: #1e3a8a;
 }
 
 .cch-dark-kpis {
@@ -670,19 +675,20 @@
 }
 
 .cch-dark-kpi {
-  background: rgba(15, 31, 56, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: #ffffff;
+  border: 1px solid #dbeafe;
   border-radius: 12px;
   padding: 14px 16px;
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
   gap: 10px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
 .cch-dark-kpi__label {
   font-size: 12px;
-  color: #94a3b8;
+  color: #64748b;
   font-weight: 600;
 }
 
@@ -693,23 +699,24 @@
   line-height: 1.1;
 }
 
-.cch-dark-kpi__val.is-blue { color: #60a5fa; }
-.cch-dark-kpi__val.is-green { color: #34d399; }
-.cch-dark-kpi__val.is-cyan { color: #38bdf8; }
-.cch-dark-kpi__val.is-red { color: #fb7185; }
+.cch-dark-kpi__val.is-blue { color: #1d4ed8; }
+.cch-dark-kpi__val.is-green { color: #059669; }
+.cch-dark-kpi__val.is-cyan { color: #0284c7; }
+.cch-dark-kpi__val.is-red { color: #dc2626; }
 
 .cch-dark-kpi__sub {
   margin-top: 6px;
   font-size: 11px;
-  color: #94a3b8;
+  color: #64748b;
 }
 
 .cch-dark-panel {
-  margin-top: 14px;
-  background: rgba(15, 31, 56, 0.72);
-  border: 1px solid rgba(56, 189, 248, 0.22);
+  margin-top: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
   border-radius: 14px;
   padding: 16px 18px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
 .cch-dark-panel__head {
@@ -724,12 +731,12 @@
 .cch-dark-panel__title {
   font-size: 15px;
   font-weight: 800;
-  color: #f8fafc;
+  color: #1e3a8a;
 }
 
 .cch-dark-panel__note {
   font-size: 11.5px;
-  color: #94a3b8;
+  color: #64748b;
 }
 
 .cch-dark-legend {
@@ -737,7 +744,7 @@
   flex-wrap: wrap;
   gap: 14px;
   font-size: 12px;
-  color: #cbd5e1;
+  color: #334155;
   margin-bottom: 10px;
 }
 
@@ -745,14 +752,16 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
+  color: #0f172a;
 }
 
 .cch-dark-table th {
   text-align: right;
   padding: 10px 12px;
-  color: #94a3b8;
-  font-weight: 600;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  background: #f8fafc;
+  color: #475569;
+  font-weight: 700;
+  border-bottom: 1.5px solid #cbd5e1;
 }
 
 .cch-dark-table th:first-child {
@@ -760,9 +769,9 @@
 }
 
 .cch-dark-table td {
-  padding: 12px;
+  padding: 11px 12px;
   text-align: right;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  border-bottom: 1px solid #e2e8f0;
   vertical-align: middle;
 }
 
@@ -780,13 +789,13 @@
 }
 
 .cch-delta-pill.is-good {
-  background: rgba(16, 185, 129, 0.16);
-  color: #34d399;
+  background: #dcfce7;
+  color: #15803d;
 }
 
 .cch-delta-pill.is-bad {
-  background: rgba(244, 63, 94, 0.16);
-  color: #fb7185;
+  background: #fee2e2;
+  color: #b91c1c;
 }
 
 /* Modal */

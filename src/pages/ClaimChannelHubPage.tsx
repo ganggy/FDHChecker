@@ -775,7 +775,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                 เปรียบเทียบยอดรับบริการ ส่งเบิก ได้รับเงิน STM และติด C รายเดือน · ข้อมูลจริงจาก HOSxP และ REP/STM
               </p>
               <div className="cch-dark-filter-row">
-                <span style={{ fontSize: 12, color: '#94a3b8' }}>ปีงบ</span>
+                <span style={{ fontSize: 12, color: '#dbeafe', fontWeight: 600 }}>ปีงบ</span>
                 <select
                   className="cch-dark-select"
                   value={fiscalYear}
@@ -810,13 +810,13 @@ export const ClaimChannelHubPage: React.FC = () => {
           </div>
 
           {monthlyError && (
-            <div style={{ marginTop: 12, padding: '10px 14px', background: 'rgba(244,63,94,0.16)', border: '1px solid rgba(244,63,94,0.4)', borderRadius: 10, color: '#fda4af' }}>
+            <div style={{ marginTop: 12, padding: '10px 14px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10, color: '#b91c1c', fontSize: 13 }}>
               ❌ {monthlyError}
             </div>
           )}
 
           {loadingMonthly && !monthlyData ? (
-            <div style={{ padding: 40, textAlign: 'center', color: '#94a3b8' }}>⏳ กำลังประมวลผลข้อมูลรายเดือน...</div>
+            <div style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>⏳ กำลังประมวลผลข้อมูลรายเดือน...</div>
           ) : monthlyData && (
             <>
               <div className="cch-dark-headline">
@@ -837,7 +837,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                       เฉลี่ยเดือนละ {formatBahtSmart(Math.round(monthlyData.totals.claimedAmount / Math.max(1, monthlyData.months.length)))}
                     </div>
                   </div>
-                  <Sparkline values={monthlyData.months.map((m) => m.claimedAmount)} color="#60a5fa" />
+                  <Sparkline values={monthlyData.months.map((m) => m.claimedAmount)} color="#2563eb" />
                 </div>
 
                 <div className="cch-dark-kpi">
@@ -850,7 +850,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                       เฉลี่ยเดือนละ {formatBahtSmart(Math.round(monthlyData.totals.stmPaidAmount / Math.max(1, monthlyData.months.length)))}
                     </div>
                   </div>
-                  <Sparkline values={monthlyData.months.map((m) => m.stmPaidAmount)} color="#34d399" />
+                  <Sparkline values={monthlyData.months.map((m) => m.stmPaidAmount)} color="#059669" />
                 </div>
 
                 <div className="cch-dark-kpi">
@@ -861,7 +861,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                     </div>
                     <div className="cch-dark-kpi__sub">รวม {monthlyData.months.length} เดือน</div>
                   </div>
-                  <Sparkline values={monthlyData.months.map((m) => m.receivedPct)} color="#38bdf8" />
+                  <Sparkline values={monthlyData.months.map((m) => m.receivedPct)} color="#0284c7" />
                 </div>
 
                 <div className="cch-dark-kpi">
@@ -874,7 +874,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                       {monthlyData.totals.denyCCount.toLocaleString()} ราย
                     </div>
                   </div>
-                  <Sparkline values={monthlyData.months.map((m) => m.denyCAmount)} color="#fb7185" />
+                  <Sparkline values={monthlyData.months.map((m) => m.denyCAmount)} color="#dc2626" />
                 </div>
               </div>
 
@@ -899,12 +899,12 @@ export const ClaimChannelHubPage: React.FC = () => {
                   >
                     <defs>
                       <linearGradient id="cchBarClaim" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#60a5fa" />
-                        <stop offset="100%" stopColor="#2563eb" />
+                        <stop offset="0%" stopColor="#3b82f6" />
+                        <stop offset="100%" stopColor="#1d4ed8" />
                       </linearGradient>
                       <linearGradient id="cchBarStm" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#6ee7b7" />
-                        <stop offset="100%" stopColor="#059669" />
+                        <stop offset="0%" stopColor="#10b981" />
+                        <stop offset="100%" stopColor="#047857" />
                       </linearGradient>
                     </defs>
 
@@ -919,10 +919,10 @@ export const ClaimChannelHubPage: React.FC = () => {
                             y1={y}
                             x2={comboChart.svgW - comboChart.padR}
                             y2={y}
-                            stroke="rgba(148,163,184,0.16)"
+                            stroke="#e2e8f0"
                             strokeDasharray="3 3"
                           />
-                          <text x={comboChart.padL - 8} y={y + 4} textAnchor="end" fontSize={10.5} fill="#94a3b8">
+                          <text x={comboChart.padL - 8} y={y + 4} textAnchor="end" fontSize={10.5} fill="#64748b">
                             {t === 0 ? '0' : `${valM} ล.`}
                           </text>
                         </g>
@@ -949,7 +949,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                               width={Math.max(20, comboChart.slotW - 8)}
                               height={comboChart.plotH}
                               rx={8}
-                              fill="rgba(56,189,248,0.08)"
+                              fill="#eff6ff"
                             />
                           )}
                           <rect
@@ -966,7 +966,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                             textAnchor="middle"
                             fontSize={10}
                             fontWeight={700}
-                            fill="#93c5fd"
+                            fill="#1d4ed8"
                           >
                             {m.claimedAmount > 0 ? formatBahtSmart(m.claimedAmount).replace(' ล้าน', '') : '0'}
                           </text>
@@ -985,7 +985,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                             textAnchor="middle"
                             fontSize={10}
                             fontWeight={700}
-                            fill="#6ee7b7"
+                            fill="#047857"
                           >
                             {m.stmPaidAmount > 0 ? formatBahtSmart(m.stmPaidAmount).replace(' ล้าน', '') : '0'}
                           </text>
@@ -996,7 +996,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                             textAnchor="middle"
                             fontSize={11}
                             fontWeight={700}
-                            fill="#cbd5e1"
+                            fill="#334155"
                           >
                             {m.thaiLabel}{m.isPartialMonth ? ' (ถึงวันนี้)' : ''}
                           </text>
@@ -1017,13 +1017,13 @@ export const ClaimChannelHubPage: React.FC = () => {
                           <polyline
                             points={pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
                             fill="none"
-                            stroke="#f59e0b"
-                            strokeWidth={2}
+                            stroke="#d97706"
+                            strokeWidth={2.5}
                           />
                           {pts.map((p, idx) => (
                             <g key={idx}>
-                              <circle cx={p.x} cy={p.y} r={4} fill="#071121" stroke="#f59e0b" strokeWidth={2} />
-                              <text x={p.x} y={p.y - 8} textAnchor="middle" fontSize={10.5} fontWeight={800} fill="#fbbf24">
+                              <circle cx={p.x} cy={p.y} r={4} fill="#ffffff" stroke="#d97706" strokeWidth={2.2} />
+                              <text x={p.x} y={p.y - 8} textAnchor="middle" fontSize={10.5} fontWeight={800} fill="#b45309">
                                 {p.pct.toFixed(0)}%
                               </text>
                             </g>
@@ -1100,7 +1100,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                           </td>
                         ))}
                         <td>
-                          <strong style={{ color: '#60a5fa' }}>{formatBahtSmart(monthlyData.totals.claimedAmount)}</strong>
+                          <strong style={{ color: '#1d4ed8' }}>{formatBahtSmart(monthlyData.totals.claimedAmount)}</strong>
                           <div style={{ fontSize: 11, color: '#64748b' }}>{monthlyData.totals.claimedCount.toLocaleString()} ราย</div>
                         </td>
                       </tr>
@@ -1123,7 +1123,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                           </td>
                         ))}
                         <td>
-                          <strong style={{ color: '#34d399' }}>{formatBahtSmart(monthlyData.totals.stmPaidAmount)}</strong>
+                          <strong style={{ color: '#059669' }}>{formatBahtSmart(monthlyData.totals.stmPaidAmount)}</strong>
                           <div style={{ fontSize: 11, color: '#64748b' }}>{monthlyData.totals.stmPaidCount.toLocaleString()} ราย</div>
                         </td>
                       </tr>
@@ -1136,7 +1136,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                         </td>
                         {monthlyData.months.map((m) => (
                           <td key={m.monthKey}>
-                            <strong style={{ color: '#34d399' }}>
+                            <strong style={{ color: '#059669' }}>
                               {m.receivedPct.toFixed(1)}%{m.isRecentStmLag ? '*' : ''}
                             </strong>
                             {m.deltas.receivedPct && (
@@ -1148,7 +1148,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                             )}
                           </td>
                         ))}
-                        <td><strong style={{ color: '#38bdf8' }}>{monthlyData.totals.receivedPct.toFixed(1)}%</strong></td>
+                        <td><strong style={{ color: '#0284c7' }}>{monthlyData.totals.receivedPct.toFixed(1)}%</strong></td>
                       </tr>
 
                       {/* Row 5: ผ่านแล้ว รอเงิน */}
@@ -1200,7 +1200,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                         </td>
                         {monthlyData.months.map((m) => (
                           <td key={m.monthKey}>
-                            <strong style={{ color: '#fb7185' }}>{m.denyCAmount.toLocaleString()}</strong>
+                            <strong style={{ color: '#dc2626' }}>{m.denyCAmount.toLocaleString()}</strong>
                             <div style={{ fontSize: 11, color: '#64748b' }}>{m.denyCCount.toLocaleString()} ราย</div>
                             {m.deltas.denyCAmount && (
                               <span className={`cch-delta-pill ${m.deltas.denyCAmount.isImprovement ? 'is-good' : 'is-bad'}`}>
@@ -1210,7 +1210,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                           </td>
                         ))}
                         <td>
-                          <strong style={{ color: '#fb7185' }}>{monthlyData.totals.denyCAmount.toLocaleString()}</strong>
+                          <strong style={{ color: '#dc2626' }}>{monthlyData.totals.denyCAmount.toLocaleString()}</strong>
                           <div style={{ fontSize: 11, color: '#64748b' }}>{monthlyData.totals.denyCCount.toLocaleString()} ราย</div>
                         </td>
                       </tr>

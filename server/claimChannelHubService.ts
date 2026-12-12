@@ -560,6 +560,19 @@ async function loadHubVisits(startDate: string, endDate: string): Promise<{
       [startDate, endDate]
     );
 
+    let weightExpr = 'a.rw';
+    try {
+      const [iptAdj] = await conn.query("SHOW COLUMNS FROM ipt LIKE 'adjrw'");
+      if (Array.isArray(iptAdj) && iptAdj.length > 0) {
+        weightExpr = 'i.adjrw';
+      } else {
+        const [anAdj] = await conn.query("SHOW COLUMNS FROM an_stat LIKE 'adjrw'");
+        if (Array.isArray(anAdj) && anAdj.length > 0) {
+          weightExpr = 'a.adjrw';
+        }
+      }
+    } catch { /* fallback a.rw */ }
+
     const [ipdRowsRaw] = await conn.query(
       `SELECT i.an, COALESCE(i.vn, '') AS vn, i.hn, DATE_FORMAT(i.dchdate, '%Y-%m-%d') AS service_date,
               i.pttype, COALESCE(pt.name, '') AS pttype_name,
@@ -572,7 +585,7 @@ async function loadHubVisits(startDate: string, endDate: string): Promise<{
               COALESCE(a.pdx, '') AS pdx,
               CONCAT_WS(',', a.pdx, a.dx0, a.dx1, a.dx2, a.dx3, a.dx4, a.dx5) AS all_dx,
               COALESCE(a.income, 0) AS income,
-              COALESCE(a.adjrw, 0) AS adjrw
+              COALESCE(${weightExpr}, 0) AS adjrw
        FROM ipt i
        LEFT JOIN patient p ON p.hn = i.hn
        LEFT JOIN pttype pt ON pt.pttype = i.pttype

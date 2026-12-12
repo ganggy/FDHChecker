@@ -1,4 +1,6 @@
 import { ensureNhsoClosePrivilegeTable, getRepstmConnection, getUTFConnection } from './db.js';
+import { getCheckData } from './repositories/claims.repository.js';
+import { evaluateBillingLogic } from '../src/utils/billingUtils.js';
 import {
   hasApproveCode,
   isCashOrSelfPaidRight,
@@ -60,6 +62,9 @@ export interface DailyClaimMonitorEncounter {
   stageLabel: string;
   catchupReason: CatchupReason | null;
   issues: string[];
+  uucStatus: 'UUC1' | 'UUC2' | null;
+  uucLabel: string;
+  uucFundNotes: string[];
 }
 
 export interface DailyClaimFundSummary {
@@ -121,6 +126,8 @@ export interface DailyClaimMonitorSummary {
   missingOfcApproveCount: number;
   catchupReadyCount: number;
   missingDrugDidCount: number;
+  uuc1Count: number;
+  uuc2Count: number;
 }
 
 export interface DailyClaimMonitorResponse {
@@ -158,6 +165,49 @@ export function classifyFundGroup(hipdataCode: string, pttypeName: string, pttyp
     return { fundGroup: 'OFC', fundLabel: 'ข้าราชการ (OFC)' };
   }
   return { fundGroup: 'OTHER', fundLabel: 'ชำระเงิน / อื่นๆ' };
+}
+
+export function classifyEncounterUuc(params: {
+  patientType: 'OPD' | 'IPD';
+  checkRow?: Record<string, unknown>;
+  hipdataCode: string;
+  pttype: string;
+  pttypeName: string;
+  mainDiagCount: number;
+  hasCloseCode: boolean;
+}): {
+  uucStatus: 'UUC1' | 'UUC2' | null;
+  uucLabel: string;
+  uucFundNotes: string[];
+} {
+  if (params.patientType === 'IPD') {
+    return { uucStatus: null, uucLabel: 'ผู้ป่วยใน (IPD)', uucFundNotes: [] };
+  }
+  const sourceItem = params.checkRow
+    ? {
+        ...params.checkRow,
+        hipdata_code: params.checkRow.hipdata_code ?? params.hipdataCode,
+        fund: params.checkRow.fund ?? params.pttypeName,
+        pttype: params.checkRow.pttype ?? params.pttype,
+        serviceType: params.checkRow.serviceType ?? 'ผู้ป่วยนอก',
+        has_close: params.checkRow.has_close ?? (params.hasCloseCode ? 1 : 0),
+      }
+    : {
+        hipdata_code: params.hipdataCode,
+        fund: params.pttypeName,
+        pttype: params.pttype,
+        serviceType: 'ผู้ป่วยนอก',
+        main_diag: params.mainDiagCount > 0 ? 'Z00' : '',
+        has_close: params.hasCloseCode ? 1 : 0,
+      };
+
+  const logic = evaluateBillingLogic(sourceItem);
+  const uucStatus: 'UUC1' | 'UUC2' = logic.isUUC1 ? 'UUC1' : 'UUC2';
+  return {
+    uucStatus,
+    uucLabel: logic.billingStatusLabel || uucStatus,
+    uucFundNotes: Array.isArray(logic.matchedSpecialFundNotes) ? logic.matchedSpecialFundNotes : [],
+  };
 }
 
 export function classifyFdhMessageState(fdhStatus: string, fdhMessage: string): 'accepted' | 'rejected' | 'stuck_his' | 'no_claim' | 'unsent' {
@@ -525,6 +575,19 @@ export async function getDailyClaimMonitor(options: {
 
     const allHosRows = [...opdRows, ...ipdRows];
 
+    const checkDataByVn = new Map<string, Record<string, unknown>>();
+    if (typeFilter === 'ALL' || typeFilter === 'OPD') {
+      try {
+        const checkRows = await getCheckData(undefined, startDate, endDate);
+        for (const cr of checkRows) {
+          const vnKey = text(cr.vn);
+          if (vnKey) checkDataByVn.set(vnKey, cr);
+        }
+      } catch {
+        // Fallback to basic visit fields in classifyEncounterUuc if getCheckData fails
+      }
+    }
+
     // 3. Collect VN & AN lists to look up FDH Claim Detail & REP/STM status in repstminv
     const vnList = allHosRows.map((r) => text(r.vn)).filter(Boolean);
     const anList = allHosRows.map((r) => text(r.an)).filter(Boolean);
@@ -674,6 +737,16 @@ export async function getDailyClaimMonitor(options: {
         repStatus,
       });
 
+      const { uucStatus, uucLabel, uucFundNotes } = classifyEncounterUuc({
+        patientType,
+        checkRow: patientType === 'OPD' ? checkDataByVn.get(vn) : undefined,
+        hipdataCode,
+        pttype,
+        pttypeName,
+        mainDiagCount,
+        hasCloseCode,
+      });
+
       encounters.push({
         patientType,
         vn,
@@ -709,6 +782,9 @@ export async function getDailyClaimMonitor(options: {
         stageLabel,
         catchupReason,
         issues,
+        uucStatus,
+        uucLabel,
+        uucFundNotes,
       });
     }
 
@@ -734,6 +810,8 @@ export async function getDailyClaimMonitor(options: {
       missingOfcApproveCount: 0,
       catchupReadyCount: 0,
       missingDrugDidCount: 0,
+      uuc1Count: 0,
+      uuc2Count: 0,
     };
 
     const fundMap = new Map<string, DailyClaimFundSummary>();
@@ -745,6 +823,9 @@ export async function getDailyClaimMonitor(options: {
     for (const enc of encounters) {
       if (enc.patientType === 'OPD') summary.opdCount++;
       else summary.ipdCount++;
+
+      if (enc.uucStatus === 'UUC1') summary.uuc1Count++;
+      else if (enc.uucStatus === 'UUC2') summary.uuc2Count++;
 
       summary.totalIncome += enc.income;
       summary.totalClaimable += enc.claimableAmount;

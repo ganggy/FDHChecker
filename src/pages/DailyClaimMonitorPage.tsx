@@ -54,6 +54,9 @@ export interface DailyClaimMonitorEncounter {
   stageLabel: string;
   catchupReason: CatchupReason | null;
   issues: string[];
+  uucStatus?: 'UUC1' | 'UUC2' | null;
+  uucLabel?: string;
+  uucFundNotes?: string[];
 }
 
 export interface DailyClaimFundSummary {
@@ -115,6 +118,8 @@ export interface DailyClaimMonitorSummary {
   missingOfcApproveCount: number;
   catchupReadyCount: number;
   missingDrugDidCount: number;
+  uuc1Count?: number;
+  uuc2Count?: number;
 }
 
 export interface DailyClaimMonitorResponse {
@@ -155,6 +160,8 @@ function formatNumber(val: number | undefined | null): string {
 }
 
 function resolveCatchupUuc(enc: DailyClaimMonitorEncounter): '1' | '2' {
+  if (enc.uucStatus === 'UUC1') return '1';
+  if (enc.uucStatus === 'UUC2') return '2';
   const hip = (enc.hipdataCode || '').trim().toUpperCase();
   const pt = (enc.pttype || '').trim();
   const name = (enc.pttypeName || '').trim().toLowerCase();
@@ -170,6 +177,50 @@ function resolveCatchupUuc(enc: DailyClaimMonitorEncounter): '1' | '2' {
   return '1';
 }
 
+const renderUucBadge = (enc: DailyClaimMonitorEncounter) => {
+  if (enc.uucStatus === 'UUC1') {
+    return (
+      <span
+        title={enc.uucLabel || 'UUC1 ขอเบิก'}
+        style={{
+          marginLeft: 6,
+          padding: '1px 7px',
+          borderRadius: 999,
+          fontSize: 11,
+          fontWeight: 700,
+          background: '#dcfce7',
+          color: '#166534',
+          border: '1px solid #86efac',
+          display: 'inline-block',
+        }}
+      >
+        ✅ UUC1
+      </span>
+    );
+  }
+  if (enc.uucStatus === 'UUC2') {
+    return (
+      <span
+        title={enc.uucLabel || 'UUC2 ส่งข้อมูลไม่ขอเบิก'}
+        style={{
+          marginLeft: 6,
+          padding: '1px 7px',
+          borderRadius: 999,
+          fontSize: 11,
+          fontWeight: 700,
+          background: '#fef3c7',
+          color: '#92400e',
+          border: '1px solid #fcd34d',
+          display: 'inline-block',
+        }}
+      >
+        UUC2
+      </span>
+    );
+  }
+  return null;
+};
+
 export const DailyClaimMonitorPage: React.FC = () => {
   const todayIso = useMemo(() => getLocalTodayIso(), []);
   const [startDate, setStartDate] = useState<string>(todayIso);
@@ -180,6 +231,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'encounters' | 'catchup' | 'funds' | 'departments' | 'history'>('encounters');
   const [stageFilter, setStageFilter] = useState<string>('ALL');
+  const [uucFilter, setUucFilter] = useState<'ALL' | 'UUC1' | 'UUC2'>('ALL');
   const [catchupFilter, setCatchupFilter] = useState<string>('ALL');
   const [selectedCatchupVns, setSelectedCatchupVns] = useState<string[]>([]);
   const [submittingCatchup, setSubmittingCatchup] = useState<boolean>(false);
@@ -262,6 +314,9 @@ export const DailyClaimMonitorPage: React.FC = () => {
           return false;
         }
       }
+      if (uucFilter !== 'ALL' && enc.uucStatus !== uucFilter) {
+        return false;
+      }
       if (deptFilter !== 'ALL' && (enc.departmentCode || enc.departmentName) !== deptFilter) {
         return false;
       }
@@ -273,12 +328,15 @@ export const DailyClaimMonitorPage: React.FC = () => {
           enc.an.toLowerCase().includes(q) ||
           enc.patientName.toLowerCase().includes(q) ||
           enc.pttypeName.toLowerCase().includes(q) ||
+          (enc.uucStatus || '').toLowerCase().includes(q) ||
+          (enc.uucLabel || '').toLowerCase().includes(q) ||
+          (enc.uucFundNotes || []).some((n) => n.toLowerCase().includes(q)) ||
           enc.issues.some((i) => i.toLowerCase().includes(q));
         if (!hit) return false;
       }
       return true;
     });
-  }, [data?.encounters, stageFilter, deptFilter, searchTerm]);
+  }, [data?.encounters, stageFilter, uucFilter, deptFilter, searchTerm]);
 
   const catchupEncounters = useMemo(() => {
     if (!data?.encounters) return [];
@@ -288,6 +346,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
   const filteredCatchupEncounters = useMemo(() => {
     return catchupEncounters.filter((enc) => {
       if (catchupFilter !== 'ALL' && enc.catchupReason !== catchupFilter) return false;
+      if (uucFilter !== 'ALL' && enc.uucStatus !== uucFilter) return false;
       if (deptFilter !== 'ALL' && (enc.departmentCode || enc.departmentName) !== deptFilter) return false;
       if (searchTerm.trim()) {
         const q = searchTerm.trim().toLowerCase();
@@ -297,12 +356,15 @@ export const DailyClaimMonitorPage: React.FC = () => {
           enc.an.toLowerCase().includes(q) ||
           enc.patientName.toLowerCase().includes(q) ||
           enc.pttypeName.toLowerCase().includes(q) ||
+          (enc.uucStatus || '').toLowerCase().includes(q) ||
+          (enc.uucLabel || '').toLowerCase().includes(q) ||
+          (enc.uucFundNotes || []).some((n) => n.toLowerCase().includes(q)) ||
           enc.issues.some((i) => i.toLowerCase().includes(q));
         if (!hit) return false;
       }
       return true;
     });
-  }, [catchupEncounters, catchupFilter, deptFilter, searchTerm]);
+  }, [catchupEncounters, catchupFilter, uucFilter, deptFilter, searchTerm]);
 
   const sendableCatchupVns = useMemo(
     () =>
@@ -434,12 +496,13 @@ export const DailyClaimMonitorPage: React.FC = () => {
     const encRows = [
       [
         'ประเภท', 'วันที่รับบริการ', 'เวลา', 'VN', 'AN', 'HN', 'ชื่อ-สกุล',
-        'สิทธิ', 'กองทุน', 'จุดบริการ/แผนก', 'ยอดค่ารักษา', 'ชำระเอง', 'ยอดเบิกได้',
+        'สิทธิ', 'กองทุน', 'สถานะ UUC', 'รายละเอียด UUC', 'จุดบริการ/แผนก', 'ยอดค่ารักษา', 'ชำระเอง', 'ยอดเบิกได้',
         'ปิดสิทธิ์ EP', 'สถานะ FDH', 'สถานะ REP', 'ชดเชย REP', 'สถานะงานเคลม', 'ปัญหาที่ต้องแก้ไข'
       ],
       ...filteredEncounters.map((e) => [
         e.patientType, e.serviceDate, e.serviceTime, e.vn, e.an || '-', e.hn, e.patientName,
-        `${e.pttype} - ${e.pttypeName}`, e.fundLabel, e.departmentName, e.income, e.paidMoney, e.claimableAmount,
+        `${e.pttype} - ${e.pttypeName}`, e.fundLabel, e.uucStatus || (e.patientType === 'IPD' ? 'IPD' : '-'), e.uucLabel || '-',
+        e.departmentName, e.income, e.paidMoney, e.claimableAmount,
         e.hasCloseCode ? 'ปิดแล้ว' : 'ยังไม่ปิด', e.fdhStatus || '-', e.repStatus || '-', e.repPaidAmount,
         e.stageLabel, e.issues.join(', ') || '-'
       ]),
@@ -606,6 +669,14 @@ export const DailyClaimMonitorPage: React.FC = () => {
               <div className="kpi-num">{formatNumber(data.summary.totalCount)} <small>เคส</small></div>
               <div className="kpi-sub">
                 OPD: <strong>{formatNumber(data.summary.opdCount)}</strong> | IPD: <strong>{formatNumber(data.summary.ipdCount)}</strong>
+                {(data.summary.uuc1Count !== undefined || data.summary.uuc2Count !== undefined) && (
+                  <>
+                    <br />
+                    <span style={{ color: '#166534' }}>UUC1: <strong>{formatNumber(data.summary.uuc1Count || 0)}</strong></span>
+                    {' | '}
+                    <span style={{ color: '#92400e' }}>UUC2: <strong>{formatNumber(data.summary.uuc2Count || 0)}</strong></span>
+                  </>
+                )}
               </div>
             </div>
 
@@ -778,6 +849,12 @@ export const DailyClaimMonitorPage: React.FC = () => {
                   <option value="cash_or_other">💵 ชำระเงิน / อื่นๆ ({data.summary.cashOrOtherCount})</option>
                 </select>
 
+                <select value={uucFilter} onChange={(e) => setUucFilter(e.target.value as 'ALL' | 'UUC1' | 'UUC2')}>
+                  <option value="ALL">ทุก UUC ({data.encounters.length})</option>
+                  <option value="UUC1">✅ UUC1 ขอเบิกได้ ({data.encounters.filter((e) => e.uucStatus === 'UUC1').length})</option>
+                  <option value="UUC2">⚪ UUC2 ส่งข้อมูล/ไม่เบิก ({data.encounters.filter((e) => e.uucStatus === 'UUC2').length})</option>
+                </select>
+
                 <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
                   <option value="ALL">ทุกจุดบริการ/แผนก</option>
                   {data.departmentBreakdown.map((d) => (
@@ -830,8 +907,19 @@ export const DailyClaimMonitorPage: React.FC = () => {
                             <div>{enc.patientName}</div>
                           </td>
                           <td>
-                            <div><span className={`fund-badge fund-${enc.fundGroup.toLowerCase()}`}>{enc.fundGroup}</span></div>
+                            <div>
+                              <span className={`fund-badge fund-${enc.fundGroup.toLowerCase()}`}>{enc.fundGroup}</span>
+                              {renderUucBadge(enc)}
+                            </div>
                             <small className="text-muted">{enc.pttype} - {enc.pttypeName}</small>
+                            {enc.uucLabel && enc.patientType === 'OPD' && (
+                              <div style={{ fontSize: 11, color: enc.uucStatus === 'UUC1' ? '#15803d' : '#64748b', marginTop: 2 }}>
+                                {enc.uucLabel}
+                                {enc.uucFundNotes && enc.uucFundNotes.length > 0 && (
+                                  <span> · {enc.uucFundNotes.join(', ')}</span>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td>{enc.departmentName}</td>
                           <td className="text-right nowrap">
@@ -900,6 +988,11 @@ export const DailyClaimMonitorPage: React.FC = () => {
                   <option value="missing_ep_close">🪪 รอปิดสิทธิ์ NHSO EP ({catchupEncounters.filter((e) => e.catchupReason === 'missing_ep_close').length})</option>
                   <option value="missing_clinical">🩺 ข้อมูลคลินิก/ค่าใช้จ่ายไม่ครบ ({catchupEncounters.filter((e) => e.catchupReason === 'missing_clinical').length})</option>
                   <option value="fdh_rejected">🔴 FDH ปฏิเสธ/ไม่สมบูรณ์ ({catchupEncounters.filter((e) => e.catchupReason === 'fdh_rejected').length})</option>
+                </select>
+                <select value={uucFilter} onChange={(e) => setUucFilter(e.target.value as 'ALL' | 'UUC1' | 'UUC2')}>
+                  <option value="ALL">ทุก UUC ({catchupEncounters.length})</option>
+                  <option value="UUC1">✅ UUC1 ขอเบิกได้ ({catchupEncounters.filter((e) => e.uucStatus === 'UUC1').length})</option>
+                  <option value="UUC2">⚪ UUC2 ส่งข้อมูล/ไม่เบิก ({catchupEncounters.filter((e) => e.uucStatus === 'UUC2').length})</option>
                 </select>
                 {sendableCatchupVns.length > 0 && (
                   <button
@@ -994,11 +1087,17 @@ export const DailyClaimMonitorPage: React.FC = () => {
                             <td>
                               <div>
                                 <span className={`fund-badge fund-${enc.fundGroup.toLowerCase()}`}>{enc.fundGroup}</span>
-                                {enc.patientType === 'OPD' && resolveCatchupUuc(enc) === '2' && (
-                                  <span className="badge-warn" style={{ marginLeft: 4 }}>UUC=2</span>
-                                )}
+                                {renderUucBadge(enc)}
                               </div>
                               <small className="text-muted">{enc.pttype} - {enc.pttypeName}</small>
+                              {enc.uucLabel && enc.patientType === 'OPD' && (
+                                <div style={{ fontSize: 11, color: enc.uucStatus === 'UUC1' ? '#15803d' : '#64748b', marginTop: 2 }}>
+                                  {enc.uucLabel}
+                                  {enc.uucFundNotes && enc.uucFundNotes.length > 0 && (
+                                    <span> · {enc.uucFundNotes.join(', ')}</span>
+                                  )}
+                                </div>
+                              )}
                             </td>
                             <td className="text-right nowrap">
                               <strong>{formatCurrency(enc.income)}</strong>

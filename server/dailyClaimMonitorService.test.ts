@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyFdhMessageState, classifyFundGroup, determineMonitorStage } from './dailyClaimMonitorService.js';
+import { classifyEncounterUuc, classifyFdhMessageState, classifyFundGroup, determineMonitorStage } from './dailyClaimMonitorService.js';
 import { buildDailyWorkOverviewMessages, classifyDailyWorkVisits, type DailyWorkVisit } from './dailyWorkOverview.js';
 
 test('classifyFdhMessageState distinguishes accepted, stuck_his, no_claim, rejected, and unsent Thai statuses', () => {
@@ -225,4 +225,85 @@ test('classifyFundGroup and determineMonitorStage stay consistent across OFC, CS
   });
   assert.equal(missingDid.stage, 'incomplete');
   assert.ok(missingDid.issues.some((i) => i.includes('C-565')));
+});
+
+test('classifyEncounterUuc separates UUC1 claimable visits from UUC2 non-claimable visits', () => {
+  const ucsHerb = classifyEncounterUuc({
+    patientType: 'OPD',
+    hipdataCode: 'UCS',
+    pttype: '89',
+    pttypeName: 'บัตรทองใน CUP',
+    mainDiagCount: 1,
+    hasCloseCode: true,
+    checkRow: {
+      hipdata_code: 'UCS',
+      fund: 'บัตรทองใน CUP',
+      pttype: '89',
+      serviceType: 'ผู้ป่วยนอก',
+      main_diag: 'J00',
+      has_herb: 1,
+      has_close: 1,
+    },
+  });
+  assert.equal(ucsHerb.uucStatus, 'UUC1');
+  assert.ok(ucsHerb.uucFundNotes.some((n) => n.includes('สมุนไพร')));
+
+  const ucsOrdinary = classifyEncounterUuc({
+    patientType: 'OPD',
+    hipdataCode: 'UCS',
+    pttype: '89',
+    pttypeName: 'บัตรทองใน CUP',
+    mainDiagCount: 1,
+    hasCloseCode: true,
+    checkRow: {
+      hipdata_code: 'UCS',
+      fund: 'บัตรทองใน CUP',
+      pttype: '89',
+      serviceType: 'ผู้ป่วยนอก',
+      main_diag: 'J00',
+      has_close: 1,
+    },
+  });
+  assert.equal(ucsOrdinary.uucStatus, 'UUC2');
+  assert.equal(ucsOrdinary.uucLabel, 'UUC2 ไม่ประสงค์เบิก');
+
+  const ofc = classifyEncounterUuc({
+    patientType: 'OPD',
+    hipdataCode: 'OFC',
+    pttype: '30',
+    pttypeName: 'ข้าราชการ',
+    mainDiagCount: 1,
+    hasCloseCode: false,
+  });
+  assert.equal(ofc.uucStatus, 'UUC1');
+
+  const sss = classifyEncounterUuc({
+    patientType: 'OPD',
+    hipdataCode: 'SSS',
+    pttype: '40',
+    pttypeName: 'ประกันสังคม',
+    mainDiagCount: 1,
+    hasCloseCode: false,
+  });
+  assert.equal(sss.uucStatus, 'UUC2');
+
+  const paidInFull = classifyEncounterUuc({
+    patientType: 'OPD',
+    hipdataCode: 'A1',
+    pttype: '10',
+    pttypeName: 'ชำระเงินครบ',
+    mainDiagCount: 1,
+    hasCloseCode: false,
+  });
+  assert.equal(paidInFull.uucStatus, 'UUC2');
+
+  const ipd = classifyEncounterUuc({
+    patientType: 'IPD',
+    hipdataCode: 'UCS',
+    pttype: '89',
+    pttypeName: 'บัตรทอง',
+    mainDiagCount: 1,
+    hasCloseCode: true,
+  });
+  assert.equal(ipd.uucStatus, null);
 });

@@ -66,7 +66,8 @@ test('determineMonitorStage classifies unsent catch-up reasons accurately', () =
     fdhMessage: 'ยังไม่พบข้อมูลใน FDH',
     repStatus: '',
   });
-  assert.equal(ofcMissingApprove.catchupReason, 'missing_ofc_approve');
+  assert.equal(ofcMissingApprove.stage, 'incomplete');
+  assert.equal(ofcMissingApprove.catchupReason, null);
   assert.ok(ofcMissingApprove.issues.some((i) => i.includes('C-305')));
 
   const noClaim = determineMonitorStage({
@@ -166,7 +167,7 @@ test('classifyFundGroup and determineMonitorStage stay consistent across OFC, CS
     repStatus: '',
   });
   assert.equal(ofcPpOnly.stage, 'incomplete');
-  assert.equal(ofcPpOnly.catchupReason, 'missing_ofc_approve');
+  assert.equal(ofcPpOnly.catchupReason, null);
 
   // LGO OPD without EP close waits in pending_close and does NOT require OFC approve code
   const lgoPendingEp = determineMonitorStage({
@@ -369,7 +370,7 @@ test('determineMonitorStage treats LGO received/stuck_his on FDH as sent via e-C
     fdhMessage: 'บันทึกข้อมูลจาก his',
   });
   assert.equal(ofcHisMissingApprove.stage, 'incomplete');
-  assert.equal(ofcHisMissingApprove.catchupReason, 'missing_ofc_approve');
+  assert.equal(ofcHisMissingApprove.catchupReason, null);
 
   // LGO is submitted via NHSO e-Claim, so unsent/incomplete LGO never enters FDH catch-up queue
   const lgoReadyEclaim = determineMonitorStage({
@@ -390,4 +391,17 @@ test('determineMonitorStage treats LGO received/stuck_his on FDH as sent via e-C
   });
   assert.equal(lgoIncomplete.stage, 'incomplete');
   assert.equal(lgoIncomplete.catchupReason, null);
+
+  // OFC with valid Approve Code is submitted via CSOP/e-Claim, never enters FDH catch-up queue
+  const ofcReadyCsop = determineMonitorStage({
+    ...baseParams,
+    fundGroup: 'OFC',
+    hasCloseCode: false,
+    hasAuthCode: true,
+    authCode: '123456',
+    fdhMessage: 'ยังไม่พบข้อมูลใน FDH',
+  });
+  assert.equal(ofcReadyCsop.stage, 'ready');
+  assert.equal(ofcReadyCsop.stageLabel, 'พร้อมส่ง CSOP/e-Claim (OFC)');
+  assert.equal(ofcReadyCsop.catchupReason, null);
 });

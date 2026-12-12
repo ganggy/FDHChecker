@@ -320,6 +320,7 @@ export function determineMonitorStage(params: {
   }
 
   // Check FDH submission status (combining code/response + Thai status message)
+  const isNonFdhChannel = params.fundGroup === 'LGO' || params.fundGroup === 'OFC';
   const fdhState = classifyFdhMessageState(params.fdhStatus, params.fdhMessage || '');
   if (fdhState === 'rejected') {
     const label = params.fdhMessage || params.fdhStatus;
@@ -327,7 +328,7 @@ export function determineMonitorStage(params: {
     return {
       stage: 'rep_rejected',
       stageLabel: 'ส่งไม่ผ่าน / รอแก้ไข',
-      catchupReason: params.fundGroup === 'OTHER' || params.fundGroup === 'LGO' ? null : 'fdh_rejected',
+      catchupReason: params.fundGroup === 'OTHER' || isNonFdhChannel ? null : 'fdh_rejected',
       issues,
     };
   }
@@ -351,7 +352,15 @@ export function determineMonitorStage(params: {
         issues,
       };
     }
-    if (params.fundGroup === 'OFC' && !missingOfcApprove) {
+    if (params.fundGroup === 'OFC') {
+      if (missingOfcApprove) {
+        return {
+          stage: 'incomplete',
+          stageLabel: 'ขาด Approve Code (OFC)',
+          catchupReason: null,
+          issues,
+        };
+      }
       return {
         stage: 'sent',
         stageLabel: 'ส่งแล้ว (เบิกผ่าน CSOP/e-Claim OFC)',
@@ -384,7 +393,7 @@ export function determineMonitorStage(params: {
     return {
       stage: 'incomplete',
       stageLabel: 'ขาด Approve Code (OFC)',
-      catchupReason: 'missing_ofc_approve',
+      catchupReason: null,
       issues,
     };
   }
@@ -393,7 +402,7 @@ export function determineMonitorStage(params: {
     return {
       stage: 'incomplete',
       stageLabel: 'ข้อมูลไม่ครบ / ติด Error',
-      catchupReason: params.fundGroup === 'LGO' ? null : 'missing_clinical',
+      catchupReason: isNonFdhChannel ? null : 'missing_clinical',
       issues,
     };
   }
@@ -403,7 +412,7 @@ export function determineMonitorStage(params: {
     return {
       stage: 'pending_close',
       stageLabel: 'รอปิดสิทธิ์ NHSO',
-      catchupReason: params.fundGroup === 'LGO' ? null : 'missing_ep_close',
+      catchupReason: isNonFdhChannel ? null : 'missing_ep_close',
       issues: [...issues, 'ยังไม่มีรหัสปิดสิทธิ์ (EP)'],
     };
   }
@@ -412,7 +421,7 @@ export function determineMonitorStage(params: {
     return {
       stage: 'incomplete',
       stageLabel: 'ข้อมูลไม่ครบ / ติด Error',
-      catchupReason: params.fundGroup === 'LGO' ? null : 'missing_clinical',
+      catchupReason: isNonFdhChannel ? null : 'missing_clinical',
       issues,
     };
   }
@@ -421,6 +430,15 @@ export function determineMonitorStage(params: {
     return {
       stage: 'ready',
       stageLabel: 'พร้อมส่ง e-Claim (LGO)',
+      catchupReason: null,
+      issues,
+    };
+  }
+
+  if (params.fundGroup === 'OFC') {
+    return {
+      stage: 'ready',
+      stageLabel: 'พร้อมส่ง CSOP/e-Claim (OFC)',
       catchupReason: null,
       issues,
     };
@@ -863,7 +881,7 @@ export async function getDailyClaimMonitor(options: {
 
       if (enc.catchupReason) summary.unsentCount++;
       if (enc.catchupReason === 'stuck_his') summary.stuckHisCount++;
-      if (enc.catchupReason === 'missing_ofc_approve') summary.missingOfcApproveCount++;
+      if (enc.fundGroup === 'OFC' && enc.patientType === 'OPD' && !enc.hasAuthCode) summary.missingOfcApproveCount++;
       if (enc.catchupReason === 'ready_to_send' || enc.catchupReason === 'stuck_his') summary.catchupReadyCount++;
       if (enc.missingDrugDidCount > 0 && enc.fundGroup !== 'OTHER') summary.missingDrugDidCount++;
 

@@ -4,7 +4,7 @@ import { evaluateBillingLogic } from '../src/utils/billingUtils.js';
 import { detectRepSheetZeroFix, applyRepSheetZeroFix, type RepSheetZeroFixOpportunity } from './repSheetZeroAutoFix.js';
 import { readHospitalSchema } from './hospitalSchema.js';
 import { getNextHospitalSerial } from './hospitalDatabase.js';
-import { resolveDenyErrorExplanation } from './claimChannelHubService.js';
+import { resolveDenyErrorExplanation, isTrueDenyErrorCode } from './claimChannelHubService.js';
 import { loadErrorCatalog } from './aiErrorTools.js';
 import {
   hasApproveCode,
@@ -152,6 +152,15 @@ export interface DailyClaimMonitorResponse {
 const num = (v: unknown) => Number(v || 0) || 0;
 const text = (v: unknown) => String(v ?? '').trim();
 const yes = (v: unknown) => num(v) === 1 || String(v).toUpperCase() === 'Y';
+
+function chunkArray<T>(items: T[], size = 1000): T[][] {
+  if (items.length === 0) return [];
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
+}
 
 function extractFdhRejectNote(rawData: unknown): string {
   if (!rawData) return '';
@@ -364,7 +373,7 @@ export function determineMonitorStage(params: {
     return { stage: 'rep_rejected', stageLabel: 'ติด C / ปฏิเสธจ่าย', catchupReason: null, issues };
   }
   if (repUpper === 'PASS' || repUpper === 'PAID' || repUpper === 'A') {
-    return { stage: 'rep_passed', stageLabel: 'ผ่าน REP / ชดเชยแล้ว', catchupReason: null, issues };
+    return { stage: 'rep_passed', stageLabel: 'ผ่าน REP / ชดเชยแล้ว', catchupReason: null, issues: [] };
   }
 
   // Check FDH submission status (combining code/response + Thai status message)
@@ -699,12 +708,30 @@ export async function getDailyClaimMonitor(options: {
     }
 
     // 3. Collect VN & AN lists to look up FDH Claim Detail & REP/STM status in repstminv
-    const vnList = allHosRows.map((r) => text(r.vn)).filter(Boolean);
-    const anList = allHosRows.map((r) => text(r.an)).filter(Boolean);
+    const vnList = Array.from(new Set(allHosRows.map((r) => text(r.vn)).filter(Boolean)));
+    const anList = Array.from(new Set(allHosRows.map((r) => text(r.an)).filter(Boolean)));
 
     const fdhDetailMap = new Map<string, { status: string; sentAt: string; rejectNote: string }>();
-    const repMap = new Map<string, { status: string; paidAmount: number }>();
     const repErrorMap = new Map<string, { code: string; description: string; guide: string }>();
+
+    interface RepSourceAccum {
+      repDataPaid: number;
+      stmPaid: number;
+      importPaid: number;
+      sssPaid: number;
+      hasDeny: boolean;
+      hasAny: boolean;
+    }
+    const repSourceMap = new Map<string, RepSourceAccum>();
+    const touchRepSource = (key: string) => {
+      let cur = repSourceMap.get(key);
+      if (!cur) {
+        cur = { repDataPaid: 0, stmPaid: 0, importPaid: 0, sssPaid: 0, hasDeny: false, hasAny: false };
+        repSourceMap.set(key, cur);
+      }
+      cur.hasAny = true;
+      return cur;
+    };
 
     let errorCatalog: Record<string, { type: string; description: string; guide: string }> = {};
     try {
@@ -713,24 +740,25 @@ export async function getDailyClaimMonitor(options: {
       errorCatalog = {};
     }
 
-    if (vnList.length > 0 || anList.length > 0) {
-      // Query fdh_claim_detail_row in chunks or single query
-      const conds: string[] = [];
-      const params: string[] = [];
-      if (vnList.length > 0) {
-        conds.push(`vn IN (${vnList.map(() => '?').join(',')})`);
-        params.push(...vnList);
+    const buildVisitCondChunks = () => {
+      const chunks: Array<{ sql: string; params: string[] }> = [];
+      for (const vnChunk of chunkArray(vnList, 1000)) {
+        chunks.push({ sql: `vn IN (${vnChunk.map(() => '?').join(',')})`, params: vnChunk });
       }
-      if (anList.length > 0) {
-        conds.push(`an IN (${anList.map(() => '?').join(',')})`);
-        params.push(...anList);
+      for (const anChunk of chunkArray(anList, 1000)) {
+        chunks.push({ sql: `an IN (${anChunk.map(() => '?').join(',')})`, params: anChunk });
       }
+      return chunks;
+    };
+    const visitCondChunks = buildVisitCondChunks();
 
-      if (conds.length > 0) {
+    if (visitCondChunks.length > 0) {
+      // 3a. FDH Claim Detail (chunked)
+      for (const ch of visitCondChunks) {
         try {
           const [fdhRows] = await repConn.query(
-            `SELECT vn, an, claim_status, sent_at, raw_data FROM fdh_claim_detail_row WHERE ${conds.join(' OR ')} ORDER BY id ASC`,
-            params
+            `SELECT vn, an, claim_status, sent_at, raw_data FROM fdh_claim_detail_row WHERE ${ch.sql} ORDER BY id ASC`,
+            ch.params
           );
           if (Array.isArray(fdhRows)) {
             for (const fr of fdhRows as Record<string, unknown>[]) {
@@ -745,43 +773,186 @@ export async function getDailyClaimMonitor(options: {
         } catch {
           // Table might be empty or missing optional columns
         }
+      }
 
-        try {
-          const [repErrRows] = await repConn.query(
-            `SELECT vn, an, errorcode, verifycode, filename, raw_data
-             FROM rep_data
-             WHERE (${conds.join(' OR ')})
-               AND TRIM(COALESCE(errorcode, '')) <> ''
-             ORDER BY id DESC`,
-            params
-          );
-          if (Array.isArray(repErrRows)) {
-            for (const er of repErrRows as Record<string, unknown>[]) {
-              const key = text(er.an) ? `AN:${text(er.an)}` : `VN:${text(er.vn)}`;
-              if (repErrorMap.has(key)) continue;
-              const code = text(er.errorcode);
-              if (!code || /^CHECKCODE$/i.test(code) || /^-+$/.test(code)) continue;
-              const explained = resolveDenyErrorExplanation({
-                errorcode: code,
-                filename: text(er.filename),
-                rawData: er.raw_data,
-                catalog: errorCatalog,
-              });
-              repErrorMap.set(key, {
-                code,
-                description: explained.description,
-                guide: explained.guide,
-              });
+      // 3b. e-Claim REP table (`rep_data`) by VN/AN chunks + date-bounded fallback for blank-VN rows (e.g. OPCS/OPLGO)
+      const seenRepDataIds = new Set<number>();
+      const ingestRepDataRows = (rows: unknown) => {
+        if (!Array.isArray(rows)) return;
+        for (const er of rows as Record<string, unknown>[]) {
+          const rowId = num(er.id);
+          if (rowId > 0) {
+            if (seenRepDataIds.has(rowId)) continue;
+            seenRepDataIds.add(rowId);
+          }
+          const anVal = text(er.an);
+          const vnVal = text(er.vn);
+          const hnVal = text(er.hn);
+          const sdateVal = text(er.sdate);
+          const primaryKey = anVal ? `AN:${anVal}` : vnVal ? `VN:${vnVal}` : '';
+          const hnDateKey = !anVal && hnVal && sdateVal ? `HNDATE:${hnVal}|${sdateVal}` : '';
+          const keys = [primaryKey, hnDateKey].filter(Boolean);
+          if (keys.length === 0) continue;
+
+          const errCode = text(er.errorcode);
+          const vcode = text(er.verifycode);
+          const incomeAmt = num(er.income);
+          const paidAmt = num(er.compensated);
+          const isDeny = isTrueDenyErrorCode(errCode, incomeAmt, paidAmt, vcode);
+
+          for (const k of keys) {
+            const acc = touchRepSource(k);
+            acc.repDataPaid = Math.max(acc.repDataPaid, paidAmt);
+            if (isDeny && paidAmt <= 0) acc.hasDeny = true;
+          }
+
+          if (errCode && !/^CHECKCODE$/i.test(errCode) && !/^-+$/.test(errCode) && isDeny) {
+            const explained = resolveDenyErrorExplanation({
+              errorcode: errCode,
+              filename: text(er.filename),
+              rawData: er.raw_data,
+              catalog: errorCatalog,
+            });
+            for (const k of keys) {
+              if (!repErrorMap.has(k)) {
+                repErrorMap.set(k, {
+                  code: errCode,
+                  description: explained.description,
+                  guide: explained.guide,
+                });
+              }
             }
           }
-        } catch {
-          // ignore if rep_data columns unavailable
         }
+      };
 
+      for (const ch of visitCondChunks) {
+        try {
+          const [repDataRows] = await repConn.query(
+            `SELECT id, vn, an, hn,
+                    DATE_FORMAT(COALESCE(admdate, senddate), '%Y-%m-%d') AS sdate,
+                    errorcode, verifycode, income, compensated, filename, raw_data
+             FROM rep_data
+             WHERE ${ch.sql}
+             ORDER BY id DESC`,
+            ch.params
+          );
+          ingestRepDataRows(repDataRows);
+        } catch {
+          // ignore if rep_data unavailable
+        }
+      }
+
+      try {
+        const [repDateRows] = await repConn.query(
+          `SELECT id, vn, an, hn,
+                  DATE_FORMAT(COALESCE(admdate, senddate), '%Y-%m-%d') AS sdate,
+                  errorcode, verifycode, income, compensated, filename, raw_data
+           FROM rep_data
+           WHERE COALESCE(admdate, senddate) BETWEEN ? AND ?
+           ORDER BY id DESC`,
+          [`${startDate} 00:00:00`, `${endDate} 23:59:59`]
+        );
+        ingestRepDataRows(repDateRows);
+      } catch {
+        // ignore
+      }
+
+      // 3c. Active REP/STM statement table (`repstm_statement_data`) by VN/AN chunks + date-bounded fallback
+      const seenStmIds = new Set<number>();
+      const ingestStatementRows = (rows: unknown) => {
+        if (!Array.isArray(rows)) return;
+        for (const sr of rows as Record<string, unknown>[]) {
+          const rowId = num(sr.id);
+          if (rowId > 0) {
+            if (seenStmIds.has(rowId)) continue;
+            seenStmIds.add(rowId);
+          }
+          const anVal = text(sr.an);
+          const vnVal = text(sr.vn);
+          const hnVal = text(sr.hn);
+          const sdateVal = text(sr.sdate);
+          const primaryKey = anVal ? `AN:${anVal}` : vnVal ? `VN:${vnVal}` : '';
+          const hnDateKey = !anVal && hnVal && sdateVal ? `HNDATE:${hnVal}|${sdateVal}` : '';
+          const keys = [primaryKey, hnDateKey].filter(Boolean);
+          if (keys.length === 0) continue;
+
+          const dataType = text(sr.data_type).toUpperCase();
+          const paidAmt = num(sr.paid_amount);
+          const claimAmt = num(sr.amount || sr.invoice_amount);
+          const errCode = text(sr.errorcode);
+          const vcode = text(sr.verifycode);
+          const isDeny = Boolean(errCode) && isTrueDenyErrorCode(errCode, claimAmt, paidAmt, vcode);
+
+          for (const k of keys) {
+            const acc = touchRepSource(k);
+            if (dataType === 'STM') {
+              acc.stmPaid += paidAmt;
+            } else {
+              acc.repDataPaid = Math.max(acc.repDataPaid, paidAmt);
+            }
+            if (isDeny && paidAmt <= 0) acc.hasDeny = true;
+          }
+
+          if (errCode && !/^CHECKCODE$/i.test(errCode) && !/^-+$/.test(errCode) && isDeny) {
+            const explained = resolveDenyErrorExplanation({
+              errorcode: errCode,
+              filename: text(sr.filename),
+              rawData: sr.raw_data,
+              catalog: errorCatalog,
+            });
+            for (const k of keys) {
+              if (!repErrorMap.has(k)) {
+                repErrorMap.set(k, {
+                  code: errCode,
+                  description: explained.description,
+                  guide: explained.guide,
+                });
+              }
+            }
+          }
+        }
+      };
+
+      const activeBatchFilter = `NOT EXISTS (SELECT 1 FROM repstm_import_batch r2 WHERE r2.replaces_batch_id = repstm_statement_data.batch_id)`;
+      for (const ch of visitCondChunks) {
+        try {
+          const [stmRows] = await repConn.query(
+            `SELECT id, vn, an, hn,
+                    DATE_FORMAT(service_datetime, '%Y-%m-%d') AS sdate,
+                    data_type, errorcode, verifycode, amount, invoice_amount, paid_amount, filename, raw_data
+             FROM repstm_statement_data
+             WHERE (${ch.sql}) AND ${activeBatchFilter}
+             ORDER BY id DESC`,
+            ch.params
+          );
+          ingestStatementRows(stmRows);
+        } catch {
+          // ignore if repstm_statement_data unavailable
+        }
+      }
+
+      try {
+        const [stmDateRows] = await repConn.query(
+          `SELECT id, vn, an, hn,
+                  DATE_FORMAT(service_datetime, '%Y-%m-%d') AS sdate,
+                  data_type, errorcode, verifycode, amount, invoice_amount, paid_amount, filename, raw_data
+           FROM repstm_statement_data
+           WHERE service_datetime BETWEEN ? AND ? AND ${activeBatchFilter}
+           ORDER BY id DESC`,
+          [`${startDate} 00:00:00`, `${endDate} 23:59:59`]
+        );
+        ingestStatementRows(stmDateRows);
+      } catch {
+        // ignore
+      }
+
+      // 3d. Legacy `repstm_import_row` (chunked)
+      for (const ch of visitCondChunks) {
         try {
           const [repRows] = await repConn.query(
-            `SELECT vn, an, data_type, amount, raw_data FROM repstm_import_row WHERE ${conds.join(' OR ')} ORDER BY id ASC`,
-            params
+            `SELECT vn, an, data_type, amount, raw_data FROM repstm_import_row WHERE ${ch.sql} ORDER BY id ASC`,
+            ch.params
           );
           if (Array.isArray(repRows)) {
             for (const rr of repRows as Record<string, unknown>[]) {
@@ -794,39 +965,46 @@ export async function getDailyClaimMonitor(options: {
                 rawStr = '';
               }
               const hasErrorFlag = /"error"|ติด\s*C|ปฏิเสธ|DENY/i.test(rawStr);
-              const existing = repMap.get(key) || { status: '', paidAmount: 0 };
-              const nextPaid = existing.paidAmount + amt;
-              const nextStatus = hasErrorFlag && nextPaid <= 0 ? 'REJECT' : nextPaid > 0 ? 'PASS' : existing.status || 'PASS';
-              repMap.set(key, { status: nextStatus, paidAmount: nextPaid });
+              const acc = touchRepSource(key);
+              acc.importPaid += amt;
+              if (hasErrorFlag && amt <= 0) acc.hasDeny = true;
             }
           }
         } catch {
           // ignore
         }
+      }
 
-        // Also check sss_import_row for SSS REP
-        if (vnList.length > 0) {
-          try {
-            const [sssRows] = await repConn.query(
-              `SELECT vn, status_code, paid_amount, check_code FROM sss_import_row WHERE vn IN (${vnList.map(() => '?').join(',')})`,
-              vnList
-            );
-            if (Array.isArray(sssRows)) {
-              for (const sr of sssRows as Record<string, unknown>[]) {
-                const key = `VN:${text(sr.vn)}`;
-                const paid = num(sr.paid_amount);
-                const status = text(sr.status_code).toUpperCase();
-                const hasCheckErr = text(sr.check_code) !== '' && paid <= 0;
-                repMap.set(key, {
-                  status: status === 'R' || status === 'C' || hasCheckErr ? 'REJECT' : 'PASS',
-                  paidAmount: paid,
-                });
-              }
+      // 3e. `sss_import_row` for SSS REP (chunked)
+      for (const vnChunk of chunkArray(vnList, 1000)) {
+        try {
+          const [sssRows] = await repConn.query(
+            `SELECT vn, status_code, paid_amount, check_code FROM sss_import_row WHERE vn IN (${vnChunk.map(() => '?').join(',')})`,
+            vnChunk
+          );
+          if (Array.isArray(sssRows)) {
+            for (const sr of sssRows as Record<string, unknown>[]) {
+              const key = `VN:${text(sr.vn)}`;
+              const paid = num(sr.paid_amount);
+              const status = text(sr.status_code).toUpperCase();
+              const hasCheckErr = text(sr.check_code) !== '' && paid <= 0;
+              const acc = touchRepSource(key);
+              acc.sssPaid = Math.max(acc.sssPaid, paid);
+              if (status === 'R' || status === 'C' || hasCheckErr) acc.hasDeny = true;
             }
-          } catch {
-            // ignore
           }
+        } catch {
+          // ignore
         }
+      }
+    }
+
+    const repMap = new Map<string, { status: string; paidAmount: number }>();
+    for (const [key, acc] of repSourceMap.entries()) {
+      const paidAmount = Math.max(acc.stmPaid, acc.repDataPaid, acc.importPaid, acc.sssPaid);
+      const status = paidAmount > 0 ? 'PASS' : acc.hasDeny ? 'REJECT' : acc.hasAny ? 'PASS' : '';
+      if (status) {
+        repMap.set(key, { status, paidAmount: Math.round(paidAmount * 100) / 100 });
       }
     }
 
@@ -867,10 +1045,13 @@ export async function getDailyClaimMonitor(options: {
       const fdhDetail = fdhDetailMap.get(key);
       const fdhStatus = text(r.hos_fdh_status) || fdhDetail?.status || '';
       const fdhMessage = text(r.hos_fdh_message);
-      const repInfo = repMap.get(key);
+      const hnVal = text(r.hn);
+      const serviceDate = text(r.service_date);
+      const hnDateKey = hnVal && serviceDate ? `HNDATE:${hnVal}|${serviceDate}` : '';
+      const repInfo = repMap.get(key) || (patientType === 'OPD' && hnDateKey ? repMap.get(hnDateKey) : undefined);
       const repStatus = repInfo?.status || '';
       const repPaidAmount = repInfo?.paidAmount || 0;
-      const repErr = repErrorMap.get(key);
+      const repErr = repErrorMap.get(key) || (patientType === 'OPD' && hnDateKey ? repErrorMap.get(hnDateKey) : undefined);
 
       const baseStage = determineMonitorStage({
         fundGroup,
@@ -1029,7 +1210,9 @@ export async function getDailyClaimMonitor(options: {
 
       if (enc.catchupReason) summary.unsentCount++;
       if (enc.catchupReason === 'stuck_his') summary.stuckHisCount++;
-      if (enc.fundGroup === 'OFC' && enc.patientType === 'OPD' && !enc.hasAuthCode) summary.missingOfcApproveCount++;
+      if (enc.fundGroup === 'OFC' && enc.patientType === 'OPD' && !enc.hasAuthCode && enc.stage !== 'rep_passed') {
+        summary.missingOfcApproveCount++;
+      }
       if (enc.catchupReason === 'ready_to_send' || enc.catchupReason === 'stuck_his') summary.catchupReadyCount++;
       if (enc.missingDrugDidCount > 0 && enc.fundGroup !== 'OTHER') summary.missingDrugDidCount++;
 

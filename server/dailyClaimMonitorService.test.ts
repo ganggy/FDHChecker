@@ -442,3 +442,26 @@ test('validateQuickFixInput validates CID, ICD-10, Approve Code, EP code, and 24
   const badDid = validateQuickFixInput({ drugDids: [{ icode: '1000001', did: '12345' }] });
   assert.equal(badDid.ok, false);
 });
+
+test('determineMonitorStage clears stale pre-claim warnings when visit is already rep_passed', () => {
+  const ofcPaidWithoutAuth = determineMonitorStage({
+    fundGroup: 'OFC',
+    patientType: 'OPD',
+    income: 830,
+    cid: '1234567890123',
+    diagCount: 1,
+    mainDiagCount: 1,
+    chargeCount: 2,
+    hasCloseCode: false,
+    hasAuthCode: false,
+    authCode: '',
+    closeStatus: '',
+    fdhStatus: '',
+    fdhMessage: '',
+    repStatus: 'PASS',
+  });
+  assert.equal(ofcPaidWithoutAuth.stage, 'rep_passed');
+  assert.equal(ofcPaidWithoutAuth.stageLabel, 'ผ่าน REP / ชดเชยแล้ว');
+  assert.equal(ofcPaidWithoutAuth.catchupReason, null);
+  assert.equal(ofcPaidWithoutAuth.issues.length, 0);
+});

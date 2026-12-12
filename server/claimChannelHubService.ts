@@ -780,9 +780,11 @@ async function loadHubVisits(startDate: string, endDate: string): Promise<{
 export function isTrueDenyErrorCode(
   errorcode: string,
   claimedAmount: number,
-  paidAmount = 0
+  paidAmount = 0,
+  verifycode = ''
 ): boolean {
   if (paidAmount > 0 || claimedAmount <= 0) return false;
+  if (String(verifycode || '').trim().toUpperCase() === 'A') return false;
   const raw = String(errorcode || '').trim();
   if (!raw || /^(?:-|0+|checkcode)$/i.test(raw)) return false;
   const tokens = raw
@@ -814,7 +816,8 @@ async function loadRepstmRecords(startDate: string, endDate: string): Promise<Re
               DATE_FORMAT(${effectiveStmDateSql}, '%Y-%m') AS mkey,
               COALESCE(amount, 0) AS amount,
               COALESCE(paid_amount, 0) AS paid_amount,
-              COALESCE(errorcode, '') AS errorcode
+              COALESCE(errorcode, '') AS errorcode,
+              COALESCE(verifycode, '') AS verifycode
        FROM repstm_statement_data
        WHERE NOT EXISTS (
          SELECT 1 FROM repstm_import_batch replacement
@@ -830,7 +833,8 @@ async function loadRepstmRecords(startDate: string, endDate: string): Promise<Re
               DATE_FORMAT(COALESCE(admdate, senddate, created_at), '%Y-%m') AS mkey,
               COALESCE(income, 0) AS amount,
               COALESCE(compensated, 0) AS paid_amount,
-              COALESCE(errorcode, '') AS errorcode
+              COALESCE(errorcode, '') AS errorcode,
+              COALESCE(verifycode, '') AS verifycode
        FROM rep_data
        WHERE COALESCE(admdate, senddate, created_at) BETWEEN ? AND ?`,
       [`${startDate} 00:00:00`, `${endDate} 23:59:59`]
@@ -843,10 +847,11 @@ async function loadRepstmRecords(startDate: string, endDate: string): Promise<Re
       const dt = String(r.data_type || '').toUpperCase();
       const err = String(r.errorcode || '').trim();
       if (/^checkcode$/i.test(err)) continue;
+      const vcode = String(r.verifycode || '').trim().toUpperCase();
       const paid = Number(r.paid_amount || 0);
       const amt = Number(r.amount || 0);
-      const deny = dt === 'REP' && isTrueDenyErrorCode(err, amt, paid);
-      const passed = dt === 'REP' && !deny && (paid > 0 || !err || /^(?:-|0+|(?:W\d+)(?:[,\s]+W\d+)*)$/i.test(err));
+      const deny = dt === 'REP' && isTrueDenyErrorCode(err, amt, paid, vcode);
+      const passed = dt === 'REP' && !deny && (vcode === 'A' || paid > 0 || !err || /^(?:-|0+|(?:W\d+)(?:[,\s]+W\d+)*)$/i.test(err));
       records.push({
         monthKey: mkey,
         keyCode: String(r.kcode || ''),
@@ -863,10 +868,11 @@ async function loadRepstmRecords(startDate: string, endDate: string): Promise<Re
       if (!/^\d{4}-\d{2}$/.test(mkey)) continue;
       const err = String(r.errorcode || '').trim();
       if (/^checkcode$/i.test(err)) continue;
+      const vcode = String(r.verifycode || '').trim().toUpperCase();
       const amt = Number(r.amount || 0);
       const paid = Number(r.paid_amount || 0);
-      const deny = isTrueDenyErrorCode(err, amt, paid);
-      const passed = !deny && (paid > 0 || !err || /^(?:-|0+|(?:W\d+)(?:[,\s]+W\d+)*)$/i.test(err));
+      const deny = isTrueDenyErrorCode(err, amt, paid, vcode);
+      const passed = !deny && (vcode === 'A' || paid > 0 || !err || /^(?:-|0+|(?:W\d+)(?:[,\s]+W\d+)*)$/i.test(err));
       records.push({
         monthKey: mkey,
         keyCode: String(r.kcode || ''),
@@ -1253,6 +1259,7 @@ export async function getClaimDenyCDrilldown(params: {
               DATE_FORMAT(COALESCE(admdate, senddate, created_at), '%Y-%m-%d') AS service_date,
               COALESCE(maininscl, '') AS maininscl,
               COALESCE(errorcode, '') AS errorcode,
+              COALESCE(verifycode, '') AS verifycode,
               COALESCE(income, 0) AS income,
               COALESCE(compensated, 0) AS compensated,
               COALESCE(filename, '') AS filename
@@ -1293,10 +1300,11 @@ export async function getClaimDenyCDrilldown(params: {
     for (const r of repRows as Array<Record<string, unknown>>) {
       const code = String(r.visit_code || '').trim();
       const err = String(r.errorcode || '').trim();
+      const vcode = String(r.verifycode || '').trim();
       const amt = Number(r.income || 0);
       const paid = Number(r.compensated || 0);
       if (!code || stmPaidKeys.has(code)) continue;
-      if (!isTrueDenyErrorCode(err, amt, paid)) continue;
+      if (!isTrueDenyErrorCode(err, amt, paid, vcode)) continue;
 
       const prev = dedup.get(code);
       if (!prev || amt > prev.claimedAmount) {

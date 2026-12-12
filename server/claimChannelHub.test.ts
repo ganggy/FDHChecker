@@ -123,6 +123,8 @@ test('isTrueDenyErrorCode excludes W* warnings, CheckCode headers, 0-baht rows, 
   assert.equal(isTrueDenyErrorCode('S01,T02', 0, 0), false);
   assert.equal(isTrueDenyErrorCode('832,837', 5000, 1200), false);
   assert.equal(isTrueDenyErrorCode('832,837', 664644, 0), true);
+  assert.equal(isTrueDenyErrorCode('832,837', 22250.25, 0, 'A'), false);
+  assert.equal(isTrueDenyErrorCode('251,837', 7806, 0, 'C'), true);
   assert.equal(isTrueDenyErrorCode('565', 146398, 0), true);
   assert.equal(isTrueDenyErrorCode('W05,832', 4500, 0), true);
 });

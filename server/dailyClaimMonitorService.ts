@@ -1773,19 +1773,41 @@ export async function applyVisitQuickFix(params: {
         }
         if (has('nhso_confirm_privilege', 'vn', 'nhso_authen_code', 'nhso_status')) {
           const [ncpRows] = await hosConn.query(
-            `SELECT nhso_confirm_privilege_id FROM nhso_confirm_privilege WHERE vn = ? LIMIT 1`,
+            `SELECT 1 FROM nhso_confirm_privilege WHERE vn = ? LIMIT 1`,
             [vn]
           );
           if (Array.isArray(ncpRows) && ncpRows.length > 0) {
+            const setCols = ['nhso_authen_code = ?', `nhso_status = 'Y'`];
+            if (has('nhso_confirm_privilege', 'update_datetime')) setCols.push('update_datetime = NOW()');
+            if (has('nhso_confirm_privilege', 'confirm_datetime')) setCols.push('confirm_datetime = NOW()');
             await hosConn.query(
-              `UPDATE nhso_confirm_privilege SET nhso_authen_code = ?, nhso_status = 'Y', update_datetime = NOW() WHERE vn = ?`,
+              `UPDATE nhso_confirm_privilege SET ${setCols.join(', ')} WHERE vn = ?`,
               [closeCode, vn]
             );
           } else {
+            const cols = ['vn', 'nhso_authen_code', 'nhso_status'];
+            const vals = ['?', '?', `'Y'`];
+            const insParams: Array<string | null> = [vn, closeCode];
+            if (has('nhso_confirm_privilege', 'confirm_datetime')) {
+              cols.push('confirm_datetime');
+              vals.push('NOW()');
+            }
+            if (has('nhso_confirm_privilege', 'request_datetime')) {
+              cols.push('request_datetime');
+              vals.push('NOW()');
+            }
+            if (has('nhso_confirm_privilege', 'update_datetime')) {
+              cols.push('update_datetime');
+              vals.push('NOW()');
+            }
+            if (has('nhso_confirm_privilege', 'pttype')) {
+              cols.push('pttype');
+              vals.push('?');
+              insParams.push(visitPttype || null);
+            }
             await hosConn.query(
-              `INSERT INTO nhso_confirm_privilege (vn, nhso_authen_code, nhso_status, confirm_datetime, request_datetime, update_datetime, pttype)
-               VALUES (?, ?, 'Y', NOW(), NOW(), NOW(), ?)`,
-              [vn, closeCode, visitPttype || null]
+              `INSERT INTO nhso_confirm_privilege (${cols.join(', ')}) VALUES (${vals.join(', ')})`,
+              insParams
             );
           }
         }

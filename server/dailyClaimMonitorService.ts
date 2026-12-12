@@ -343,6 +343,14 @@ export function determineMonitorStage(params: {
   }
 
   if (fdhState === 'stuck_his') {
+    if (params.fundGroup === 'LGO') {
+      return {
+        stage: 'sent',
+        stageLabel: 'ส่งแล้ว (เบิกผ่าน e-Claim LGO)',
+        catchupReason: null,
+        issues,
+      };
+    }
     if (!issues.includes('ค้างสถานะ: บันทึกข้อมูลจาก his (ยังไม่ส่งถึง FDH)')) {
       issues.push('ค้างสถานะ: บันทึกข้อมูลจาก his (ยังไม่ถึงขั้น สปสช.รับข้อมูล)');
     }

@@ -307,3 +307,44 @@ test('classifyEncounterUuc separates UUC1 claimable visits from UUC2 non-claimab
   });
   assert.equal(ipd.uucStatus, null);
 });
+
+test('determineMonitorStage treats LGO received/stuck_his on FDH as sent via e-Claim LGO while keeping UCS stuck_his in catch-up', () => {
+  const baseParams = {
+    patientType: 'OPD' as const,
+    income: 650,
+    cid: '1234567890123',
+    diagCount: 1,
+    mainDiagCount: 1,
+    chargeCount: 2,
+    hasCloseCode: true,
+    hasAuthCode: true,
+    closeStatus: 'Y',
+    fdhStatus: '',
+    repStatus: '',
+  };
+
+  const lgoHis = determineMonitorStage({
+    ...baseParams,
+    fundGroup: 'LGO',
+    fdhMessage: 'บันทึกข้อมูลจาก his',
+  });
+  assert.equal(lgoHis.stage, 'sent');
+  assert.equal(lgoHis.stageLabel, 'ส่งแล้ว (เบิกผ่าน e-Claim LGO)');
+  assert.equal(lgoHis.catchupReason, null);
+
+  const lgoReceived = determineMonitorStage({
+    ...baseParams,
+    fundGroup: 'LGO',
+    fdhStatus: 'received (บันทึกข้อมูลจาก his)',
+    fdhMessage: 'received (บันทึกข้อมูลจาก his)',
+  });
+  assert.equal(lgoReceived.stage, 'sent');
+  assert.equal(lgoReceived.catchupReason, null);
+
+  const ucsHis = determineMonitorStage({
+    ...baseParams,
+    fundGroup: 'UCS',
+    fdhMessage: 'บันทึกข้อมูลจาก his',
+  });
+  assert.equal(ucsHis.catchupReason, 'stuck_his');
+});

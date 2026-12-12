@@ -57,6 +57,9 @@ export interface DailyClaimMonitorEncounter {
   uucStatus?: 'UUC1' | 'UUC2' | null;
   uucLabel?: string;
   uucFundNotes?: string[];
+  repErrorCode?: string;
+  repErrorDescription?: string;
+  repErrorGuide?: string;
 }
 
 export interface DailyClaimFundSummary {
@@ -251,6 +254,40 @@ const renderUucBadge = (enc: DailyClaimMonitorEncounter) => {
     );
   }
   return null;
+};
+
+const renderRepErrorBlock = (enc: DailyClaimMonitorEncounter) => {
+  if (!enc.repErrorCode && !enc.repErrorDescription) return null;
+  return (
+    <div
+      style={{
+        marginTop: 5,
+        padding: '5px 8px',
+        borderRadius: 6,
+        background: '#fef2f2',
+        border: '1px solid #fecaca',
+        fontSize: 11.5,
+        lineHeight: 1.45,
+        color: '#991b1b',
+      }}
+    >
+      {enc.repErrorCode && (
+        <div>
+          <strong>รหัส Error:</strong> <code>{enc.repErrorCode}</code>
+        </div>
+      )}
+      {enc.repErrorDescription && (
+        <div>
+          <strong>ติดอะไร:</strong> {enc.repErrorDescription}
+        </div>
+      )}
+      {enc.repErrorGuide && (
+        <div style={{ color: '#b45309', marginTop: 2 }}>
+          <strong>แนวทางแก้ไข:</strong> {enc.repErrorGuide}
+        </div>
+      )}
+    </div>
+  );
 };
 
 export const DailyClaimMonitorPage: React.FC = () => {
@@ -1282,6 +1319,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
                             ) : (
                               <span className="text-success">ครบถ้วน</span>
                             )}
+                            {renderRepErrorBlock(enc)}
                             <div style={{ marginTop: 6 }}>
                               <button
                                 type="button"
@@ -1465,6 +1503,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
                                   ))}
                                 </ul>
                               )}
+                              {renderRepErrorBlock(enc)}
                               <div style={{ marginTop: 6 }}>
                                 <button
                                   type="button"
@@ -1706,7 +1745,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
             </div>
 
             <div style={{ padding: '16px 18px', overflowY: 'auto', flex: 1 }}>
-              {fixTarget.issues.length > 0 && (
+              {(fixTarget.issues.length > 0 || fixTarget.repErrorCode || fixTarget.repErrorDescription) && (
                 <div
                   style={{
                     background: '#fef2f2',
@@ -1718,12 +1757,15 @@ export const DailyClaimMonitorPage: React.FC = () => {
                     color: '#991b1b',
                   }}
                 >
-                  <strong>⚠️ ประเด็นที่ยังไม่สมบูรณ์:</strong>
-                  <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
-                    {fixTarget.issues.map((iss, idx) => (
-                      <li key={idx}>{iss}</li>
-                    ))}
-                  </ul>
+                  <strong>⚠️ ประเด็นที่ยังไม่สมบูรณ์ / สาเหตุที่ไม่ผ่าน:</strong>
+                  {fixTarget.issues.length > 0 && (
+                    <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
+                      {fixTarget.issues.map((iss, idx) => (
+                        <li key={idx}>{iss}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {renderRepErrorBlock(fixTarget)}
                 </div>
               )}
 

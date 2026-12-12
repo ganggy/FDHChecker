@@ -4,6 +4,8 @@ import { evaluateBillingLogic } from '../src/utils/billingUtils.js';
 import { detectRepSheetZeroFix, applyRepSheetZeroFix, type RepSheetZeroFixOpportunity } from './repSheetZeroAutoFix.js';
 import { readHospitalSchema } from './hospitalSchema.js';
 import { getNextHospitalSerial } from './hospitalDatabase.js';
+import { resolveDenyErrorExplanation } from './claimChannelHubService.js';
+import { loadErrorCatalog } from './aiErrorTools.js';
 import {
   hasApproveCode,
   isCashOrSelfPaidRight,
@@ -68,6 +70,9 @@ export interface DailyClaimMonitorEncounter {
   uucStatus: 'UUC1' | 'UUC2' | null;
   uucLabel: string;
   uucFundNotes: string[];
+  repErrorCode?: string;
+  repErrorDescription?: string;
+  repErrorGuide?: string;
 }
 
 export interface DailyClaimFundSummary {
@@ -147,6 +152,45 @@ const num = (v: unknown) => Number(v || 0) || 0;
 const text = (v: unknown) => String(v ?? '').trim();
 const yes = (v: unknown) => num(v) === 1 || String(v).toUpperCase() === 'Y';
 
+function extractFdhRejectNote(rawData: unknown): string {
+  if (!rawData) return '';
+  let obj: Record<string, unknown> | null = null;
+  if (typeof rawData === 'object' && !Array.isArray(rawData)) {
+    obj = rawData as Record<string, unknown>;
+  } else {
+    const s = String(rawData).trim();
+    if (s.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(s);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          obj = parsed as Record<string, unknown>;
+        }
+      } catch {
+        obj = null;
+      }
+    }
+  }
+  if (!obj) return '';
+  const keys = [
+    'หมายเหตุ',
+    'สาเหตุ',
+    'เหตุผล',
+    'reject_reason',
+    'error_msg',
+    'error_desc',
+    'รายละเอียด',
+    'status_message',
+    'message',
+  ];
+  for (const k of keys) {
+    const val = text(obj[k]);
+    if (val && val !== '-' && val !== 'ปฏิเสธ') {
+      return val;
+    }
+  }
+  return '';
+}
+
 export function classifyFundGroup(hipdataCode: string, pttypeName: string, pttype?: string): {
   fundGroup: 'UCS' | 'OFC' | 'SSS' | 'LGO' | 'OTHER';
   fundLabel: string;
@@ -182,6 +226,9 @@ export function classifyEncounterUuc(params: {
   uucStatus: 'UUC1' | 'UUC2' | null;
   uucLabel: string;
   uucFundNotes: string[];
+  repErrorCode?: string;
+  repErrorDescription?: string;
+  repErrorGuide?: string;
 } {
   if (params.patientType === 'IPD') {
     return { uucStatus: null, uucLabel: 'ผู้ป่วยใน (IPD)', uucFundNotes: [] };
@@ -643,8 +690,16 @@ export async function getDailyClaimMonitor(options: {
     const vnList = allHosRows.map((r) => text(r.vn)).filter(Boolean);
     const anList = allHosRows.map((r) => text(r.an)).filter(Boolean);
 
-    const fdhDetailMap = new Map<string, { status: string; sentAt: string }>();
+    const fdhDetailMap = new Map<string, { status: string; sentAt: string; rejectNote: string }>();
     const repMap = new Map<string, { status: string; paidAmount: number }>();
+    const repErrorMap = new Map<string, { code: string; description: string; guide: string }>();
+
+    let errorCatalog: Record<string, { type: string; description: string; guide: string }> = {};
+    try {
+      errorCatalog = loadErrorCatalog();
+    } catch {
+      errorCatalog = {};
+    }
 
     if (vnList.length > 0 || anList.length > 0) {
       // Query fdh_claim_detail_row in chunks or single query
@@ -662,7 +717,7 @@ export async function getDailyClaimMonitor(options: {
       if (conds.length > 0) {
         try {
           const [fdhRows] = await repConn.query(
-            `SELECT vn, an, claim_status, sent_at FROM fdh_claim_detail_row WHERE ${conds.join(' OR ')} ORDER BY id ASC`,
+            `SELECT vn, an, claim_status, sent_at, raw_data FROM fdh_claim_detail_row WHERE ${conds.join(' OR ')} ORDER BY id ASC`,
             params
           );
           if (Array.isArray(fdhRows)) {
@@ -671,11 +726,44 @@ export async function getDailyClaimMonitor(options: {
               fdhDetailMap.set(key, {
                 status: text(fr.claim_status),
                 sentAt: text(fr.sent_at),
+                rejectNote: extractFdhRejectNote(fr.raw_data),
               });
             }
           }
         } catch {
           // Table might be empty or missing optional columns
+        }
+
+        try {
+          const [repErrRows] = await repConn.query(
+            `SELECT vn, an, errorcode, verifycode, filename, raw_data
+             FROM rep_data
+             WHERE (${conds.join(' OR ')})
+               AND TRIM(COALESCE(errorcode, '')) <> ''
+             ORDER BY id DESC`,
+            params
+          );
+          if (Array.isArray(repErrRows)) {
+            for (const er of repErrRows as Record<string, unknown>[]) {
+              const key = text(er.an) ? `AN:${text(er.an)}` : `VN:${text(er.vn)}`;
+              if (repErrorMap.has(key)) continue;
+              const code = text(er.errorcode);
+              if (!code || /^CHECKCODE$/i.test(code) || /^-+$/.test(code)) continue;
+              const explained = resolveDenyErrorExplanation({
+                errorcode: code,
+                filename: text(er.filename),
+                rawData: er.raw_data,
+                catalog: errorCatalog,
+              });
+              repErrorMap.set(key, {
+                code,
+                description: explained.description,
+                guide: explained.guide,
+              });
+            }
+          }
+        } catch {
+          // ignore if rep_data columns unavailable
         }
 
         try {
@@ -770,8 +858,9 @@ export async function getDailyClaimMonitor(options: {
       const repInfo = repMap.get(key);
       const repStatus = repInfo?.status || '';
       const repPaidAmount = repInfo?.paidAmount || 0;
+      const repErr = repErrorMap.get(key);
 
-      const { stage, stageLabel, catchupReason, issues } = determineMonitorStage({
+      const baseStage = determineMonitorStage({
         fundGroup,
         patientType,
         income,
@@ -797,6 +886,39 @@ export async function getDailyClaimMonitor(options: {
         mainDiagCount,
         hasCloseCode,
       });
+
+      let stage = baseStage.stage;
+      let stageLabel = baseStage.stageLabel;
+      let catchupReason = baseStage.catchupReason;
+      let issues = [...baseStage.issues];
+
+      const repErrorCode = repErr?.code || undefined;
+      const repErrorDescription = repErr?.description || fdhDetail?.rejectNote || undefined;
+      const repErrorGuide = repErr?.guide || undefined;
+
+      if ((stage === 'rep_rejected' || catchupReason === 'fdh_rejected') && repErrorDescription) {
+        const line = repErrorCode ? `รหัส ${repErrorCode}: ${repErrorDescription}` : `สาเหตุ: ${repErrorDescription}`;
+        if (!issues.includes(line)) {
+          issues.push(line);
+        }
+      }
+
+      if (
+        patientType === 'OPD' &&
+        fundGroup === 'UCS' &&
+        uucStatus === 'UUC1' &&
+        fdhMessage.includes('ไม่ประสงค์เบิกสปสช') &&
+        stage !== 'rep_passed'
+      ) {
+        issues = issues.filter((i) => !i.includes('FDH แจ้งไม่ผ่าน: ไม่ประสงค์เบิกสปสช'));
+        const uucNote = 'เคยส่งเป็น ไม่ประสงค์เบิกสปสช. (UUC2) — เคสนี้เป็น UUC1 สามารถติ๊กส่งใหม่เป็น UUC1 ได้';
+        if (!issues.includes(uucNote)) {
+          issues.push(uucNote);
+        }
+        stage = 'ready';
+        stageLabel = 'เคยส่ง UUC2 (ส่งใหม่เป็น UUC1 ได้)';
+        catchupReason = 'ready_to_send';
+      }
 
       encounters.push({
         patientType,
@@ -836,6 +958,9 @@ export async function getDailyClaimMonitor(options: {
         uucStatus,
         uucLabel,
         uucFundNotes,
+        ...(repErrorCode ? { repErrorCode } : {}),
+        ...(repErrorDescription ? { repErrorDescription } : {}),
+        ...(repErrorGuide ? { repErrorGuide } : {}),
       });
     }
 

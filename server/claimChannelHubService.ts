@@ -10,6 +10,7 @@
 import { ensureRepstmTables } from './db/schema.js';
 import { getRepstmConnection, getUTFConnection } from './db/connection.js';
 import { readHospitalIdentity } from './siteProfile.js';
+import { loadErrorCatalog } from './aiErrorTools.js';
 
 export type ClaimChannelGroupKey = 'dmis' | 'national' | 'eclaim' | 'files43' | 'platforms';
 
@@ -1241,6 +1242,118 @@ export async function getClaimMonthlyComparison(params: {
   };
 }
 
+function parseRawRepObject(rawValue: unknown): Record<string, unknown> | null {
+  if (!rawValue) return null;
+  if (typeof rawValue === 'object' && !Array.isArray(rawValue)) {
+    return rawValue as Record<string, unknown>;
+  }
+  const str = String(rawValue).trim();
+  if (!str || !str.startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(str);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractRawRepErrorDescription(rawValue: unknown): string {
+  const obj = parseRawRepObject(rawValue);
+  if (!obj) return '';
+  const candidates = [
+    obj['รายละเอียดข้อผิดพลาด'],
+    obj['error_desc'],
+    obj['errorDesc'],
+    obj['เหตุผลที่ไม่ชดเชย'],
+    obj['error_msg'],
+  ];
+  for (const val of candidates) {
+    const text = String(val ?? '').trim();
+    if (text && text !== '-') return text;
+  }
+  return '';
+}
+
+export function resolveDenyErrorExplanation(params: {
+  errorcode: string;
+  filename?: string;
+  rawData?: unknown;
+  catalog?: Record<string, { type: string; description: string; guide: string }>;
+}): { description: string; guide: string } {
+  const rawDesc = extractRawRepErrorDescription(params.rawData);
+  const isSsoAipn = /SIGNREP|SIGNSUP|AIPN/i.test(String(params.filename || ''));
+  const tokens = String(params.errorcode || '')
+    .split(/[,;|/\s]+/)
+    .map((t) => t.trim().toUpperCase().replace(/^C(?=\d+(?:-\d+)?$)/, ''))
+    .filter((t) => t && t !== '-' && !/^0+$/.test(t) && !/^CHECKCODE$/i.test(t));
+
+  const primaryTokens = tokens.filter((t) => !/^W\d+$/i.test(t));
+  const lookupTokens = primaryTokens.length > 0 ? primaryTokens : tokens;
+
+  if (isSsoAipn) {
+    if (rawDesc) {
+      return {
+        description: rawDesc,
+        guide: 'ตรวจสอบรายละเอียดจากไฟล์ตอบรับประกันสังคม (SIGNREP/SIGNSUP) และแก้ไขข้อมูลก่อนส่งเบิกใหม่',
+      };
+    }
+    return {
+      description: lookupTokens.length > 0
+        ? `รหัสปฏิเสธจากประกันสังคม (AIPN): ${lookupTokens.join(', ')}`
+        : '',
+      guide: lookupTokens.length > 0
+        ? 'เปิดตรวจสอบรายละเอียดข้อผิดพลาดในไฟล์ SIGNREP/SIGNSUP ของ สปส. หรือนำเข้าไฟล์ REP เพื่อดูข้อความเต็ม'
+        : '',
+    };
+  }
+
+  let catalog = params.catalog;
+  if (!catalog) {
+    try {
+      catalog = loadErrorCatalog();
+    } catch {
+      catalog = {};
+    }
+  }
+
+  const descParts: string[] = [];
+  const guideParts: string[] = [];
+  const seenGuides = new Set<string>();
+  const multi = lookupTokens.length > 1;
+
+  for (const code of lookupTokens) {
+    const entry = catalog[code];
+    if (!entry) continue;
+    const desc = String(entry.description || '').trim();
+    const guide = String(entry.guide || '').trim();
+    if (desc) {
+      descParts.push(multi ? `[${code}] ${desc}` : desc);
+    }
+    if (guide && !seenGuides.has(guide)) {
+      seenGuides.add(guide);
+      guideParts.push(multi ? `[${code}] ${guide}` : guide);
+    }
+  }
+
+  if (descParts.length > 0) {
+    return {
+      description: descParts.join(' | '),
+      guide: guideParts.join(' | '),
+    };
+  }
+
+  if (rawDesc) {
+    return {
+      description: rawDesc,
+      guide: 'ตรวจสอบข้อมูลและแก้ไขตามรายละเอียดข้อผิดพลาดในไฟล์ REP ก่อนส่งอุทธรณ์/ส่งเบิกซ้ำ',
+    };
+  }
+
+  return { description: '', guide: '' };
+}
+
 export async function getClaimDenyCDrilldown(params: {
   startDate: string;
   endDate: string;
@@ -1252,6 +1365,13 @@ export async function getClaimDenyCDrilldown(params: {
   const limit = Math.max(10, Math.min(Number(params.limit || 500), 2000));
   const repConn = await getRepstmConnection();
   try {
+    let catalog: Record<string, { type: string; description: string; guide: string }> = {};
+    try {
+      catalog = loadErrorCatalog();
+    } catch {
+      catalog = {};
+    }
+
     const [repRows] = await repConn.query(
       `SELECT COALESCE(NULLIF(an, ''), NULLIF(vn, ''), NULLIF(tran_id, ''), CONCAT('REP-', id)) AS visit_code,
               COALESCE(hn, '') AS hn,
@@ -1262,7 +1382,8 @@ export async function getClaimDenyCDrilldown(params: {
               COALESCE(verifycode, '') AS verifycode,
               COALESCE(income, 0) AS income,
               COALESCE(compensated, 0) AS compensated,
-              COALESCE(filename, '') AS filename
+              COALESCE(filename, '') AS filename,
+              raw_data
        FROM rep_data
        WHERE COALESCE(admdate, senddate, created_at) BETWEEN ? AND ?
          AND TRIM(COALESCE(errorcode, '')) <> ''
@@ -1293,6 +1414,8 @@ export async function getClaimDenyCDrilldown(params: {
       serviceDate: string;
       maininscl: string;
       errorcode: string;
+      errorDescription: string;
+      errorGuide: string;
       claimedAmount: number;
       filename: string;
     }>();
@@ -1303,11 +1426,18 @@ export async function getClaimDenyCDrilldown(params: {
       const vcode = String(r.verifycode || '').trim();
       const amt = Number(r.income || 0);
       const paid = Number(r.compensated || 0);
+      const filename = String(r.filename || '').trim();
       if (!code || stmPaidKeys.has(code)) continue;
       if (!isTrueDenyErrorCode(err, amt, paid, vcode)) continue;
 
       const prev = dedup.get(code);
       if (!prev || amt > prev.claimedAmount) {
+        const explained = resolveDenyErrorExplanation({
+          errorcode: err,
+          filename,
+          rawData: r.raw_data,
+          catalog,
+        });
         dedup.set(code, {
           visitCode: code,
           hn: String(r.hn || '').trim(),
@@ -1315,20 +1445,38 @@ export async function getClaimDenyCDrilldown(params: {
           serviceDate: String(r.service_date || ''),
           maininscl: String(r.maininscl || '').trim(),
           errorcode: err,
+          errorDescription: explained.description,
+          errorGuide: explained.guide,
           claimedAmount: amt,
-          filename: String(r.filename || '').trim(),
+          filename,
         });
       }
     }
 
     const allCases = Array.from(dedup.values()).sort((a, b) => b.claimedAmount - a.claimedAmount);
-    const codeStats = new Map<string, { code: string; count: number; amount: number }>();
+    const codeStats = new Map<string, {
+      code: string;
+      count: number;
+      amount: number;
+      description: string;
+      guide: string;
+    }>();
     let totalAmount = 0;
     for (const item of allCases) {
       totalAmount += item.claimedAmount;
-      const stat = codeStats.get(item.errorcode) || { code: item.errorcode, count: 0, amount: 0 };
+      const stat = codeStats.get(item.errorcode) || {
+        code: item.errorcode,
+        count: 0,
+        amount: 0,
+        description: item.errorDescription,
+        guide: item.errorGuide,
+      };
       stat.count += 1;
       stat.amount += item.claimedAmount;
+      if (!stat.description && item.errorDescription) {
+        stat.description = item.errorDescription;
+        stat.guide = item.errorGuide;
+      }
       codeStats.set(item.errorcode, stat);
     }
 

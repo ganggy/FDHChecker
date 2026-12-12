@@ -5,6 +5,7 @@ import {
   computeMonthlyDelta,
   getThaiFiscalYearRange,
   isTrueDenyErrorCode,
+  resolveDenyErrorExplanation,
   type HubVisitRecord,
 } from './claimChannelHubService.js';
 
@@ -127,4 +128,52 @@ test('isTrueDenyErrorCode excludes W* warnings, CheckCode headers, 0-baht rows, 
   assert.equal(isTrueDenyErrorCode('251,837', 7806, 0, 'C'), true);
   assert.equal(isTrueDenyErrorCode('565', 146398, 0), true);
   assert.equal(isTrueDenyErrorCode('W05,832', 4500, 0), true);
+});
+
+test('resolveDenyErrorExplanation prioritizes SSO raw_data details and resolves NHSO catalog codes', () => {
+  const mockCatalog = {
+    '832': { type: 'C', description: 'คำอธิบาย สปสช. 832', guide: 'แนวทาง สปสช. 832' },
+    '514': { type: 'C', description: 'ไม่พบข้อมูลรหัสหัตถการ', guide: 'ตรวจสอบ ICD-9-CM' },
+    '518': { type: 'C', description: 'ข้อมูลค่ารักษาพยาบาลไม่ถูกต้อง', guide: 'ตรวจสอบรายการค่าใช้จ่าย' },
+    'W07': { type: 'W', description: 'คำเตือน W07', guide: 'ตรวจสอบเพิ่มเติม' },
+  };
+
+  // SSO SIGNREP must use raw_data['รายละเอียดข้อผิดพลาด'], never mismatched NHSO 832
+  const ssoExplained = resolveDenyErrorExplanation({
+    errorcode: '644,832,837',
+    filename: '11101_SIGNREP_10157.ZIP [11101_SIGNSUP_10157.REP]',
+    rawData: JSON.stringify({
+      รายละเอียดข้อผิดพลาด: 'วันเวลา เริ่ม(in) และ/หรือ สิ้นสุด(out) ของหัตถการอยู่นอกช่วงการอยู่รพ.',
+    }),
+    catalog: mockCatalog,
+  });
+  assert.match(ssoExplained.description, /อยู่นอกช่วงการอยู่รพ/);
+  assert.doesNotMatch(ssoExplained.description, /สปสช/);
+  assert.ok(ssoExplained.guide.includes('SIGNREP'));
+
+  // SSO SIGNREP without Thai raw description avoids NHSO 832 mismatch
+  const ssoNoDesc = resolveDenyErrorExplanation({
+    errorcode: '251,837',
+    filename: '11101_SIGNREP_10166.ZIP',
+    rawData: JSON.stringify({ raw_data: 'C (251,837,)' }),
+    catalog: mockCatalog,
+  });
+  assert.match(ssoNoDesc.description, /251, 837/);
+  assert.doesNotMatch(ssoNoDesc.description, /สปสช/);
+
+  // NHSO e-Claim single code + warning skips W* warning token
+  const nhsoCombined = resolveDenyErrorExplanation({
+    errorcode: '518,W07',
+    filename: 'eclaim_11101_OP_25691201.xls',
+    catalog: mockCatalog,
+  });
+  assert.equal(nhsoCombined.description, 'ข้อมูลค่ารักษาพยาบาลไม่ถูกต้อง');
+  assert.equal(nhsoCombined.guide, 'ตรวจสอบรายการค่าใช้จ่าย');
+
+  // NHSO e-Claim real catalog lookup without mock catalog
+  const realCatalog514 = resolveDenyErrorExplanation({
+    errorcode: '514',
+    filename: 'eclaim_11101_IP_25691201.xls',
+  });
+  assert.ok(realCatalog514.description.length > 0);
 });

@@ -151,6 +151,8 @@ interface DenyCRow {
   serviceDate: string;
   maininscl: string;
   errorcode: string;
+  errorDescription?: string;
+  errorGuide?: string;
   claimedAmount: number;
   filename: string;
 }
@@ -158,7 +160,13 @@ interface DenyCRow {
 interface DenyCModalData {
   totalCases: number;
   totalAmount: number;
-  topCodes: Array<{ code: string; count: number; amount: number }>;
+  topCodes: Array<{
+    code: string;
+    count: number;
+    amount: number;
+    description?: string;
+    guide?: string;
+  }>;
   rows: DenyCRow[];
 }
 
@@ -353,9 +361,19 @@ export const ClaimChannelHubPage: React.FC = () => {
     const q = denySearch.trim().toLowerCase();
     if (!q) return byCode;
     return byCode.filter((r) =>
-      `${r.visitCode} ${r.hn} ${r.patientName} ${r.errorcode} ${r.maininscl} ${r.filename}`.toLowerCase().includes(q)
+      `${r.visitCode} ${r.hn} ${r.patientName} ${r.errorcode} ${r.errorDescription || ''} ${r.maininscl} ${r.filename}`.toLowerCase().includes(q)
     );
   }, [denyModalData, denyCodeFilter, denySearch]);
+
+  const selectedDenyCodeInfo = useMemo(() => {
+    if (denyCodeFilter === 'ALL' || !denyModalData) return null;
+    const chip = denyModalData.topCodes.find((tc) => tc.code === denyCodeFilter);
+    const sampleRow = denyModalData.rows.find((r) => r.errorcode === denyCodeFilter && r.errorDescription);
+    const description = chip?.description || sampleRow?.errorDescription || '';
+    const guide = chip?.guide || sampleRow?.errorGuide || '';
+    if (!description && !guide) return null;
+    return { code: denyCodeFilter, description, guide };
+  }, [denyCodeFilter, denyModalData]);
 
   const exportDenyExcel = () => {
     if (filteredDenyRows.length === 0) return;
@@ -367,6 +385,8 @@ export const ClaimChannelHubPage: React.FC = () => {
         วันที่: r.serviceDate,
         สิทธิ: r.maininscl,
         รหัสError: r.errorcode,
+        คำอธิบาย: r.errorDescription || '-',
+        แนวทางแก้ไข: r.errorGuide || '-',
         ยอดเรียกเก็บ: r.claimedAmount,
         ไฟล์REP: r.filename,
       }))
@@ -1470,6 +1490,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                     <button
                       type="button"
                       key={tc.code}
+                      title={tc.description || undefined}
                       className="cch-btn-monthly"
                       style={{
                         height: 28,
@@ -1483,6 +1504,31 @@ export const ClaimChannelHubPage: React.FC = () => {
                       {tc.code}: {tc.count.toLocaleString()} ราย ({formatBahtSmart(tc.amount)})
                     </button>
                   ))}
+                </div>
+              )}
+
+              {selectedDenyCodeInfo && (
+                <div
+                  style={{
+                    background: '#fff7ed',
+                    border: '1px solid #fed7aa',
+                    borderRadius: 10,
+                    padding: '10px 14px',
+                    marginBottom: 12,
+                    fontSize: 12.5,
+                    lineHeight: 1.5,
+                    color: '#7c2d12',
+                  }}
+                >
+                  <div>
+                    <strong>ติดอะไร (รหัส {selectedDenyCodeInfo.code}):</strong>{' '}
+                    {selectedDenyCodeInfo.description || '-'}
+                  </div>
+                  {selectedDenyCodeInfo.guide && (
+                    <div style={{ marginTop: 4, color: '#9a3412' }}>
+                      <strong>แนวทางแก้ไข:</strong> {selectedDenyCodeInfo.guide}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1501,6 +1547,7 @@ export const ClaimChannelHubPage: React.FC = () => {
                         <th>วันที่</th>
                         <th>สิทธิ</th>
                         <th>รหัส Error</th>
+                        <th>คำอธิบาย (ติดอะไร)</th>
                         <th style={{ textAlign: 'right' }}>ยอดเรียกเก็บ</th>
                         <th>ไฟล์ REP</th>
                       </tr>
@@ -1517,6 +1564,23 @@ export const ClaimChannelHubPage: React.FC = () => {
                             <span style={{ background: '#fee2e2', color: '#b91c1c', padding: '2px 8px', borderRadius: 6, fontWeight: 700, fontSize: 11.5, display: 'inline-block' }}>
                               {r.errorcode}
                             </span>
+                          </td>
+                          <td
+                            style={{
+                              minWidth: 230,
+                              maxWidth: 360,
+                              whiteSpace: 'normal',
+                              lineHeight: 1.45,
+                              fontSize: 12,
+                              color: '#334155',
+                            }}
+                          >
+                            <div>{r.errorDescription || '-'}</div>
+                            {r.errorGuide && (
+                              <div style={{ marginTop: 2, fontSize: 11, color: '#64748b' }}>
+                                แนวทาง: {r.errorGuide}
+                              </div>
+                            )}
                           </td>
                           <td className="cch-col-amount" style={{ color: '#dc2626' }}>
                             {r.claimedAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}

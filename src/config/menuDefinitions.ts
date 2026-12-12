@@ -54,6 +54,7 @@ export const toolNavItems: NavItem[] = [
   { page: 'ppfsBenchmark', icon: '📈', label: 'เทียบยอดจัดสรร PPFS' },
   { page: 'ppfsVisitMatch', icon: '🔎', label: 'จับคู่บริการ PPFS' },
   { page: 'executiveMonitor', icon: '🏛️', label: 'มอนิเตอร์ผู้บริหาร (สิทธิ x บริการ)' },
+  { page: 'claimChannelHub', icon: '🗺️', label: 'แผนผัง 28 ช่องทางเคลม & เปรียบเทียบรายเดือน' },
   { page: 'insuranceOverview', icon: '🧭', label: 'ภาพรวมประกันสุขภาพ' },
   { page: 'accountingRevenueBudget', icon: '🧮', label: 'รายงานบัญชี / ประมาณการรายได้' },
   { page: 'smtBudget', icon: '🏦', label: 'ตัดลูกหนี้ SMT / e-Budget' },
@@ -89,7 +90,7 @@ export const toolNavGroups: NavGroup[] = [
   { label: 'ลูกหนี้ & บัญชี', icon: '💰', pages: ['receivable', 'receivableSettlement', 'smtBudget', 'misCompare', 'hsubPayment', 'pcuHerbal', 'pcuPayout', 'pcuCaseCost', 'unitCostProfit', 'officialReceivable', 'receivableStandardReport', 'accountingRevenueBudget'] },
   { label: 'กองทุนเฉพาะ', icon: '🎯', pages: ['specific', 'monitor', 'dentalAudit', 'mophDmht', 'mophVaccine'] },
   { label: 'ประกันสังคม', icon: '🔵', pages: ['sssExport', 'sssRepStm', 'drugCatalog'] },
-  { label: 'ผู้บริหาร/วิเคราะห์', icon: '📊', pages: ['dailyClaimMonitor', 'executiveMonitor', 'insuranceOverview', 'misCompare', 'admin', 'aiReports', 'hospitalReports', 'ssjRawServ', 'annualCheckupReport', 'revenueOpportunity', 'ppfsBenchmark', 'ppfsVisitMatch', 'ucOutsideCup'] },
+  { label: 'ผู้บริหาร/วิเคราะห์', icon: '📊', pages: ['dailyClaimMonitor', 'claimChannelHub', 'executiveMonitor', 'insuranceOverview', 'misCompare', 'admin', 'aiReports', 'hospitalReports', 'ssjRawServ', 'annualCheckupReport', 'revenueOpportunity', 'ppfsBenchmark', 'ppfsVisitMatch', 'ucOutsideCup'] },
   { label: 'ระบบ/อ้างอิง', icon: '⚙️', pages: ['memberAdmin', 'repstmManage', 'icd9Lookup', 'guide'] },
 ];
 
@@ -145,7 +146,7 @@ export const rolePresets: Array<{ key: string; label: string; pages: AppPage[] }
   {
     key: 'finance',
     label: '💰 การเงิน/บัญชีลูกหนี้',
-    pages: [...groupPages('REP/STM & กระทบยอด', 'ลูกหนี้ & บัญชี'), 'executiveMonitor', 'insuranceOverview', 'guide'],
+    pages: [...groupPages('REP/STM & กระทบยอด', 'ลูกหนี้ & บัญชี'), 'claimChannelHub', 'executiveMonitor', 'insuranceOverview', 'guide'],
   },
   {
     key: 'dental',
@@ -163,6 +164,7 @@ export const rolePresets: Array<{ key: string; label: string; pages: AppPage[] }
     pages: [
       ...claimPages,
       ...groupPages('นำเข้า/ตรวจสิทธิ', 'ติดตามงาน', 'REP/STM & กระทบยอด', 'กองทุนเฉพาะ', 'ประกันสังคม'),
+      'claimChannelHub',
       'executiveMonitor',
       'icd9Lookup',
       'guide',

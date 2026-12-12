@@ -60,7 +60,7 @@ export const DEFAULT_MENU_PAGES = [
   'staff', 'ipd', 'ipdExport', 'ipdClaimMonitor', 'collaboration', 'aiReports', 'hospitalReports', 'annualCheckupReport', 'officialReceivable', 'receivableStandardReport',
   'admin', 'fdh', 'fdhImport', 'fdhClaimDetail', 'nhsoClose', 'repstm', 'repstmManage',
   'sssExport', 'sssRepStm', 'drugCatalog',
-  'receivable', 'receivableSettlement', 'insuranceOverview', 'executiveMonitor', 'accountingRevenueBudget', 'smtBudget', 'repDeny', 'specific', 'fundFdh', 'fund43', 'fundKtb',
+  'receivable', 'receivableSettlement', 'insuranceOverview', 'executiveMonitor', 'claimChannelHub', 'accountingRevenueBudget', 'smtBudget', 'repDeny', 'specific', 'fundFdh', 'fund43', 'fundKtb',
   'fundOther', 'monitor', 'fsMonitor', 'revenueOpportunity', 'mophDmht', 'mophVaccine', 'guide', 'settings',
   'memberAdmin', 'authenSync', 'ktbApproveCode', 'preValidator', 'workQueue', 'rejectTracking', 'reconciliation', 'stmZeroAudit', 'repSheetZeroAudit',
   'repDailySummary', 'ppfsBenchmark', 'ppfsVisitMatch', 'uuc1Tracking', 'ucOutsideCup', 'dentalAudit', 'icd9Lookup',

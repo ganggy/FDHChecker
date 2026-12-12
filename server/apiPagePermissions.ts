@@ -40,6 +40,7 @@ const apiPageRules: ApiPageRule[] = [
   { pattern: /^\/smt-budget(\/|$)/, pages: ['smtBudget', 'receivableSettlement', 'accountingRevenueBudget', 'receivable'] },
   { pattern: /^\/mis-compare(\/|$)/, pages: ['misCompare', 'smtBudget', 'executiveMonitor', 'receivable'] },
   { pattern: /^\/executive-monitor(\/|$)/, pages: ['executiveMonitor', 'insuranceOverview', 'admin'] },
+  { pattern: /^\/claim-channel-hub(\/|$)/, pages: ['claimChannelHub', 'executiveMonitor', 'insuranceOverview', 'admin'] },
   { pattern: /^\/official-receivable(\/|$)/, pages: ['officialReceivable', 'receivableStandardReport', 'receivable', 'ucOutsideCup'] },
   { pattern: /^\/receivable(s)?(\/|$)/, pages: ['receivable', 'receivableStandardReport', 'ucOutsideCup'] },
   { pattern: /^\/repstm(\/|$)/, methods: ['POST', 'PUT', 'PATCH'], pages: ['repstm', 'repstmManage'] },

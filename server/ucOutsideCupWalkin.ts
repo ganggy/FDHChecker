@@ -886,8 +886,7 @@ export const getUcOutsideCupClinicalAudit = async (input: {
        LEFT JOIN kskdepartment k ON k.depcode = o.main_dep
        LEFT JOIN doctor doc ON doc.code = o.doctor
        WHERE ${whereClause}
-       ORDER BY o.vstdate DESC, o.vsttime DESC
-       LIMIT 10000`,
+       ORDER BY o.vstdate DESC, o.vsttime DESC`,
       whereParams
     );
 

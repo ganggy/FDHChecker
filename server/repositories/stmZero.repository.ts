@@ -25,13 +25,12 @@ export async function readZeroAuditSourceRows(connection: Pick<PoolConnection, '
       DATE_FORMAT(s.service_datetime, '%Y-%m-%d') AS service_date
       FROM repstm_statement_data s JOIN repstm_import_batch b ON b.id = s.batch_id
       WHERE s.data_type = 'STM' AND (s.paid_amount = 0 OR s.paid_amount IS NULL) AND ${active}
-      AND b.created_at >= ? AND b.created_at < DATE_ADD(CAST(? AS DATE), INTERVAL 1 DAY) ${normalSelection.sql} ORDER BY s.id DESC LIMIT 20001`, [startDate, endDate, ...normalSelection.args]);
+      AND b.created_at >= ? AND b.created_at < DATE_ADD(CAST(? AS DATE), INTERVAL 1 DAY) ${normalSelection.sql} ORDER BY s.id DESC`, [startDate, endDate, ...normalSelection.args]);
     const [archive] = await connection.query<RowDataPacket[]>(`SELECT r.*, b.source_filename, b.sheet_name
       FROM repstm_import_row r JOIN repstm_import_batch b ON b.id = r.batch_id
       WHERE ${source === 'rep-sheet-zero' ? repSheetZeroPredicate : sheetZero} AND ${active} AND b.created_at >= ? AND b.created_at < DATE_ADD(CAST(? AS DATE), INTERVAL 1 DAY)
       ${source === 'rep-sheet-zero' ? '' : 'AND NOT EXISTS (SELECT 1 FROM repstm_statement_data s WHERE s.batch_id = b.id)'}
-      ${archiveSelection.sql} ORDER BY r.id DESC LIMIT 20001`, [startDate, endDate, ...archiveSelection.args]);
-    if (normalized.length + archive.length > 20000) throw new Error('เกิน 20,000 แถว กรุณาลดช่วงวันที่นำเข้า');
+      ${archiveSelection.sql} ORDER BY r.id DESC`, [startDate, endDate, ...archiveSelection.args]);
     return [...normalized.map(r => ({ ...r, audit_id: `stm-${r.id}` })), ...archive.map(r => ({ ...r, audit_id: `raw-${r.id}` }))] as Array<Record<string, unknown> & { audit_id: string }>;
 }
 export async function readStmZeroRows(startDate: string, endDate: string, source: ZeroAuditSource = 'stm', selectedIds?: string[]): Promise<StmZeroRow[]> {

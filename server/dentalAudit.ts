@@ -687,8 +687,7 @@ export const getDentalClinicalAudit = async (input: {
        LEFT JOIN pttype pt ON pt.pttype = o.pttype
        LEFT JOIN kskdepartment k ON k.depcode = o.main_dep
        WHERE ${whereClause}
-       ORDER BY o.vstdate DESC, o.vsttime DESC
-       LIMIT 10000`,
+       ORDER BY o.vstdate DESC, o.vsttime DESC`,
       whereParams
     );
 

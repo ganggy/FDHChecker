@@ -41,6 +41,7 @@ const ReceivablePage = lazyNamed(() => import('./pages/ReceivablePage'), 'Receiv
 const ReceivableSettlementPage = lazyNamed(() => import('./pages/ReceivableSettlementPage'), 'ReceivableSettlementPage');
 const InsuranceOverviewPage = lazyNamed(() => import('./pages/InsuranceOverviewPage'), 'InsuranceOverviewPage');
 const ExecutiveMonitorPage = lazyNamed(() => import('./pages/ExecutiveMonitorPage'), 'ExecutiveMonitorPage');
+const ClaimChannelHubPage = lazyNamed(() => import('./pages/ClaimChannelHubPage'), 'ClaimChannelHubPage');
 const AccountingRevenueBudgetPage = lazyNamed(() => import('./pages/AccountingRevenueBudgetPage'), 'AccountingRevenueBudgetPage');
 const SmtBudgetReconcilePage = lazyNamed(() => import('./pages/SmtBudgetReconcilePage'), 'SmtBudgetReconcilePage');
 const MisHosComparePage = lazyNamed(() => import('./pages/MisHosComparePage'), 'MisHosComparePage');
@@ -189,6 +190,7 @@ function App() {
     if (pages.has('fsMonitor')) { pages.add('monitor'); }
     if (pages.has('hsubPayment') || pages.has('pcuHerbal') || pages.has('receivable')) { pages.add('pcuHerbal'); pages.add('pcuPayout'); pages.add('pcuCaseCost'); pages.add('unitCostProfit'); }
     if (pages.has('staff') || pages.has('workQueue') || pages.has('executiveMonitor')) { pages.add('dailyClaimMonitor'); }
+    if (pages.has('executiveMonitor') || pages.has('insuranceOverview')) { pages.add('claimChannelHub'); }
     return pages;
   }, [authSession, isAdmin]);
   const hasAnyAllowedPage = allowedPageSet.size > 0;
@@ -739,6 +741,7 @@ function App() {
         {currentPage === 'receivableSettlement' && <ReceivableSettlementPage />}
         {currentPage === 'insuranceOverview' && <InsuranceOverviewPage />}
         {currentPage === 'executiveMonitor' && <ExecutiveMonitorPage />}
+        {currentPage === 'claimChannelHub' && <ClaimChannelHubPage />}
         {currentPage === 'accountingRevenueBudget' && <AccountingRevenueBudgetPage />}
         {currentPage === 'smtBudget' && <SmtBudgetReconcilePage />}
         {currentPage === 'misCompare' && <MisHosComparePage />}

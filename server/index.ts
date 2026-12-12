@@ -169,6 +169,7 @@ import { misCompareRouter } from './routes/misCompareRoutes.js';
 import { hsubRouter } from './routes/hsubRoutes.js';
 import { pcuHerbalRouter } from './routes/pcuHerbalRoutes.js';
 import { executiveMonitorRouter } from './routes/executiveMonitorRoutes.js';
+import { claimChannelHubRouter } from './routes/claimChannelHubRoutes.js';
 import { ssjRawServRouter } from './routes/ssjRawServRoutes.js';
 import { unitCostRouter } from './routes/unitCostRoutes.js';
 import { dailyClaimMonitorRouter } from './routes/dailyClaimMonitorRoutes.js';
@@ -444,7 +445,6 @@ const NHSO_CLOSE_SETTINGS_KEY = 'nhso_close_settings';
 const NHSO_ECLAIM_SETTINGS_KEY = 'nhso_eclaim_settings';
 const MOPH_CLAIM_SETTINGS_KEY = 'moph_claim_settings';
 const IPD_LOS_SETTINGS_KEY = 'ipd_los_settings';
-const MOPH_DMHT_ACTION_LIMIT = 20000;
 
 ensureAuthTables().catch((error) => {
   console.error('Cannot prepare member auth tables:', error);
@@ -1567,6 +1567,7 @@ app.use('/api/mis-compare', misCompareRouter);
 app.use('/api/hsub', hsubRouter);
 app.use('/api/pcu-herbal', pcuHerbalRouter);
 app.use('/api/executive-monitor', executiveMonitorRouter);
+app.use('/api/claim-channel-hub', claimChannelHubRouter);
 app.use('/api/ssj-rawserv', ssjRawServRouter);
 app.use('/api/unit-cost', unitCostRouter);
 app.use('/api/daily-claim-monitor', dailyClaimMonitorRouter);
@@ -4890,8 +4891,7 @@ app.get(['/api/reconciliation/stm-zero', '/api/reconciliation/rep-sheet-zero'], 
       snapshot: new Date().toISOString(), page, pageSize });
   } catch (error) {
     // Do not log imported rows or patient identifiers.
-    res.status(500).json({ success: false, error: error instanceof Error && error.message.startsWith('เกิน 20,000')
-      ? error.message : 'อ่านข้อมูล audit ไม่สำเร็จ กรุณาตรวจฐาน STM และ HIS' });
+    res.status(500).json({ success: false, error: 'อ่านข้อมูล audit ไม่สำเร็จ กรุณาตรวจฐาน STM และ HIS' });
   }
 });
 
@@ -5550,7 +5550,7 @@ app.get('/api/moph-claim/dmht/candidates', async (req, res) => {
 app.post('/api/moph-claim/dmht/check', async (req, res) => {
   try {
     const rows = Array.isArray(req.body?.rows)
-      ? (req.body.rows as Array<Record<string, unknown>>).slice(0, MOPH_DMHT_ACTION_LIMIT)
+      ? (req.body.rows as Array<Record<string, unknown>>)
       : [];
     if (rows.length === 0) return res.status(400).json({ success: false, error: 'ไม่พบรายการที่เลือก' });
 
@@ -5612,7 +5612,7 @@ app.post('/api/moph-claim/dmht/check', async (req, res) => {
 app.post('/api/moph-claim/dmht/send', async (req, res) => {
   try {
     const rows = Array.isArray(req.body?.rows)
-      ? (req.body.rows as Array<Record<string, unknown>>).slice(0, MOPH_DMHT_ACTION_LIMIT)
+      ? (req.body.rows as Array<Record<string, unknown>>)
       : [];
     if (rows.length === 0) return res.status(400).json({ success: false, error: 'ไม่พบรายการที่เลือก' });
 
@@ -5736,7 +5736,7 @@ app.get('/api/moph-claim/vaccine/candidates', async (req, res) => {
 app.post('/api/moph-claim/vaccine/check', async (req, res) => {
   try {
     const rows = Array.isArray(req.body?.rows)
-      ? (req.body.rows as Array<Record<string, unknown>>).slice(0, MOPH_DMHT_ACTION_LIMIT)
+      ? (req.body.rows as Array<Record<string, unknown>>)
       : [];
     if (rows.length === 0) return res.status(400).json({ success: false, error: 'ไม่พบรายการที่เลือก' });
     if (sendApVaccineValidationError(res, findInvalidApVaccineRow(rows))) return;
@@ -5802,7 +5802,7 @@ app.post('/api/moph-claim/vaccine/check', async (req, res) => {
 app.post('/api/moph-claim/vaccine/send', async (req, res) => {
   try {
     const rows = Array.isArray(req.body?.rows)
-      ? (req.body.rows as Array<Record<string, unknown>>).slice(0, MOPH_DMHT_ACTION_LIMIT)
+      ? (req.body.rows as Array<Record<string, unknown>>)
       : [];
     if (rows.length === 0) return res.status(400).json({ success: false, error: 'ไม่พบรายการที่เลือก' });
     if (sendApVaccineValidationError(res, findInvalidApVaccineRow(rows))) return;

@@ -1009,7 +1009,7 @@ export const getMophDmhtCandidates = async (params: MophDmhtQueryParams): Promis
   const startDate = String(params.startDate || today).slice(0, 10);
   const endDate = String(params.endDate || startDate).slice(0, 10);
   const diag = String(params.diag || 'ALL').toUpperCase();
-  const limit = Math.min(20000, Math.max(1, Number(params.limit || 20000)));
+  const limit = params.limit != null && Number(params.limit) > 0 ? Math.trunc(Number(params.limit)) : null;
   const search = String(params.search || '').trim();
 
   const hba1cResult = buildDmhtLabResultSql('o', '32401', ['hba1c'], 'HBA1C|HEMOGLOBIN A1C|GLYCATED');
@@ -1173,7 +1173,7 @@ export const getMophDmhtCandidates = async (params: MophDmhtQueryParams): Promis
           OR t.patient_name LIKE CONCAT('%', ?, '%')
         )
       ORDER BY t.service_date DESC, t.vn DESC, t.diag
-      LIMIT ${limit}
+      ${limit != null ? `LIMIT ${limit}` : ''}
       `,
       [
         startDate,
@@ -1267,7 +1267,7 @@ export const getMophVaccineCandidates = async (params: MophVaccineQueryParams): 
   const today = new Date().toISOString().slice(0, 10);
   const startDate = String(params.startDate || today).slice(0, 10);
   const endDate = String(params.endDate || startDate).slice(0, 10);
-  const limit = Math.min(20000, Math.max(1, Number(params.limit || 20000)));
+  const limit = params.limit != null && Number(params.limit) > 0 ? Math.trunc(Number(params.limit)) : null;
   const search = String(params.search || '').trim();
   const selectedTypes = (params.types && params.types.length > 0 ? params.types : ['EPI', 'dT'])
     .map((type) => String(type || '').trim())
@@ -1526,7 +1526,7 @@ export const getMophVaccineCandidates = async (params: MophVaccineQueryParams): 
       LEFT JOIN mophclaim_send ms ON ms.vn = te.vn AND ms.type = te.vaccine_code
       WHERE ${rawConditions.join(' AND ')}
       ORDER BY te.vstdate DESC, te.vn DESC, te.vaccine_code
-      LIMIT ${limit}
+      ${limit != null ? `LIMIT ${limit}` : ''}
       `,
       rawValues
     );
@@ -1619,7 +1619,7 @@ export const getMophVaccineCandidates = async (params: MophVaccineQueryParams): 
       if (errorFilter === 'WARN') return errorName.startsWith('Warn');
       return true;
     });
-    return finalRows.slice(0, limit);
+    return limit != null ? finalRows.slice(0, limit) : finalRows;
   } finally {
     connection.release();
   }

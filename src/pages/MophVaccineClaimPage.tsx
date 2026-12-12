@@ -11,7 +11,6 @@ import { formatLocalDateInput } from '../utils/dateUtils';
 import { consumeDashboardNavigation } from '../utils/navigationState';
 
 const today = formatLocalDateInput();
-const MOPH_VACCINE_ROW_LIMIT = 20000;
 
 const rowKey = (row: Pick<MophVaccineCandidate, 'vn' | 'vaccine_code'>) =>
   `${row.vn}-${String(row.vaccine_code || '').toUpperCase()}`;
@@ -119,7 +118,6 @@ export const MophVaccineClaimPage = () => {
         errorFilter,
         sendFilter,
         search,
-        limit: MOPH_VACCINE_ROW_LIMIT,
       });
       setRows(data);
       setSelected(Object.fromEntries(data.filter(isDefaultSelectable).map((row) => [rowKey(row), true])));

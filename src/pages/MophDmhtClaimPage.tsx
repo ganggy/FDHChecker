@@ -11,7 +11,6 @@ import { formatLocalDateInput } from '../utils/dateUtils';
 import { consumeDashboardNavigation } from '../utils/navigationState';
 
 const today = formatLocalDateInput();
-const MOPH_DMHT_ROW_LIMIT = 20000;
 
 const rowKey = (row: Pick<MophDmhtCandidate, 'vn' | 'diag'>) => `${row.vn}-${String(row.diag || '').toUpperCase()}`;
 
@@ -90,7 +89,6 @@ export const MophDmhtClaimPage = () => {
         ucOnly,
         authenOnly,
         search,
-        limit: MOPH_DMHT_ROW_LIMIT,
       });
       setRows(data);
       setSelected(Object.fromEntries(data.filter(isDefaultSelectable).map((row) => [rowKey(row), true])));

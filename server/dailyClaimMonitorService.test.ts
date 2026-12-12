@@ -464,4 +464,24 @@ test('determineMonitorStage clears stale pre-claim warnings when visit is alread
   assert.equal(ofcPaidWithoutAuth.stageLabel, 'ผ่าน REP / ชดเชยแล้ว');
   assert.equal(ofcPaidWithoutAuth.catchupReason, null);
   assert.equal(ofcPaidWithoutAuth.issues.length, 0);
+
+  const missingExtCause = determineMonitorStage({
+    fundGroup: 'UCS',
+    patientType: 'OPD',
+    income: 450,
+    cid: '1234567890123',
+    diagCount: 1,
+    mainDiagCount: 1,
+    chargeCount: 1,
+    hasCloseCode: true,
+    hasAuthCode: true,
+    missingExternalCause: true,
+    closeStatus: 'Y',
+    fdhStatus: '',
+    fdhMessage: '',
+    repStatus: '',
+  });
+  assert.equal(missingExtCause.stage, 'incomplete');
+  assert.equal(missingExtCause.catchupReason, 'missing_clinical');
+  assert.ok(missingExtCause.issues.some((i) => i.includes('V/W/X/Y')));
 });

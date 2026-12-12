@@ -335,6 +335,7 @@ export function determineMonitorStage(params: {
   hasAuthCode?: boolean;
   authCode?: string;
   missingDrugDidCount?: number;
+  missingExternalCause?: boolean;
   closeStatus: string;
   fdhStatus: string;
   fdhMessage?: string;
@@ -354,6 +355,9 @@ export function determineMonitorStage(params: {
   if (params.closeStatus === 'E') issues.push('ปิดสิทธิ์ NHSO ไม่สำเร็จ (Error)');
   if ((params.missingDrugDidCount || 0) > 0) {
     issues.push(`ยาขาดรหัส 24 หลัก (${params.missingDrugDidCount} รายการ — เสี่ยง C-565)`);
+  }
+  if (params.missingExternalCause) {
+    issues.push('พบวินิจฉัยอุบัติเหตุ/บาดเจ็บ (S00-T98) แต่ไม่มีรหัสสาเหตุภายนอก V/W/X/Y (เสี่ยง C-231/C-232)');
   }
   const hasValidOfcApprove = params.authCode !== undefined
     ? hasApproveCode(params.authCode)
@@ -444,7 +448,8 @@ export function determineMonitorStage(params: {
     params.chargeCount === 0 ||
     params.income <= 0 ||
     params.closeStatus === 'E' ||
-    (params.missingDrugDidCount || 0) > 0;
+    (params.missingDrugDidCount || 0) > 0 ||
+    Boolean(params.missingExternalCause);
 
   if (missingOfcApprove) {
     return {
@@ -556,6 +561,13 @@ export async function getDailyClaimMonitor(options: {
                  OR REPLACE(UPPER(od.icd10), '.', '') LIKE 'Z49%'
                  OR REPLACE(UPPER(od.icd10), '.', '') LIKE 'Z992%')
            ) THEN 1 ELSE 0 END AS has_dialysis_dx,
+           CASE WHEN EXISTS (
+             SELECT 1 FROM ovstdiag od
+             WHERE od.vn = o.vn AND UPPER(od.icd10) REGEXP '^[ST][0-9]{2}'
+           ) AND NOT EXISTS (
+             SELECT 1 FROM ovstdiag od
+             WHERE od.vn = o.vn AND UPPER(od.icd10) REGEXP '^[VWXY][0-9]{2}'
+           ) THEN 1 ELSE 0 END AS has_missing_ext_cause,
            (
              SELECT COUNT(*)
              FROM opitemrece oi
@@ -650,6 +662,13 @@ export async function getDailyClaimMonitor(options: {
                  OR REPLACE(UPPER(idg.icd10), '.', '') LIKE 'Z49%'
                  OR REPLACE(UPPER(idg.icd10), '.', '') LIKE 'Z992%')
            ) THEN 1 ELSE 0 END AS has_dialysis_dx,
+           CASE WHEN EXISTS (
+             SELECT 1 FROM iptdiag idg
+             WHERE idg.an = i.an AND UPPER(idg.icd10) REGEXP '^[ST][0-9]{2}'
+           ) AND NOT EXISTS (
+             SELECT 1 FROM iptdiag idg
+             WHERE idg.an = i.an AND UPPER(idg.icd10) REGEXP '^[VWXY][0-9]{2}'
+           ) THEN 1 ELSE 0 END AS has_missing_ext_cause,
            (
              SELECT COUNT(*)
              FROM opitemrece oi
@@ -1064,6 +1083,7 @@ export async function getDailyClaimMonitor(options: {
         hasCloseCode,
         hasAuthCode,
         missingDrugDidCount,
+        missingExternalCause: yes(r.has_missing_ext_cause),
         closeStatus,
         fdhStatus,
         fdhMessage,

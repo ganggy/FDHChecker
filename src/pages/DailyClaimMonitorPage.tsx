@@ -334,6 +334,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
   const [catchupFilter, setCatchupFilter] = useState<string>('ALL');
   const [selectedCatchupVns, setSelectedCatchupVns] = useState<string[]>([]);
   const [submittingCatchup, setSubmittingCatchup] = useState<boolean>(false);
+  const [catchupProgress, setCatchupProgress] = useState<string | null>(null);
   const [catchupResult, setCatchupResult] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -667,14 +668,14 @@ export const DailyClaimMonitorPage: React.FC = () => {
     void fetchOverview();
   }, [fetchOverview]);
 
-  // Auto refresh every 60s when enabled and viewing today
+  // Auto refresh every 60s when enabled, single-day view, and not submitting
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!autoRefresh || startDate !== endDate || submittingCatchup) return;
     const timer = window.setInterval(() => {
       void fetchOverview();
     }, 60 * 1000);
     return () => window.clearInterval(timer);
-  }, [autoRefresh, fetchOverview]);
+  }, [autoRefresh, startDate, endDate, submittingCatchup, fetchOverview]);
 
   const handleQuickPreset = (preset: 'today' | 'yesterday' | 'last7' | 'thisMonth') => {
     const t = getLocalTodayIso();
@@ -822,14 +823,19 @@ export const DailyClaimMonitorPage: React.FC = () => {
 
     setSubmittingCatchup(true);
     setCatchupResult(null);
+    setCatchupProgress(null);
     let totalSubmitted = 0;
+    const totalTarget = visibleSelectedCatchupVns.length;
     const submittedVns: string[] = [];
+    const skippedItems: Array<{ vn: string; reason: string }> = [];
+    const failedBatches: string[] = [];
     try {
       const batchSize = 50;
-      for (let i = 0; i < visibleSelectedCatchupVns.length; i += batchSize) {
-        const chunkVns = visibleSelectedCatchupVns.slice(i, i + batchSize);
+      const totalBatches = Math.ceil(totalTarget / batchSize);
+
+      const submitChunk = async (vnsToSend: string[]) => {
         const uucByVn = Object.fromEntries(
-          chunkVns.map((vn) => {
+          vnsToSend.map((vn) => {
             const enc = encounterByVn.get(vn);
             return [vn, enc ? resolveCatchupUuc(enc) : '1'];
           }),
@@ -838,7 +844,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            vns: chunkVns,
+            vns: vnsToSend,
             patientType: 'OPD',
             profile: 'standard',
             uucByVn,
@@ -846,29 +852,122 @@ export const DailyClaimMonitorPage: React.FC = () => {
           }),
         });
         const json = await res.json().catch(() => ({}));
+        return { res, json };
+      };
+
+      const extractBadVns = (json: any, chunkSet: Set<string>): Map<string, string> => {
+        const badMap = new Map<string, string>();
+        const errs = Array.isArray(json?.validation?.errors) ? json.validation.errors : [];
+        for (const e of errs) {
+          const msg = String(e?.message || json?.error || json?.message || '').trim();
+          const direct = String(e?.vn || e?.seq || '').trim();
+          if (direct && chunkSet.has(direct) && !badMap.has(direct)) {
+            badMap.set(direct, msg || 'ไม่ผ่าน Preflight');
+          }
+          const matches = msg.matchAll(/\b(?:SEQ|VN)\s*[:#-]?\s*([A-Za-z0-9._/-]+)/gi);
+          for (const m of matches) {
+            const code = String(m[1] || '').trim();
+            if (code && chunkSet.has(code) && !badMap.has(code)) {
+              badMap.set(code, msg || 'ไม่ผ่าน Preflight');
+            }
+          }
+        }
+        const fallbackMsg = String(json?.error || json?.message || '').trim();
+        if (badMap.size === 0 && fallbackMsg) {
+          const matches = fallbackMsg.matchAll(/\b(?:SEQ|VN)\s*[:#-]?\s*([A-Za-z0-9._/-]+)/gi);
+          for (const m of matches) {
+            const code = String(m[1] || '').trim();
+            if (code && chunkSet.has(code) && !badMap.has(code)) {
+              badMap.set(code, fallbackMsg);
+            }
+          }
+        }
+        return badMap;
+      };
+
+      for (let i = 0; i < totalTarget; i += batchSize) {
+        const batchIdx = Math.floor(i / batchSize) + 1;
+        let chunkVns = visibleSelectedCatchupVns.slice(i, i + batchSize);
+        setCatchupProgress(
+          `⏳ กำลังส่งชุดที่ ${batchIdx}/${totalBatches} (สำเร็จแล้ว ${totalSubmitted}/${totalTarget} Visit)...`
+        );
+
+        let { res, json } = await submitChunk(chunkVns);
+        if (!res.ok || !json.success) {
+          if (res.status === 401 || res.status === 403) {
+            throw new Error(json?.error || json?.message || 'ไม่มีสิทธิ์หรือ Session หมดอายุ กรุณาเข้าสู่ระบบใหม่');
+          }
+          // Retry up to 2 times by stripping Preflight-failing VNs from this chunk
+          for (let attempt = 0; attempt < 2 && (!res.ok || !json.success); attempt++) {
+            const chunkSet = new Set(chunkVns);
+            const badMap = extractBadVns(json, chunkSet);
+            if (badMap.size === 0) break;
+            for (const [badVn, reason] of badMap.entries()) {
+              skippedItems.push({ vn: badVn, reason });
+            }
+            const retryVns = chunkVns.filter((v) => !badMap.has(v));
+            if (retryVns.length === 0) {
+              chunkVns = [];
+              break;
+            }
+            chunkVns = retryVns;
+            setCatchupProgress(
+              `⏳ ส่งชุดที่ ${batchIdx}/${totalBatches} ใหม่ (${chunkVns.length} Visit หลังข้าม ${badMap.size} เคสไม่ผ่าน Preflight)...`
+            );
+            ({ res, json } = await submitChunk(chunkVns));
+          }
+        }
+
+        if (chunkVns.length === 0) continue;
+
         if (!res.ok || !json.success) {
           const detail = Array.isArray(json.validation?.errors) && json.validation.errors.length > 0
-            ? `: ${String(json.validation.errors[0]?.message || '')}`
-            : '';
-          throw new Error((json.error || json.message || 'ส่งข้อมูลไป FDH API ไม่สำเร็จ') + detail);
+            ? String(json.validation.errors[0]?.message || '')
+            : String(json.error || json.message || `HTTP ${res.status}`);
+          failedBatches.push(`ชุด ${batchIdx}: ${detail}`);
+          continue;
         }
+
         totalSubmitted += Number(json.submittedVisits || chunkVns.length);
         submittedVns.push(...chunkVns);
       }
 
       if (submittedVns.length > 0) {
-        await fetch('/api/fdh/track-vns', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ vns: submittedVns }),
-        }).catch(() => undefined);
+        const trackChunkSize = 100;
+        for (let t = 0; t < submittedVns.length; t += trackChunkSize) {
+          const trackSlice = submittedVns.slice(t, t + trackChunkSize);
+          setCatchupProgress(
+            `🔄 ส่งเสร็จ ${totalSubmitted} Visit — กำลังอัปเดตสถานะจาก FDH (${Math.min(t + trackSlice.length, submittedVns.length)}/${submittedVns.length})...`
+          );
+          await fetch('/api/fdh/track-vns', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ vns: trackSlice }),
+          }).catch(() => undefined);
+        }
       }
 
-      setCatchupResult({
-        kind: 'success',
-        text: `✅ ส่งเก็บตก FDH สำเร็จ ${totalSubmitted} Visit และอัปเดตสถานะเรียบร้อยแล้ว`,
-      });
-      setSelectedCatchupVns([]);
+      const skipNote = skippedItems.length > 0
+        ? ` · ข้าม ${skippedItems.length} เคสที่ไม่ผ่าน Preflight (${skippedItems.slice(0, 3).map((s) => `${s.vn}`).join(', ')}${skippedItems.length > 3 ? ' ...' : ''})`
+        : '';
+      const failNote = failedBatches.length > 0
+        ? ` · ส่งไม่สำเร็จ ${failedBatches.length} ชุด (${failedBatches[0]})`
+        : '';
+
+      if (totalSubmitted > 0) {
+        setCatchupResult({
+          kind: 'success',
+          text: `✅ ส่งเก็บตก FDH สำเร็จ ${totalSubmitted} Visit และอัปเดตสถานะเรียบร้อยแล้ว${skipNote}${failNote}`,
+        });
+        setSelectedCatchupVns([]);
+      } else {
+        setCatchupResult({
+          kind: 'error',
+          text: `⚠️ ไม่มีรายการที่ส่งสำเร็จ${skipNote}${failNote}`,
+        });
+      }
+
+      setCatchupProgress('🔄 กำลังโหลดตารางล่าสุด...');
       await fetchOverview();
     } catch (err) {
       setCatchupResult({
@@ -876,6 +975,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
         text: `⚠️ ${err instanceof Error ? err.message : 'ส่งข้อมูลเก็บตกไม่สำเร็จ'}`,
       });
     } finally {
+      setCatchupProgress(null);
       setSubmittingCatchup(false);
     }
   };
@@ -1469,10 +1569,27 @@ export const DailyClaimMonitorPage: React.FC = () => {
                   onClick={() => void handleSubmitCatchupVns()}
                 >
                   {submittingCatchup
-                    ? '⏳ กำลังส่ง FDH...'
+                    ? (catchupProgress || '⏳ กำลังส่ง FDH...')
                     : `🚀 ส่ง FDH เก็บตกที่เลือก (${visibleSelectedCatchupVns.length})`}
                 </button>
               </div>
+
+              {catchupProgress && (
+                <div
+                  style={{
+                    background: '#eff6ff',
+                    border: '1px solid #93c5fd',
+                    color: '#1e40af',
+                    borderRadius: 8,
+                    padding: '10px 14px',
+                    marginBottom: 12,
+                    fontSize: 13,
+                    fontWeight: 600,
+                  }}
+                >
+                  {catchupProgress}
+                </div>
+              )}
 
               {catchupResult && (
                 <div className={catchupResult.kind === 'error' ? 'dcm-alert-error' : 'alert alert-success'} style={{ marginBottom: 12 }}>

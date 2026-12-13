@@ -3,12 +3,16 @@ import { activeHospitalDatabaseConfig, type HospitalConnection } from './hospita
 import { getUTFConnection } from './db.js';
 import { getThaiFiscalYearRange, toIsoDate } from './fundEligibility.js';
 import {
+  ANEMIA_ADOLESCENT_DX_CODES,
+  ANEMIA_CHILD_DX_CODES,
   ANEMIA_DX_CODES,
   IRON_DX_CODES,
   SYPHILIS_SCREENING_ADP_CODES_SQL,
   SYPHILIS_SCREENING_REGEX,
+  buildAnemiaBandDiagMatchSql,
   buildAnemiaCbcExistsSql,
   buildAnemiaHbHctExistsSql,
+  buildAnemiaPregnantSql,
   buildDiagnosisMatchSql,
   buildFerrokidMedExistsSql,
   buildIronSupplementMedExistsSql,
@@ -48,6 +52,7 @@ export type PpfsScreeningCompletionSnapshot = {
   age: number | null;
   ageMonths: number | null;
   anemiaAgeBand?: AnemiaAgeBand | null;
+  isPregnant?: boolean;
   hasAnemiaCbc?: boolean;
   hasAnemiaHbHct?: boolean;
   hasSyphilisLabResult?: boolean;
@@ -81,7 +86,13 @@ export type PpfsScreeningCompletionAssessment = PpfsScreeningCompletionSnapshot 
 
 const sqlDate = (value: unknown) => toIsoDate(value);
 
-const normalizeAnemiaDiagCode = (value: unknown): 'Z130' | 'Z138' => {
+const normalizeAnemiaDiagCode = (value: unknown, ageBand?: AnemiaAgeBand | null): 'Z130' | 'Z138' => {
+  if (ageBand === '13-24 ปี') {
+    return 'Z138';
+  }
+  if (ageBand === '6-12 เดือน' || ageBand === '3-6 ปี') {
+    return 'Z130';
+  }
   const code = String(value ?? 'Z130').trim().toUpperCase().replace(/\./g, '');
   return code === 'Z138' ? 'Z138' : 'Z130';
 };
@@ -142,30 +153,51 @@ export const assessPpfsScreeningCompletion = (
 
   if (snapshot.fundType === 'anemia_screening') {
     const anemiaAgeBand = resolveAnemiaAgeBand(snapshot);
+    const isAdolescentBand = anemiaAgeBand === '13-24 ปี';
     const ageEligible = Boolean(anemiaAgeBand);
+    const sexEligible = isAdolescentBand ? sex === '2' : true;
+    const isPregnantBlocked = isAdolescentBand && Boolean(snapshot.isPregnant);
     const hasRequiredLab =
-      anemiaAgeBand === '13-24 ปี'
+      isAdolescentBand
         ? Boolean(snapshot.hasAnemiaCbc)
         : anemiaAgeBand
           ? Boolean(snapshot.hasAnemiaHbHct)
           : false;
-    const targetDiagCode = normalizeAnemiaDiagCode(snapshot.requestedDiagCode);
+    const targetDiagCode = normalizeAnemiaDiagCode(snapshot.requestedDiagCode, anemiaAgeBand);
+    const existingDiagCodes = isAdolescentBand
+      ? [...ANEMIA_ADOLESCENT_DX_CODES]
+      : anemiaAgeBand
+        ? [...ANEMIA_CHILD_DX_CODES]
+        : [...ANEMIA_DX_CODES];
     const targetAdpCode = '13001';
     const selectedCatalogItem = selectBestCatalogItem(snapshot.catalogItems, targetAdpCode);
+    const missingDiagLabel = isAdolescentBand
+      ? 'Diagnosis Z138'
+      : anemiaAgeBand
+        ? 'Diagnosis Z130'
+        : 'Diagnosis Z130/Z138';
     const missing = [
-      snapshot.hasDiag ? '' : 'Diagnosis Z130/Z138',
+      snapshot.hasDiag ? '' : missingDiagLabel,
       snapshot.hasAdp ? '' : 'ADP 13001',
     ].filter(Boolean);
 
     const blockers: string[] = [];
     if (!ageEligible) {
-      blockers.push('ไม่ผ่านเงื่อนไขช่วงอายุ (ต้องอายุ 6-12 เดือน, 3-6 ปี หรือ 13-24 ปี)');
-    } else if (!hasRequiredLab) {
-      blockers.push(
-        anemiaAgeBand === '13-24 ปี'
-          ? 'ไม่พบผลตรวจ Lab CBC ตามเกณฑ์ช่วงอายุ 13-24 ปี'
-          : 'ไม่พบผลตรวจ Lab Hb/Hct ตามเกณฑ์ช่วงอายุ 6-12 เดือน / 3-6 ปี',
-      );
+      blockers.push('ไม่ผ่านเงื่อนไขช่วงอายุ (ต้องอายุ 6-12 เดือน, 3-6 ปี หรือหญิง 13-24 ปี ที่ไม่ตั้งครรภ์)');
+    } else {
+      if (isAdolescentBand && !sexEligible) {
+        blockers.push('ไม่ผ่านเงื่อนไขเพศ (คัดกรองโลหิตจางช่วงอายุ 13-24 ปี เฉพาะเพศหญิงเท่านั้น)');
+      }
+      if (isPregnantBlocked) {
+        blockers.push('ไม่เข้าเกณฑ์คัดกรองโลหิตจาง 13-24 ปี (ยกเว้นหญิงตั้งครรภ์)');
+      }
+      if (!hasRequiredLab) {
+        blockers.push(
+          isAdolescentBand
+            ? 'ไม่พบผลตรวจ Lab CBC ตามเกณฑ์ช่วงอายุ 13-24 ปี'
+            : 'ไม่พบผลตรวจ Lab Hb/Hct ตามเกณฑ์ช่วงอายุ 6-12 เดือน / 3-6 ปี',
+        );
+      }
     }
     if (!snapshot.hasAdp && snapshot.priorFiscalYearAdp) {
       blockers.push(
@@ -178,6 +210,8 @@ export const assessPpfsScreeningCompletion = (
 
     const ready =
       ageEligible &&
+      sexEligible &&
+      !isPregnantBlocked &&
       hasRequiredLab &&
       snapshot.hasDiag &&
       snapshot.hasAdp;
@@ -186,12 +220,12 @@ export const assessPpfsScreeningCompletion = (
       ...snapshot,
       anemiaAgeBand,
       ageEligible,
-      sexEligible: true,
+      sexEligible,
       hasClinicalEvidence: hasRequiredLab,
       requiresDiag: true,
       requiresAdp: true,
       targetDiagCode,
-      existingDiagCodes: [...ANEMIA_DX_CODES],
+      existingDiagCodes,
       targetAdpCode,
       allowedAdpCodes: ['13001'],
       ready,
@@ -406,9 +440,10 @@ const loadSnapshot = async (
       COALESCE(v.sex, pt.sex) AS sex,
       v.age_y AS age,
       TIMESTAMPDIFF(MONTH, pt.birthday, o.vstdate) AS age_month,
+      CASE WHEN ${buildAnemiaPregnantSql('o', 'v')} THEN 1 ELSE 0 END AS is_pregnant,
       CASE WHEN ${buildAnemiaCbcExistsSql('o')} THEN 1 ELSE 0 END AS has_anemia_cbc,
       CASE WHEN ${buildAnemiaHbHctExistsSql('o')} THEN 1 ELSE 0 END AS has_anemia_hbhct,
-      CASE WHEN ${buildDiagnosisMatchSql('o', 'v', ANEMIA_DX_CODES)} THEN 1 ELSE 0 END AS has_anemia_diag,
+      CASE WHEN ${buildAnemiaBandDiagMatchSql('o', 'v')} THEN 1 ELSE 0 END AS has_anemia_diag,
       CASE WHEN EXISTS (
         SELECT 1 FROM opitemrece oo
         JOIN s_drugitems sd ON sd.icode = oo.icode
@@ -521,6 +556,7 @@ const loadSnapshot = async (
     sex: String(visit.sex || '').trim(),
     age,
     ageMonths,
+    isPregnant: Boolean(Number(visit.is_pregnant || 0)),
     hasAnemiaCbc: Boolean(Number(visit.has_anemia_cbc || 0)),
     hasAnemiaHbHct: Boolean(Number(visit.has_anemia_hbhct || 0)),
     hasSyphilisLabResult: Boolean(Number(visit.has_syphilis_lab_result || 0)),

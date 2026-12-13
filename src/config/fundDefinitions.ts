@@ -236,9 +236,9 @@ export const FUND_DEFINITIONS: FundDefinition[] = [
         claimChannel: 'KTB',
         recordingSystem: 'KTB ตามประกาศ PPFS 2569',
         conditions: anemiaRule?.conditions || [
-            'อายุ 13-24 ปี ต้องมี Lab CBC + Diagnosis Z130/Z138 + ADP 13001',
-            'อายุ 6-12 เดือน ต้องมี Lab Hb/Hct + Diagnosis Z130/Z138 + ADP 13001',
-            'อายุ 3-6 ปี ต้องมี Lab Hb/Hct + Diagnosis Z130/Z138 + ADP 13001',
+            'หญิงอายุ 13-24 ปี (ไม่ตั้งครรภ์) ต้องมี Lab CBC + Diagnosis Z138 + ADP 13001',
+            'อายุ 6-12 เดือน ต้องมี Lab Hb/Hct + Diagnosis Z130 + ADP 13001',
+            'อายุ 3-6 ปี ต้องมี Lab Hb/Hct + Diagnosis Z130 + ADP 13001',
             'อัตรา 75 บาทต่อคนต่อปี'
         ],
         caution: anemiaRule?.caution || 'กองทุนนี้ต้องดู “ช่วงอายุ + ชนิดแลป” ให้ตรงกับเกณฑ์ก่อน'

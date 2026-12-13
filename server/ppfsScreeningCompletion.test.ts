@@ -39,16 +39,47 @@ test('anemia_screening allows completion across valid age+lab bands and enforces
   const band13to24 = assessPpfsScreeningCompletion(
     baseSnapshot({
       fundType: 'anemia_screening',
+      sex: '2',
       age: 18,
       ageMonths: 216,
+      isPregnant: false,
       hasAnemiaCbc: true,
       catalogItems: cbcCatalog,
     }),
   );
   assert.equal(band13to24.canComplete, true);
   assert.equal(band13to24.ready, false);
-  assert.deepEqual(band13to24.missing, ['Diagnosis Z130/Z138', 'ADP 13001']);
-  assert.equal(band13to24.targetDiagCode, 'Z130');
+  assert.deepEqual(band13to24.missing, ['Diagnosis Z138', 'ADP 13001']);
+  assert.equal(band13to24.targetDiagCode, 'Z138');
+  assert.deepEqual(band13to24.existingDiagCodes, ['Z138']);
+
+  const male13to24 = assessPpfsScreeningCompletion(
+    baseSnapshot({
+      fundType: 'anemia_screening',
+      sex: '1',
+      age: 18,
+      ageMonths: 216,
+      hasAnemiaCbc: true,
+      catalogItems: cbcCatalog,
+    }),
+  );
+  assert.equal(male13to24.canComplete, false);
+  assert.equal(male13to24.sexEligible, false);
+  assert.ok(male13to24.blockers.some((b) => b.includes('เฉพาะเพศหญิง')));
+
+  const pregnant13to24 = assessPpfsScreeningCompletion(
+    baseSnapshot({
+      fundType: 'anemia_screening',
+      sex: '2',
+      age: 20,
+      ageMonths: 240,
+      isPregnant: true,
+      hasAnemiaCbc: true,
+      catalogItems: cbcCatalog,
+    }),
+  );
+  assert.equal(pregnant13to24.canComplete, false);
+  assert.ok(pregnant13to24.blockers.some((b) => b.includes('หญิงตั้งครรภ์')));
 
   const wrongLab13to24 = assessPpfsScreeningCompletion(
     baseSnapshot({
@@ -79,6 +110,7 @@ test('anemia_screening allows completion across valid age+lab bands and enforces
   const child3to6y = assessPpfsScreeningCompletion(
     baseSnapshot({
       fundType: 'anemia_screening',
+      sex: '1',
       age: 4,
       ageMonths: 50,
       hasAnemiaHbHct: true,
@@ -86,6 +118,8 @@ test('anemia_screening allows completion across valid age+lab bands and enforces
     }),
   );
   assert.equal(child3to6y.canComplete, true);
+  assert.equal(child3to6y.targetDiagCode, 'Z130');
+  assert.deepEqual(child3to6y.missing, ['Diagnosis Z130', 'ADP 13001']);
 
   const priorFy = assessPpfsScreeningCompletion(
     baseSnapshot({

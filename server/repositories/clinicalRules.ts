@@ -61,30 +61,76 @@ export const buildAnemiaLabExistsSql = (alias: string, labKind: 'cbc' | 'hbhct' 
 export const buildAnemiaCbcExistsSql = (alias: string) => buildAnemiaLabExistsSql(alias, 'cbc');
 export const buildAnemiaHbHctExistsSql = (alias: string) => buildAnemiaLabExistsSql(alias, 'hbhct');
 
-export const buildAnemiaFallbackSql = (alias: string, labKind: 'cbc' | 'hbhct' | 'any' = 'hbhct') => `
+export const ANEMIA_CHILD_DX_CODES = ['Z130'];
+export const ANEMIA_ADOLESCENT_DX_CODES = ['Z138'];
+export const ANEMIA_PREGNANCY_DX_REGEX = '^(O[0-9]{2}|Z321|Z33|Z34|Z35|Z36)';
+
+export const buildAnemiaPregnantSql = (ovstAlias: string, vnStatAlias: string = 'v') => `
+  (
+    EXISTS (
+      SELECT 1
+      FROM ovstdiag dx_preg
+      WHERE dx_preg.vn = ${ovstAlias}.vn
+        AND REPLACE(UPPER(COALESCE(dx_preg.icd10, '')), '.', '') REGEXP '${ANEMIA_PREGNANCY_DX_REGEX}'
+    )
+    OR REPLACE(UPPER(COALESCE(${vnStatAlias}.pdx, '')), '.', '') REGEXP '${ANEMIA_PREGNANCY_DX_REGEX}'
+    OR REPLACE(UPPER(COALESCE(${vnStatAlias}.dx0, '')), '.', '') REGEXP '${ANEMIA_PREGNANCY_DX_REGEX}'
+    OR REPLACE(UPPER(COALESCE(${vnStatAlias}.dx1, '')), '.', '') REGEXP '${ANEMIA_PREGNANCY_DX_REGEX}'
+    OR REPLACE(UPPER(COALESCE(${vnStatAlias}.dx2, '')), '.', '') REGEXP '${ANEMIA_PREGNANCY_DX_REGEX}'
+    OR REPLACE(UPPER(COALESCE(${vnStatAlias}.dx3, '')), '.', '') REGEXP '${ANEMIA_PREGNANCY_DX_REGEX}'
+    OR REPLACE(UPPER(COALESCE(${vnStatAlias}.dx4, '')), '.', '') REGEXP '${ANEMIA_PREGNANCY_DX_REGEX}'
+    OR REPLACE(UPPER(COALESCE(${vnStatAlias}.dx5, '')), '.', '') REGEXP '${ANEMIA_PREGNANCY_DX_REGEX}'
+  )
+`;
+
+export const buildAnemiaFallbackSql = (
+  alias: string,
+  labKind: 'cbc' | 'hbhct' | 'any' = 'hbhct',
+  dxCodes: string[] = ['Z130', 'Z138'],
+) => `
   EXISTS (
     SELECT 1
     FROM ovstdiag dx
     WHERE dx.vn = ${alias}.vn
-      AND REPLACE(UPPER(dx.icd10), '.', '') IN ('Z130', 'Z138')
+      AND REPLACE(UPPER(dx.icd10), '.', '') IN (${toSqlCodeList(dxCodes)})
   )
   AND ${buildAnemiaLabExistsSql(alias, labKind)}
 `;
 
-export const buildAnemiaAgeBandSql = (visitAlias: string) => `
+export const buildAnemiaAgeBandSql = (visitAlias: string, vnStatAlias: string = 'v') => `
   CASE
-    WHEN v.age_y BETWEEN 13 AND 24 THEN '13-24 ปี'
+    WHEN ${vnStatAlias}.age_y BETWEEN 13 AND 24
+      AND COALESCE(${vnStatAlias}.sex, pt.sex) = '2'
+      AND NOT (${buildAnemiaPregnantSql(visitAlias, vnStatAlias)})
+      THEN '13-24 ปี'
     WHEN TIMESTAMPDIFF(MONTH, pt.birthday, ${visitAlias}.vstdate) BETWEEN 6 AND 12 THEN '6-12 เดือน'
-    WHEN v.age_y BETWEEN 3 AND 6 THEN '3-6 ปี'
+    WHEN ${vnStatAlias}.age_y BETWEEN 3 AND 6 THEN '3-6 ปี'
     ELSE NULL
   END
 `;
 
-export const buildAnemiaAgeEligibleSql = (visitAlias: string) => `
+export const buildAnemiaAgeEligibleSql = (visitAlias: string, vnStatAlias: string = 'v') => `
   (
-    v.age_y BETWEEN 13 AND 24
+    (
+      ${vnStatAlias}.age_y BETWEEN 13 AND 24
+      AND COALESCE(${vnStatAlias}.sex, pt.sex) = '2'
+      AND NOT (${buildAnemiaPregnantSql(visitAlias, vnStatAlias)})
+    )
     OR TIMESTAMPDIFF(MONTH, pt.birthday, ${visitAlias}.vstdate) BETWEEN 6 AND 12
-    OR v.age_y BETWEEN 3 AND 6
+    OR ${vnStatAlias}.age_y BETWEEN 3 AND 6
+  )
+`;
+
+export const buildAnemiaBandDiagMatchSql = (ovstAlias: string, vnStatAlias: string = 'v') => `
+  (
+    CASE
+      WHEN ${vnStatAlias}.age_y BETWEEN 13 AND 24
+        THEN ${buildDiagnosisMatchSql(ovstAlias, vnStatAlias, ANEMIA_ADOLESCENT_DX_CODES)}
+      WHEN TIMESTAMPDIFF(MONTH, pt.birthday, ${ovstAlias}.vstdate) BETWEEN 6 AND 12
+        OR ${vnStatAlias}.age_y BETWEEN 3 AND 6
+        THEN ${buildDiagnosisMatchSql(ovstAlias, vnStatAlias, ANEMIA_CHILD_DX_CODES)}
+      ELSE ${buildDiagnosisMatchSql(ovstAlias, vnStatAlias, ANEMIA_DX_CODES)}
+    END
   )
 `;
 

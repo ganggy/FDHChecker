@@ -39,7 +39,9 @@ import {
   ANC_DENTAL_EXAM_PROCEDURE_CODES_SQL,
   ANC_LAB_1_REGEX,
   ANC_LAB_2_REGEX,
+  ANEMIA_ADOLESCENT_DX_CODES,
   ANEMIA_CBC_REGEX,
+  ANEMIA_CHILD_DX_CODES,
   ANEMIA_DX_CODES,
   ANEMIA_HBHCT_REGEX,
   CHOL_DX_CODES,
@@ -70,10 +72,12 @@ import {
   buildAncLab2IdentifySql,
   buildAnemiaAgeBandSql,
   buildAnemiaAgeEligibleSql,
+  buildAnemiaBandDiagMatchSql,
   buildAnemiaCbcExistsSql,
   buildAnemiaFallbackSql,
   buildAnemiaHbHctExistsSql,
   buildAnemiaLabExistsSql,
+  buildAnemiaPregnantSql,
   buildCholLabExistsSql,
   buildCholNamedLabExistsSql,
   buildDiagnosisMatchSql,
@@ -2641,33 +2645,34 @@ export const getCheckData = async (
             THEN 1
           ELSE 0
         END as has_chol,
-        CASE WHEN ${buildAnemiaAgeEligibleSql('ovst')} THEN 1 ELSE 0 END as anemia_age_eligible,
-        ${buildAnemiaAgeBandSql('ovst')} as anemia_age_band,
+        CASE WHEN ${buildAnemiaAgeEligibleSql('ovst', 'v')} THEN 1 ELSE 0 END as anemia_age_eligible,
+        ${buildAnemiaAgeBandSql('ovst', 'v')} as anemia_age_band,
+        CASE WHEN ${buildAnemiaPregnantSql('ovst', 'v')} THEN 1 ELSE 0 END as is_pregnant,
         CASE WHEN EXISTS (SELECT 1 FROM opitemrece oo JOIN s_drugitems d ON d.icode = oo.icode WHERE oo.vn = ovst.vn AND d.nhso_adp_code = '13001' LIMIT 1) THEN 1 ELSE 0 END as has_anemia_adp,
         CASE WHEN ${buildAnemiaCbcExistsSql('ovst')} THEN 1 ELSE 0 END as has_anemia_cbc,
         CASE WHEN ${buildAnemiaHbHctExistsSql('ovst')} THEN 1 ELSE 0 END as has_anemia_hbhct,
         CASE WHEN ${buildAnemiaLabExistsSql('ovst')} THEN 1 ELSE 0 END as has_anemia_lab,
-        CASE WHEN ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_DX_CODES)} THEN 1 ELSE 0 END as has_anemia_diag,
+        CASE WHEN ${buildAnemiaBandDiagMatchSql('ovst', 'v')} THEN 1 ELSE 0 END as has_anemia_diag,
         CASE
           WHEN EXISTS (SELECT 1 FROM opitemrece oo JOIN s_drugitems d ON d.icode = oo.icode WHERE oo.vn = ovst.vn AND d.nhso_adp_code = '13001' LIMIT 1)
             THEN 1
-          WHEN v.age_y BETWEEN 13 AND 24 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_DX_CODES)} AND ${buildAnemiaCbcExistsSql('ovst')}
+          WHEN v.age_y BETWEEN 13 AND 24 AND COALESCE(v.sex, pt.sex) = '2' AND NOT (${buildAnemiaPregnantSql('ovst', 'v')}) AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_ADOLESCENT_DX_CODES)} AND ${buildAnemiaCbcExistsSql('ovst')}
             THEN 1
-          WHEN TIMESTAMPDIFF(MONTH, pt.birthday, ovst.vstdate) BETWEEN 6 AND 12 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_DX_CODES)} AND ${buildAnemiaHbHctExistsSql('ovst')}
+          WHEN TIMESTAMPDIFF(MONTH, pt.birthday, ovst.vstdate) BETWEEN 6 AND 12 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_CHILD_DX_CODES)} AND ${buildAnemiaHbHctExistsSql('ovst')}
             THEN 1
-          WHEN v.age_y BETWEEN 3 AND 6 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_DX_CODES)} AND ${buildAnemiaHbHctExistsSql('ovst')}
+          WHEN v.age_y BETWEEN 3 AND 6 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_CHILD_DX_CODES)} AND ${buildAnemiaHbHctExistsSql('ovst')}
             THEN 1
           ELSE 0
         END as has_anemia,
         CASE
           WHEN EXISTS (SELECT 1 FROM opitemrece oo JOIN s_drugitems d ON d.icode = oo.icode WHERE oo.vn = ovst.vn AND d.nhso_adp_code = '13001' LIMIT 1)
             THEN 'ADP13001'
-          WHEN v.age_y BETWEEN 13 AND 24 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_DX_CODES)} AND ${buildAnemiaCbcExistsSql('ovst')}
-            THEN 'CBC+Z130/Z138(13-24Y)'
-          WHEN TIMESTAMPDIFF(MONTH, pt.birthday, ovst.vstdate) BETWEEN 6 AND 12 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_DX_CODES)} AND ${buildAnemiaHbHctExistsSql('ovst')}
-            THEN 'HbHct+Z130/Z138(6-12M)'
-          WHEN v.age_y BETWEEN 3 AND 6 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_DX_CODES)} AND ${buildAnemiaHbHctExistsSql('ovst')}
-            THEN 'HbHct+Z130/Z138(3-6Y)'
+          WHEN v.age_y BETWEEN 13 AND 24 AND COALESCE(v.sex, pt.sex) = '2' AND NOT (${buildAnemiaPregnantSql('ovst', 'v')}) AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_ADOLESCENT_DX_CODES)} AND ${buildAnemiaCbcExistsSql('ovst')}
+            THEN 'CBC+Z138(13-24Y)'
+          WHEN TIMESTAMPDIFF(MONTH, pt.birthday, ovst.vstdate) BETWEEN 6 AND 12 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_CHILD_DX_CODES)} AND ${buildAnemiaHbHctExistsSql('ovst')}
+            THEN 'HbHct+Z130(6-12M)'
+          WHEN v.age_y BETWEEN 3 AND 6 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_CHILD_DX_CODES)} AND ${buildAnemiaHbHctExistsSql('ovst')}
+            THEN 'HbHct+Z130(3-6Y)'
           ELSE NULL
         END as anemia_match_source,
         CASE WHEN COALESCE(v.sex, pt.sex) = '2' AND v.age_y BETWEEN 13 AND 45 THEN 1 ELSE 0 END as iron_age_eligible,
@@ -3088,21 +3093,22 @@ export const getEligibleVisits = async (
             THEN 1
           ELSE 0
         END as has_chol,
-        CASE WHEN ${buildAnemiaAgeEligibleSql('ovst')} THEN 1 ELSE 0 END as anemia_age_eligible,
-        ${buildAnemiaAgeBandSql('ovst')} as anemia_age_band,
+        CASE WHEN ${buildAnemiaAgeEligibleSql('ovst', 'v')} THEN 1 ELSE 0 END as anemia_age_eligible,
+        ${buildAnemiaAgeBandSql('ovst', 'v')} as anemia_age_band,
+        CASE WHEN ${buildAnemiaPregnantSql('ovst', 'v')} THEN 1 ELSE 0 END as is_pregnant,
         CASE WHEN EXISTS (SELECT 1 FROM opitemrece oo JOIN s_drugitems d ON d.icode = oo.icode WHERE oo.vn = ovst.vn AND d.nhso_adp_code = '13001' LIMIT 1) THEN 1 ELSE 0 END as has_anemia_adp,
         CASE WHEN ${buildAnemiaCbcExistsSql('ovst')} THEN 1 ELSE 0 END as has_anemia_cbc,
         CASE WHEN ${buildAnemiaHbHctExistsSql('ovst')} THEN 1 ELSE 0 END as has_anemia_hbhct,
         CASE WHEN ${buildAnemiaLabExistsSql('ovst')} THEN 1 ELSE 0 END as has_anemia_lab,
-        CASE WHEN ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_DX_CODES)} THEN 1 ELSE 0 END as has_anemia_diag,
+        CASE WHEN ${buildAnemiaBandDiagMatchSql('ovst', 'v')} THEN 1 ELSE 0 END as has_anemia_diag,
         CASE
           WHEN EXISTS (SELECT 1 FROM opitemrece oo JOIN s_drugitems d ON d.icode = oo.icode WHERE oo.vn = ovst.vn AND d.nhso_adp_code = '13001' LIMIT 1)
             THEN 1
-          WHEN v.age_y BETWEEN 13 AND 24 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_DX_CODES)} AND ${buildAnemiaCbcExistsSql('ovst')}
+          WHEN v.age_y BETWEEN 13 AND 24 AND COALESCE(v.sex, pt.sex) = '2' AND NOT (${buildAnemiaPregnantSql('ovst', 'v')}) AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_ADOLESCENT_DX_CODES)} AND ${buildAnemiaCbcExistsSql('ovst')}
             THEN 1
-          WHEN TIMESTAMPDIFF(MONTH, pt.birthday, ovst.vstdate) BETWEEN 6 AND 12 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_DX_CODES)} AND ${buildAnemiaHbHctExistsSql('ovst')}
+          WHEN TIMESTAMPDIFF(MONTH, pt.birthday, ovst.vstdate) BETWEEN 6 AND 12 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_CHILD_DX_CODES)} AND ${buildAnemiaHbHctExistsSql('ovst')}
             THEN 1
-          WHEN v.age_y BETWEEN 3 AND 6 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_DX_CODES)} AND ${buildAnemiaHbHctExistsSql('ovst')}
+          WHEN v.age_y BETWEEN 3 AND 6 AND ${buildDiagnosisMatchSql('ovst', 'v', ANEMIA_CHILD_DX_CODES)} AND ${buildAnemiaHbHctExistsSql('ovst')}
             THEN 1
           ELSE 0
         END as has_anemia,

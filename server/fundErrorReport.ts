@@ -270,14 +270,30 @@ export const getFundMissingConditions = (fundId: string, row: FundRow) => {
         { met: flag(row.has_chol_diag) || hasCode(row, ['Z136']), label: 'Diagnosis Z136' },
       ]); break;
     case 'anemia_screening': {
-      const ageEligible = flag(row.age_eligible) || (age >= 13 && age <= 24) || (ageMonths >= 6 && ageMonths <= 12) || (age >= 3 && age <= 6);
-      const requiresCbc = age >= 13 && age <= 24;
-      const requiresHbHct = (ageMonths >= 6 && ageMonths <= 12) || (age >= 3 && age <= 6);
+      const is13To24 = age >= 13 && age <= 24;
+      const isChildBand = (ageMonths >= 6 && ageMonths <= 12) || (age >= 3 && age <= 6);
+      const isPregnant = flag(row.is_pregnant) || [row.pdx, row.dx0, row.dx1, row.dx2, row.dx3, row.dx4, row.dx5]
+        .some((d) => /^(O[0-9]{2}|Z321|Z33|Z34|Z35|Z36)/i.test(String(d || '').replace(/\./g, '').trim()));
+      const ageEligible = is13To24
+        ? (female && !isPregnant)
+        : isChildBand || flag(row.age_eligible);
+      const requiresCbc = is13To24;
+      const requiresHbHct = isChildBand;
       const labOk = requiresCbc ? flag(row.has_anemia_cbc) : requiresHbHct ? flag(row.has_anemia_hbhct) : flag(row.has_anemia_lab);
+      const diagOk = requiresCbc
+        ? (hasCode(row, ['Z138']) || (flag(row.has_anemia_diag) && !hasCode(row, ['Z130'])))
+        : requiresHbHct
+          ? (hasCode(row, ['Z130']) || (flag(row.has_anemia_diag) && !hasCode(row, ['Z138'])))
+          : (flag(row.has_anemia_diag) || hasCode(row, ['Z130', 'Z138']));
       addWebNearStatusMissing(missing, flag(row.has_anemia_adp), 'ADP 13001', [
-        { met: ageEligible, label: 'ช่วงอายุตามเกณฑ์' },
+        {
+          met: ageEligible,
+          label: is13To24
+            ? (!female ? 'หญิงอายุ 13-24 ปี (เฉพาะเพศหญิง)' : isPregnant ? 'ไม่นับหญิงตั้งครรภ์' : 'หญิงอายุ 13-24 ปี (ไม่ตั้งครรภ์)')
+            : 'ช่วงอายุตามเกณฑ์',
+        },
         { met: labOk, label: requiresCbc ? 'Lab CBC' : requiresHbHct ? 'Lab Hb/Hct' : 'Lab CBC / Hb/Hct' },
-        { met: flag(row.has_anemia_diag) || hasCode(row, ['Z130','Z138']), label: 'Diagnosis Z130/Z138' },
+        { met: diagOk, label: requiresCbc ? 'Diagnosis Z138' : requiresHbHct ? 'Diagnosis Z130' : 'Diagnosis Z130/Z138' },
       ]); break;
     }
     case 'syphilis_screening_male': requireValue(missing, male, 'เพศชาย'); requireValue(missing, flag(row.has_syphilis_lab) || present(row.syphilis_lab_names) || present(row.syphilis_service_names), 'Lab/บริการซิฟิลิส 36003 หรือ 36006'); break;

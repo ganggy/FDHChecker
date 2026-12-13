@@ -29,7 +29,9 @@ import {
   ANC_DENTAL_EXAM_PROCEDURE_CODES_SQL,
   ANC_LAB_1_REGEX,
   ANC_LAB_2_REGEX,
+  ANEMIA_ADOLESCENT_DX_CODES,
   ANEMIA_CBC_REGEX,
+  ANEMIA_CHILD_DX_CODES,
   ANEMIA_DX_CODES,
   ANEMIA_HBHCT_REGEX,
   CHOL_DX_CODES,
@@ -60,10 +62,12 @@ import {
   buildAncLab2IdentifySql,
   buildAnemiaAgeBandSql,
   buildAnemiaAgeEligibleSql,
+  buildAnemiaBandDiagMatchSql,
   buildAnemiaCbcExistsSql,
   buildAnemiaFallbackSql,
   buildAnemiaHbHctExistsSql,
   buildAnemiaLabExistsSql,
+  buildAnemiaPregnantSql,
   buildCholLabExistsSql,
   buildCholNamedLabExistsSql,
   buildDiagnosisMatchSql,
@@ -1859,16 +1863,13 @@ export const getSpecificFundData = async (
           pt.cid, CONCAT(COALESCE(pt.pname,''), COALESCE(pt.fname,''), ' ', COALESCE(pt.lname,'')) as patientName,
           ptt.name as pttypename, ptt.hipdata_code,
           v.age_y as age,
+          COALESCE(v.sex, pt.sex) as sex,
           TIMESTAMPDIFF(MONTH, pt.birthday, o.vstdate) as age_month,
           v.pdx, v.dx0, v.dx1, v.dx2, v.dx3, v.dx4, v.dx5,
-          CASE WHEN v.age_y BETWEEN 13 AND 24 OR TIMESTAMPDIFF(MONTH, pt.birthday, o.vstdate) BETWEEN 6 AND 12 OR v.age_y BETWEEN 3 AND 6 THEN 'Y' ELSE 'N' END as age_eligible,
-          CASE
-            WHEN v.age_y BETWEEN 13 AND 24 THEN '13-24 ปี'
-            WHEN TIMESTAMPDIFF(MONTH, pt.birthday, o.vstdate) BETWEEN 6 AND 12 THEN '6-12 เดือน'
-            WHEN v.age_y BETWEEN 3 AND 6 THEN '3-6 ปี'
-            ELSE NULL
-          END as anemia_age_band,
-          CASE WHEN ${buildDiagnosisMatchSql('o', 'v', ANEMIA_DX_CODES)} THEN 'Y' ELSE 'N' END as has_anemia_diag,
+          CASE WHEN ${buildAnemiaPregnantSql('o', 'v')} THEN 'Y' ELSE 'N' END as is_pregnant,
+          CASE WHEN ${buildAnemiaAgeEligibleSql('o', 'v')} THEN 'Y' ELSE 'N' END as age_eligible,
+          ${buildAnemiaAgeBandSql('o', 'v')} as anemia_age_band,
+          CASE WHEN ${buildAnemiaBandDiagMatchSql('o', 'v')} THEN 'Y' ELSE 'N' END as has_anemia_diag,
           CASE WHEN ${buildAnemiaCbcExistsSql('o')} THEN 'Y' ELSE 'N' END as has_anemia_cbc,
           CASE WHEN ${buildAnemiaHbHctExistsSql('o')} THEN 'Y' ELSE 'N' END as has_anemia_hbhct,
           CASE WHEN ${buildAnemiaLabExistsSql('o')} THEN 'Y' ELSE 'N' END as has_anemia_lab,
@@ -1891,28 +1892,16 @@ export const getSpecificFundData = async (
           CASE
             WHEN EXISTS (SELECT 1 FROM opitemrece oo JOIN s_drugitems d ON d.icode = oo.icode WHERE oo.vn = o.vn AND d.nhso_adp_code = '13001' LIMIT 1)
               THEN 'ADP13001'
-            WHEN v.age_y BETWEEN 13 AND 24 AND (
-              ${buildAnemiaFallbackSql('o', 'cbc')}
-              OR REPLACE(UPPER(COALESCE(v.pdx, '')), '.', '') IN ('Z130', 'Z138')
-              OR REPLACE(UPPER(COALESCE(v.dx0, '')), '.', '') IN ('Z130', 'Z138')
-              OR REPLACE(UPPER(COALESCE(v.dx1, '')), '.', '') IN ('Z130', 'Z138')
-              OR REPLACE(UPPER(COALESCE(v.dx2, '')), '.', '') IN ('Z130', 'Z138')
-              OR REPLACE(UPPER(COALESCE(v.dx3, '')), '.', '') IN ('Z130', 'Z138')
-              OR REPLACE(UPPER(COALESCE(v.dx4, '')), '.', '') IN ('Z130', 'Z138')
-              OR REPLACE(UPPER(COALESCE(v.dx5, '')), '.', '') IN ('Z130', 'Z138')
+            WHEN v.age_y BETWEEN 13 AND 24 AND COALESCE(v.sex, pt.sex) = '2' AND NOT (${buildAnemiaPregnantSql('o', 'v')}) AND (
+              ${buildAnemiaFallbackSql('o', 'cbc', ANEMIA_ADOLESCENT_DX_CODES)}
+              OR ${buildDiagnosisMatchSql('o', 'v', ANEMIA_ADOLESCENT_DX_CODES)}
             )
-              THEN CONCAT('CBC+Z130/Z138(', '13-24Y', ')')
+              THEN CONCAT('CBC+Z138(', '13-24Y', ')')
             WHEN (TIMESTAMPDIFF(MONTH, pt.birthday, o.vstdate) BETWEEN 6 AND 12 OR v.age_y BETWEEN 3 AND 6) AND (
-              ${buildAnemiaFallbackSql('o', 'hbhct')}
-              OR REPLACE(UPPER(COALESCE(v.pdx, '')), '.', '') IN ('Z130', 'Z138')
-              OR REPLACE(UPPER(COALESCE(v.dx0, '')), '.', '') IN ('Z130', 'Z138')
-              OR REPLACE(UPPER(COALESCE(v.dx1, '')), '.', '') IN ('Z130', 'Z138')
-              OR REPLACE(UPPER(COALESCE(v.dx2, '')), '.', '') IN ('Z130', 'Z138')
-              OR REPLACE(UPPER(COALESCE(v.dx3, '')), '.', '') IN ('Z130', 'Z138')
-              OR REPLACE(UPPER(COALESCE(v.dx4, '')), '.', '') IN ('Z130', 'Z138')
-              OR REPLACE(UPPER(COALESCE(v.dx5, '')), '.', '') IN ('Z130', 'Z138')
+              ${buildAnemiaFallbackSql('o', 'hbhct', ANEMIA_CHILD_DX_CODES)}
+              OR ${buildDiagnosisMatchSql('o', 'v', ANEMIA_CHILD_DX_CODES)}
             )
-              THEN CONCAT('HbHct+Z130/Z138(', CASE WHEN TIMESTAMPDIFF(MONTH, pt.birthday, o.vstdate) BETWEEN 6 AND 12 THEN '6-12M' ELSE '3-6Y' END, ')')
+              THEN CONCAT('HbHct+Z130(', CASE WHEN TIMESTAMPDIFF(MONTH, pt.birthday, o.vstdate) BETWEEN 6 AND 12 THEN '6-12M' ELSE '3-6Y' END, ')')
             ELSE NULL
           END as anemia_match_source,
           (SELECT claim_code FROM authenhos WHERE vn = o.vn LIMIT 1) as authencode
@@ -1929,11 +1918,7 @@ export const getSpecificFundData = async (
               WHERE oo.vn = o.vn AND d.nhso_adp_code = '13001'
             )
             OR (
-              (
-                v.age_y BETWEEN 13 AND 24
-                OR TIMESTAMPDIFF(MONTH, pt.birthday, o.vstdate) BETWEEN 6 AND 12
-                OR v.age_y BETWEEN 3 AND 6
-              )
+              ${buildAnemiaAgeEligibleSql('o', 'v')}
               AND (
                 ${buildDiagnosisMatchSql('o', 'v', ANEMIA_DX_CODES)}
                 OR ${buildAnemiaLabExistsSql('o')}

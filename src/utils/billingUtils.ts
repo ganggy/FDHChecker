@@ -352,10 +352,16 @@ export const evaluateBillingLogic = (item: any) => {
 
         const anemiaAgeYears = Number(item?.age_y ?? item?.age ?? -1);
         const anemiaAgeMonths = Number(item?.age_month ?? item?.ageMonths ?? item?.age_months ?? -1);
-        const hasAnemiaAge = toBool(item?.anemia_age_eligible)
-            || (anemiaAgeYears >= 13 && anemiaAgeYears <= 24)
-            || (anemiaAgeMonths >= 6 && anemiaAgeMonths <= 12)
-            || (anemiaAgeYears >= 3 && anemiaAgeYears <= 6);
+        const isAnemia13To24Age = anemiaAgeYears >= 13 && anemiaAgeYears <= 24;
+        const isAnemiaChildAge = (anemiaAgeMonths >= 6 && anemiaAgeMonths <= 12) || (anemiaAgeYears >= 3 && anemiaAgeYears <= 6);
+        const isAnemiaFemale = String(item?.sex ?? '').trim() === '2';
+        const isAnemiaPregnant = toBool(item?.is_pregnant) || [
+            item?.pdx, item?.main_diag, item?.diag_code,
+            item?.dx0, item?.dx1, item?.dx2, item?.dx3, item?.dx4, item?.dx5,
+        ].some((d) => /^(O[0-9]{2}|Z321|Z33|Z34|Z35|Z36)/i.test(cleanDiag(d)));
+        const hasAnemiaAge = isAnemia13To24Age
+            ? (isAnemiaFemale && !isAnemiaPregnant)
+            : (isAnemiaChildAge || toBool(item?.anemia_age_eligible));
         const anemiaAgeBand = getAnemiaAgeBandLabel(item);
         const anemiaLabRequirement = getAnemiaLabRequirement(item);
         const hasAnemiaAdp = toBool(item?.has_anemia_adp) || hasAnyCodeValue(item?.adp_names, ['13001']) || hasAnyCodeValue(item?.anc_adp_codes, ['13001']);
@@ -366,14 +372,22 @@ export const evaluateBillingLogic = (item: any) => {
             : anemiaLabRequirement.kind === 'hbhct'
                 ? hasAnemiaHbHct
                 : toBool(item?.has_anemia_lab);
-        const hasAnemiaDiag = toBool(item?.has_anemia_diag) || hasDiagCode(item, ['Z130']);
+        const hasAnemiaDiag = isAnemia13To24Age
+            ? (hasDiagCode(item, ['Z138']) || (toBool(item?.has_anemia_diag) && !hasDiagCode(item, ['Z130'])))
+            : isAnemiaChildAge
+                ? (hasDiagCode(item, ['Z130']) || (toBool(item?.has_anemia_diag) && !hasDiagCode(item, ['Z138'])))
+                : (toBool(item?.has_anemia_diag) || hasDiagCode(item, ['Z130', 'Z138']));
+        const anemiaDiagLabel = isAnemia13To24Age ? ' DX Z138' : isAnemiaChildAge ? ' DX Z130' : ' DX Z130/Z138';
+        const anemiaAgeLabel = isAnemia13To24Age
+            ? (!isAnemiaFemale ? ' หญิงอายุ 13-24 ปี (เฉพาะเพศหญิง)' : isAnemiaPregnant ? ' หญิง 13-24 ปี (ไม่นับหญิงตั้งครรภ์)' : ' หญิง 13-24 ปี (ไม่ตั้งครรภ์)')
+            : ` อายุ ${anemiaAgeBand || 'หญิง 13-24 ปี (ไม่ตั้งครรภ์) / 6-12 เดือน / 3-6 ปี'}`;
         const anemiaNearMissing = getNearFundMissingParts(hasAnemiaAdp, ' ADP 13001', [
-            { met: hasAnemiaAge, label: ` อายุ ${anemiaAgeBand || '13-24 ปี / 6-12 เดือน / 3-6 ปี'}` },
+            { met: hasAnemiaAge, label: anemiaAgeLabel },
             { met: hasAnemiaLab, label: ` ${anemiaLabRequirement.label}` },
-            { met: hasAnemiaDiag, label: ' DX Z130' },
+            { met: hasAnemiaDiag, label: anemiaDiagLabel },
         ], hasAnemiaAge && (hasAnemiaLab || hasAnemiaDiag));
         if (hasAnemiaAge && hasAnemiaAdp && hasAnemiaLab && hasAnemiaDiag) {
-            const anemiaSummaryLabel = `🩸 ${getAnemiaRuleBand(item)?.fullCondition || 'คัดกรองโลหิตจางจากการขาดธาตุเหล็ก Diagnosis Z130/Z138 ADP 13001'}`;
+            const anemiaSummaryLabel = `🩸 ${getAnemiaRuleBand(item)?.fullCondition || 'คัดกรองโลหิตจางจากการขาดธาตุเหล็ก ADP 13001'}`;
             fundNotes.push({
                 label: anemiaSummaryLabel,
                 kind: 'matched',

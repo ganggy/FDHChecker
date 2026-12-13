@@ -46,7 +46,7 @@ const FALLBACK_FUND_DEFINITIONS: FundDefinition[] = [
     { id: 'er_emergency', name: 'ฉุกเฉิน (ER)', description: 'ผู้ป่วยฉุกเฉินและนอกเขต' },
     { id: 'fpg_screening', name: 'คัดกรองเบาหวาน', description: 'FPG / เบาหวาน' },
     { id: 'cholesterol_screening', name: 'คัดกรองหัวใจหลอดเลือด', description: 'Total Cholesterol และ HDL อายุ 45-70 ปี' },
-    { id: 'anemia_screening', name: 'คัดกรองโลหิตจาง', description: 'CBC / Hb-Hct + Z130/Z138 + 13001' },
+    { id: 'anemia_screening', name: 'คัดกรองโลหิตจาง', description: 'หญิง 13-24 ปี (ไม่ตั้งครรภ์) CBC+Z138 / เด็ก Hb-Hct+Z130 + 13001' },
     { id: 'syphilis_screening_male', name: 'คัดกรองซิฟิลิส (ชาย)', description: 'ประชาชนทั่วไปเพศชาย + Lab/บริการ 36003 หรือ 36006' },
     { id: 'iron_supplement', name: 'เสริมธาตุเหล็ก', description: 'ยาเสริมธาตุเหล็ก' },
     { id: 'ferrokid_child', name: 'เสริมธาตุเหล็กเด็ก (Ferrokid)', description: 'กองทุนเด็ก 6-12 เดือน (PP-B FS)' },
@@ -1230,16 +1230,27 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
 
         if (fundId === 'anemia_screening') {
             const anemiaCriteria = getAnemiaCriteria(item);
-            const hasAge = toFlag(item?.age_eligible)
-                || anemiaCriteria.hasAgeBand13To24Years
-                || anemiaCriteria.hasAgeBand6To12Months
-                || anemiaCriteria.hasAgeBand3To6Years;
+            const isFemale = String(item?.sex ?? '').trim() === '2';
+            const isPregnant = toFlag(item?.is_pregnant) || hasDiagRegex(item, /^(O[0-9]{2}|Z321|Z33|Z34|Z35|Z36)/i);
+            const is13To24Eligible = anemiaCriteria.hasAgeBand13To24Years && isFemale && !isPregnant;
+            const isChildBand = anemiaCriteria.hasAgeBand6To12Months || anemiaCriteria.hasAgeBand3To6Years;
+            const hasAge = anemiaCriteria.hasAgeBand13To24Years
+                ? is13To24Eligible
+                : (isChildBand || toFlag(item?.age_eligible));
             const hasCbc = toFlag(item?.has_anemia_cbc);
             const hasHbHct = toFlag(item?.has_anemia_hbhct);
             const requiresCbc = anemiaCriteria.hasAgeBand13To24Years;
-            const requiresHbHct = anemiaCriteria.hasAgeBand6To12Months || anemiaCriteria.hasAgeBand3To6Years;
+            const requiresHbHct = isChildBand;
             const hasLab = requiresCbc ? hasCbc : (requiresHbHct ? hasHbHct : toFlag(item?.has_anemia_lab));
-            const hasDiag = toFlag(item?.has_anemia_diag) || hasDiagCodes(item, ['Z130', 'Z138']);
+            const hasDiag = requiresCbc
+                ? (hasDiagCodes(item, ['Z138']) || (toFlag(item?.has_anemia_diag) && !hasDiagCodes(item, ['Z130'])))
+                : requiresHbHct
+                    ? (hasDiagCodes(item, ['Z130']) || (toFlag(item?.has_anemia_diag) && !hasDiagCodes(item, ['Z138'])))
+                    : (toFlag(item?.has_anemia_diag) || hasDiagCodes(item, ['Z130', 'Z138']));
+            const diagLabel = requiresCbc ? 'Diagnosis Z138' : requiresHbHct ? 'Diagnosis Z130' : 'Diagnosis Z130/Z138';
+            const ageMissingLabel = anemiaCriteria.hasAgeBand13To24Years
+                ? (!isFemale ? ' หญิงอายุ 13-24 ปี (เฉพาะเพศหญิง)' : isPregnant ? ' หญิง 13-24 ปี (ไม่นับหญิงตั้งครรภ์)' : ` ${anemiaCriteria.ageLabel}`)
+                : ` อายุ ${anemiaCriteria.ageLabel}`;
             const hasAdp = toFlag(item?.has_anemia_adp) || hasAnyCodeValue(item?.adp_names, ['13001']) || hasAnyCodeValue(item?.anc_adp_codes, ['13001']);
             const isMatched = hasAge && hasLab && hasDiag && hasAdp;
             const bandRule = anemiaCriteria.bandRule;
@@ -1251,15 +1262,15 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
             const matchedConditions = [
                 hasAge ? `อายุ ${anemiaCriteria.ageLabel}` : '',
                 hasLab ? anemiaCriteria.labLabel : '',
-                hasDiag ? 'Diagnosis Z130/Z138' : '',
+                hasDiag ? diagLabel : '',
                 hasAdp ? 'ADP 13001' : '',
             ].filter(Boolean);
             return buildStatusResult(
                 subfunds,
                 getNearStatusMissing(hasAdp, ' ADP 13001', [
-                    { met: hasAge, label: ` อายุ ${anemiaCriteria.ageLabel}` },
+                    { met: hasAge, label: ageMissingLabel },
                     { met: hasLab, label: ` ${anemiaCriteria.labLabel}` },
-                    { met: hasDiag, label: ' Diagnosis Z130/Z138' },
+                    { met: hasDiag, label: ` ${diagLabel}` },
                 ], hasAge && (hasLab || hasDiag)),
                 undefined,
                 isMatched,
@@ -2345,8 +2356,8 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
     }> = {
         anemia_screening: {
             title: 'คัดกรองโลหิตจาง',
-            actionLabel: 'Z130 + ADP 13001',
-            prereqNote: 'ช่วงอายุ 6-12 เดือน / 3-6 ปี (Hb/Hct) หรือ 13-24 ปี (CBC)',
+            actionLabel: 'Z138/Z130 + ADP 13001',
+            prereqNote: 'เด็ก 6-12 เดือน / 3-6 ปี (Hb/Hct → Z130) หรือหญิง 13-24 ปี ไม่ตั้งครรภ์ (CBC → Z138)',
         },
         syphilis_screening_male: {
             title: 'คัดกรองซิฟิลิส (ชาย)',
@@ -2373,9 +2384,14 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
 
     const getPpfsMissingParts = useCallback((fundId: PpfsAutoFundId, item: any): string[] => {
         if (fundId === 'anemia_screening') {
-            const hasDiag = toFlag(item?.has_anemia_diag) || hasDiagCodes(item, ['Z130', 'Z138']);
+            const ageYears = Number(item?.age_y ?? item?.age ?? -1);
+            const is13To24 = ageYears >= 13 && ageYears <= 24;
+            const targetDiag = is13To24 ? 'Z138' : 'Z130';
+            const hasDiag = is13To24
+                ? (hasDiagCodes(item, ['Z138']) || (toFlag(item?.has_anemia_diag) && !hasDiagCodes(item, ['Z130'])))
+                : (hasDiagCodes(item, ['Z130']) || (toFlag(item?.has_anemia_diag) && !hasDiagCodes(item, ['Z138'])));
             const hasAdp = toFlag(item?.has_anemia_adp) || /\b13001\b/.test(String(item?.adp_names || ''));
-            return [!hasDiag ? 'Diagnosis Z130' : '', !hasAdp ? 'ADP 13001' : ''].filter(Boolean);
+            return [!hasDiag ? `Diagnosis ${targetDiag}` : '', !hasAdp ? 'ADP 13001' : ''].filter(Boolean);
         }
         if (fundId === 'syphilis_screening_male') {
             const hasAdp = toFlag(item?.has_syphilis_adp) || /\b(36003|36006)\b/.test(String(item?.syphilis_service_names || ''));
@@ -2407,7 +2423,13 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
             const is6To12m = ageMonths >= 6 && ageMonths <= 12;
             const is3To6 = ageYears >= 3 && ageYears <= 6;
             if (!is13To24 && !is6To12m && !is3To6) return false;
-            return is13To24 ? toFlag(item?.has_anemia_cbc) : toFlag(item?.has_anemia_hbhct);
+            if (is13To24) {
+                const isFemale = String(item?.sex ?? '').trim() === '2';
+                const isPregnant = toFlag(item?.is_pregnant) || hasDiagRegex(item, /^(O[0-9]{2}|Z321|Z33|Z34|Z35|Z36)/i);
+                if (!isFemale || isPregnant) return false;
+                return toFlag(item?.has_anemia_cbc);
+            }
+            return toFlag(item?.has_anemia_hbhct);
         }
         if (fundId === 'syphilis_screening_male') {
             const isMale = String(item?.sex ?? '').trim() === '1';
@@ -5050,7 +5072,7 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                                                                             e.stopPropagation();
                                                                             void handlePpfsAutoCompleteOne(item);
                                                                         }}
-                                                                        title="เติม Diagnosis Z130 และ/หรือ ADP 13001 ที่ขาดอัตโนมัติลง HOSxP"
+                                                                        title="เติม Diagnosis (หญิง 13-24 ปี: Z138 / เด็ก: Z130) และ/หรือ ADP 13001 ที่ขาดอัตโนมัติลง HOSxP"
                                                                     >
                                                                         {ppfsCompletingVn === item.vn ? '⏳ กำลังเติม...' : '⚡ เติม Auto'}
                                                                     </button>

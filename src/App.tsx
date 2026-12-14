@@ -32,6 +32,7 @@ const FDHImportStatusPage = lazyNamed(() => import('./pages/FDHImportStatusPage'
 const FdhClaimDetailImportPage = lazyNamed(() => import('./pages/FdhClaimDetailImportPage'), 'FdhClaimDetailImportPage');
 const NhsoClosePage = lazyNamed(() => import('./pages/NhsoClosePage'), 'NhsoClosePage');
 const RepStmImportPage = lazyNamed(() => import('./pages/RepStmImportPage'), 'RepStmImportPage');
+const RepStmDownloadPage = lazyNamed(() => import('./pages/RepStmDownloadPage'), 'RepStmDownloadPage');
 const RepStmManagePage = lazyNamed(() => import('./pages/RepStmManagePage'), 'RepStmManagePage');
 const SssExportPage = lazyNamed(() => import('./pages/SssExportPage'), 'SssExportPage');
 const SssRepStmPage = lazyNamed(() => import('./pages/SssRepStmPage'), 'SssRepStmPage');
@@ -732,6 +733,7 @@ function App() {
             <RepStmImportPage />
           </div>
         )}
+        {currentPage === 'repstmDownload' && <RepStmDownloadPage />}
         {currentPage === 'repstmManage' && <RepStmManagePage />}
         {currentPage === 'sssExport' && <SssExportPage />}
         {currentPage === 'sssRepStm' && <SssRepStmPage />}

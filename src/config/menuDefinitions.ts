@@ -34,6 +34,7 @@ export const toolNavItems: NavItem[] = [
   { page: 'fdhImport', icon: '📥', label: 'ดึงสถานะเคลม FDH' },
   { page: 'fdhClaimDetail', icon: '📄', label: 'รายละเอียดเคลม FDH' },
   { page: 'repstm', icon: '🧾', label: 'นำเข้า REP/STM' },
+  { page: 'repstmDownload', icon: '📂', label: 'ดาวน์โหลดไฟล์ REP/STM/INV' },
   { page: 'repstmManage', icon: '🗃️', label: 'จัดการฐานข้อมูล REP/STM' },
   { page: 'sssExport', icon: '📦', label: 'ส่งออก SSOP (ประกันสังคม)' },
   { page: 'sssRepStm', icon: '📥', label: 'REP/STM ประกันสังคม' },
@@ -86,7 +87,7 @@ export const toolNavItems: NavItem[] = [
 export const toolNavGroups: NavGroup[] = [
   { label: 'นำเข้า/ตรวจสิทธิ', icon: '📥', pages: ['authenSync', 'ktbApproveCode', 'fdhImport', 'fdhClaimDetail', 'preValidator'] },
   { label: 'ติดตามงาน', icon: '🔎', pages: ['dailyClaimMonitor', 'workQueue', 'rejectTracking', 'uuc1Tracking', 'repDeny', 'collaboration'] },
-  { label: 'REP/STM & กระทบยอด', icon: '🧾', pages: ['repstm', 'reconciliation', 'stmZeroAudit', 'repDailySummary'] },
+  { label: 'REP/STM & กระทบยอด', icon: '🧾', pages: ['repstm', 'repstmDownload', 'reconciliation', 'stmZeroAudit', 'repDailySummary'] },
   { label: 'ลูกหนี้ & บัญชี', icon: '💰', pages: ['receivable', 'receivableSettlement', 'smtBudget', 'misCompare', 'hsubPayment', 'pcuHerbal', 'pcuPayout', 'pcuCaseCost', 'unitCostProfit', 'officialReceivable', 'receivableStandardReport', 'accountingRevenueBudget'] },
   { label: 'กองทุนเฉพาะ', icon: '🎯', pages: ['specific', 'monitor', 'dentalAudit', 'mophDmht', 'mophVaccine'] },
   { label: 'ประกันสังคม', icon: '🔵', pages: ['sssExport', 'sssRepStm', 'drugCatalog'] },

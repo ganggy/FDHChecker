@@ -193,6 +193,11 @@ import {
 } from './fdsV3ExportService.js';
 import { analyzeRepstmArchive } from './repstmArchive.js';
 import {
+  buildRepstmArchiveZipBuffer,
+  listRepstmArchiveFiles,
+  resolveSafeArchiveFilePath,
+} from './repstmServerArchiveService.js';
+import {
   normalizeRepstmSearchFilters,
   validateRepstmBatchDeletion,
 } from './repstmManagement.js';
@@ -4791,6 +4796,120 @@ app.delete('/api/repstm/manage/batches/:batchId', requireAdmin, async (req: Auth
   } catch (error) {
     console.error('Error deleting REP/STM/INV batch:', error);
     res.status(500).json({ success: false, error: (error as Error).message || 'ลบ batch ไม่สำเร็จ' });
+  }
+});
+
+app.get('/api/repstm/archive/files', async (req, res) => {
+  try {
+    const cfg = await getResolvedNhsoEclaimConfig();
+    const subdir = String(cfg.archiveSubdir || 'downloads/nhso-repstm')
+      .replace(/\.\./g, '')
+      .replace(/^[\\/]+/, '');
+    const rootDir = path.resolve(process.cwd(), subdir);
+
+    let importedFilenames: Set<string> | undefined;
+    let repstmConn;
+    try {
+      repstmConn = await getRepstmConnection();
+      const [rows] = (await repstmConn.query(
+        `SELECT DISTINCT source_filename FROM repstm_import_batches WHERE source_filename IS NOT NULL AND source_filename <> ''`,
+      )) as [Array<{ source_filename?: string }>, unknown];
+      importedFilenames = new Set(
+        rows.map((r) => String(r.source_filename || '').trim().toLowerCase()).filter(Boolean),
+      );
+    } catch {
+      importedFilenames = undefined;
+    } finally {
+      if (repstmConn) repstmConn.release();
+    }
+
+    const data = await listRepstmArchiveFiles(
+      rootDir,
+      {
+        yearMonth: String(req.query.yearMonth || '').trim() || undefined,
+        fileType: String(req.query.fileType || '').trim() || undefined,
+        schemeCode: String(req.query.schemeCode || '').trim() || undefined,
+        patientType: String(req.query.patientType || '').trim() || undefined,
+        importStatus: String(req.query.importStatus || '').trim() || undefined,
+        search: String(req.query.search || '').trim() || undefined,
+      },
+      importedFilenames,
+    );
+
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('Error listing REP/STM/INV archive files:', error);
+    res.status(500).json({ success: false, error: 'ไม่สามารถอ่านรายการไฟล์ REP/STM/INV บนเซิร์ฟเวอร์ได้' });
+  }
+});
+
+app.get('/api/repstm/archive/download', async (req, res) => {
+  try {
+    const relPath = String(req.query.path || '').trim();
+    if (!relPath) {
+      return res.status(400).json({ success: false, error: 'กรุณาระบุ path ของไฟล์ที่ต้องการดาวน์โหลด' });
+    }
+    const cfg = await getResolvedNhsoEclaimConfig();
+    const subdir = String(cfg.archiveSubdir || 'downloads/nhso-repstm')
+      .replace(/\.\./g, '')
+      .replace(/^[\\/]+/, '');
+    const rootDir = path.resolve(process.cwd(), subdir);
+    const absPath = resolveSafeArchiveFilePath(rootDir, relPath);
+    const stat = await fs.stat(absPath).catch(() => null);
+    if (!stat || !stat.isFile()) {
+      return res.status(404).json({ success: false, error: 'ไม่พบไฟล์ที่ต้องการบนเซิร์ฟเวอร์' });
+    }
+    const filename = path.basename(absPath);
+    const encodedName = encodeURIComponent(filename);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader('Content-Disposition', `attachment; filename="${filename.replace(/["\\\r\n]/g, '_')}"; filename*=UTF-8''${encodedName}`);
+    const content = await fs.readFile(absPath);
+    res.send(content);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'ดาวน์โหลดไฟล์ไม่สำเร็จ';
+    res.status(400).json({ success: false, error: msg });
+  }
+});
+
+app.post('/api/repstm/archive/download-zip', async (req, res) => {
+  try {
+    const cfg = await getResolvedNhsoEclaimConfig();
+    const subdir = String(cfg.archiveSubdir || 'downloads/nhso-repstm')
+      .replace(/\.\./g, '')
+      .replace(/^[\\/]+/, '');
+    const rootDir = path.resolve(process.cwd(), subdir);
+
+    let paths: string[] = Array.isArray(req.body?.paths)
+      ? req.body.paths.map((p: unknown) => String(p || '').trim()).filter(Boolean)
+      : [];
+    const yearMonth = String(req.body?.yearMonth || '').trim();
+    const fileType = String(req.body?.fileType || '').trim().toUpperCase();
+
+    if (paths.length === 0 && yearMonth) {
+      const listed = await listRepstmArchiveFiles(rootDir, {
+        yearMonth,
+        fileType: fileType && fileType !== 'ALL' ? fileType : undefined,
+      });
+      paths = listed.files.map((f) => f.relativePath);
+    }
+
+    const { buffer, fileCount } = await buildRepstmArchiveZipBuffer(rootDir, paths);
+    const labelParts = [
+      'REP_STM_INV',
+      yearMonth && yearMonth !== 'ALL' ? yearMonth : '',
+      fileType && fileType !== 'ALL' ? fileType : '',
+      `${fileCount}files`,
+    ].filter(Boolean);
+    const zipFilename = `${labelParts.join('_')}.zip`;
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('Content-Disposition', `attachment; filename="${zipFilename}"`);
+    res.send(buffer);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'สร้างไฟล์ ZIP ไม่สำเร็จ';
+    res.status(400).json({ success: false, error: msg });
   }
 });
 

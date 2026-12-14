@@ -1435,8 +1435,11 @@ export const RepStmImportPage: React.FC = () => {
           continue;
         }
         usedFilenames.add(downloadedFilename.toLowerCase());
+        const actualFilenameType = detectTypeFromFileName(downloadedFilename);
         const rawForced = String(fileObj.forceImportType || (fileObj.sourceOrigin === 'finance_report' ? fileObj.detectedType : '') || '').toUpperCase();
-        if (rawForced === 'STM' || rawForced === 'REP' || rawForced === 'INV') {
+        if (actualFilenameType === 'STM' || actualFilenameType === 'INV') {
+          batchForcedTypes.set(downloadedFilename.toLowerCase(), actualFilenameType);
+        } else if (rawForced === 'STM' || rawForced === 'REP' || rawForced === 'INV') {
           batchForcedTypes.set(downloadedFilename.toLowerCase(), rawForced as ImportType);
         }
         const dlFile = new File([blob], downloadedFilename, { type: dlJson.contentType || 'application/octet-stream' });

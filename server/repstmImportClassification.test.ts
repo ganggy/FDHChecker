@@ -23,6 +23,14 @@ test('classifies Rep_eclaim supplementary workbook names as REP', () => {
 test('keeps actual invoice and statement filenames in their declared types', () => {
   assert.equal(detectRepstmImportType('INV_11101_202511.xls', ['Invoice No.'], [{ 'Invoice No.': 'INV-1' }]), 'INV');
   assert.equal(detectRepstmImportType('STM_11101_IPUCS256811_01.xls', ['HOSPCODE', 'PERIOD'], []), 'STM');
+  assert.equal(
+    detectRepstmImportType(
+      'STM_11101_UCS_11101_OPUCS256908_02_OP.xls',
+      ['REP', 'TRAN_ID', 'HN', 'PID', 'ชื่อ - สกุล', 'วันเข้ารักษา', 'ชดเชยสุทธิ'],
+      [{ REP: '690800001', TRAN_ID: '12345', HN: '000000001', ชดเชยสุทธิ: 100 }],
+    ),
+    'STM',
+  );
 });
 
 test('does not treat a generic empty Invoice column as INV', () => {

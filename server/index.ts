@@ -4812,7 +4812,7 @@ app.get('/api/repstm/archive/files', async (req, res) => {
     try {
       repstmConn = await getRepstmConnection();
       const [rows] = (await repstmConn.query(
-        `SELECT DISTINCT source_filename FROM repstm_import_batches WHERE source_filename IS NOT NULL AND source_filename <> ''`,
+        `SELECT DISTINCT source_filename FROM repstm_import_batch WHERE source_filename IS NOT NULL AND source_filename <> ''`,
       )) as [Array<{ source_filename?: string }>, unknown];
       importedFilenames = new Set(
         rows.map((r) => String(r.source_filename || '').trim().toLowerCase()).filter(Boolean),
@@ -9034,12 +9034,18 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
     return null;
   };
 
-  const resolveArchiveTargetDir = () => {
+  const resolveArchiveTargetDir = (actualFilename?: string) => {
     const subdir = String(cfg.archiveSubdir || 'downloads/nhso-repstm')
       .replace(/\.\./g, '')
       .replace(/^[\\/]+/, '');
     const safePeriod = String(period || 'general').replace(/[^a-zA-Z0-9_-]/g, '');
-    const safeType = String(detectedType || 'OTHER').replace(/[^a-zA-Z0-9_-]/g, '').toUpperCase();
+    const upperName = String(actualFilename || filename || '').trim().toUpperCase();
+    const inferredFromName = /(?:^|[_\s.-])STM(?=[_\s.-]|$)|STATEMENT/.test(upperName)
+      ? 'STM'
+      : /(?:^|[_\s.-])INV(?=[_\s.-]|$)|INVOICE/.test(upperName)
+        ? 'INV'
+        : '';
+    const safeType = (inferredFromName || String(detectedType || 'OTHER')).replace(/[^a-zA-Z0-9_-]/g, '').toUpperCase();
     return path.resolve(process.cwd(), subdir, safePeriod || 'general', safeType || 'OTHER');
   };
 
@@ -9139,7 +9145,7 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
     let savedArchivePath: string | null = reusedArchivePath || null;
     if (!savedArchivePath && cfg.saveLocalArchive !== false) {
       try {
-        const targetDir = resolveArchiveTargetDir();
+        const targetDir = resolveArchiveTargetDir(prepared.filename);
         await fs.mkdir(targetDir, { recursive: true });
         const fullFilePath = path.join(targetDir, prepared.filename);
         await fs.writeFile(fullFilePath, prepared.buffer);

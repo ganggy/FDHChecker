@@ -197,6 +197,7 @@ import {
   listRepstmArchiveFiles,
   resolveSafeArchiveFilePath,
 } from './repstmServerArchiveService.js';
+import { createMcpRouter } from './mcpServer.js';
 import {
   normalizeRepstmSearchFilters,
   validateRepstmBatchDeletion,
@@ -1296,6 +1297,9 @@ app.post('/api/admin/system-update/reset-lock', requireAdmin, async (req: Authen
     return res.status(500).json({ success: false, error: error instanceof Error ? error.message : 'ปลดล็อกสถานะไม่สำเร็จ' });
   }
 });
+
+// Read-only MCP Streamable HTTP server for local AI clients (authenticated via FDH_MCP_API_KEY / FDH_AI_ACCESS_KEY)
+app.use('/api/mcp', createMcpRouter());
 
 // All API routes declared below this point require an approved, active user.
 // Health remains public for PM2/reverse-proxy readiness checks and contains no infrastructure details.

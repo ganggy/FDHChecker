@@ -30,7 +30,8 @@ export const detectTypeFromSheetName = (sheetName: string): RepstmImportType | n
 };
 
 export const detectTypeFromFileName = (fileName: string): RepstmImportType | null => {
-  const name = fileName.trim().toLowerCase().split(' [')[0];
+  const full = fileName.trim().toLowerCase().split(' [')[0];
+  const name = full.split(/[\\/]/).pop() || full;
   // NHSO dialysis payment details are STM even when their Individual sheet
   // carries REP-like visit identifiers.
   if (isKidneyStmFileName(name) || isSmtDmisStmFileName(name)) return 'STM';

@@ -192,6 +192,7 @@ import {
   generateFdsV3TransactionId,
 } from './fdsV3ExportService.js';
 import { analyzeRepstmArchive } from './repstmArchive.js';
+import { detectTypeFromFileName } from '../src/utils/repstmImportClassification.js';
 import {
   buildRepstmArchiveZipBuffer,
   listRepstmArchiveFiles,
@@ -4696,8 +4697,14 @@ app.post('/api/repstm/import', async (req, res) => {
       return res.status(400).json({ success: false, error: 'ข้อมูลหลังแปลงไฟล์ไม่อยู่ในรูปแบบตาราง' });
     }
 
+    const filenameDetectedType = detectTypeFromFileName(String(sourceFilename).trim());
+    const effectiveDataType: 'REP' | 'STM' | 'INV' =
+      (filenameDetectedType === 'STM' || filenameDetectedType === 'INV') && normalizedType === 'REP'
+        ? filenameDetectedType
+        : normalizedType;
+
     const result = await importRepstmRows({
-      dataType: normalizedType,
+      dataType: effectiveDataType,
       sourceFilename: String(sourceFilename).trim(),
       fileSize: Number.isFinite(fileSize) ? Number(fileSize) : undefined,
       fileHash: /^[a-f0-9]{64}$/i.test(String(fileHash || '')) ? String(fileHash).toLowerCase() : undefined,

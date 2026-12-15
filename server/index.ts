@@ -198,6 +198,7 @@ import {
   resolveSafeArchiveFilePath,
 } from './repstmServerArchiveService.js';
 import { createMcpRouter } from './mcpServer.js';
+import { getRightsServiceDashboard } from './rightsServiceDashboardService.js';
 import {
   normalizeRepstmSearchFilters,
   validateRepstmBatchDeletion,
@@ -4800,6 +4801,27 @@ app.delete('/api/repstm/manage/batches/:batchId', requireAdmin, async (req: Auth
   } catch (error) {
     console.error('Error deleting REP/STM/INV batch:', error);
     res.status(500).json({ success: false, error: (error as Error).message || 'ลบ batch ไม่สำเร็จ' });
+  }
+});
+
+app.get('/api/dashboard/rights-service', async (req, res) => {
+  try {
+    const startDate = String(req.query.startDate || '').trim();
+    const endDate = String(req.query.endDate || startDate).trim();
+    const periodMode = String(req.query.periodMode || 'day').trim().toLowerCase() as 'day' | 'month' | 'year';
+    const patientType = String(req.query.patientType || 'ALL').trim().toUpperCase() as 'ALL' | 'OPD' | 'IPD';
+    const fundGroup = String(req.query.fundGroup || 'ALL').trim().toUpperCase();
+    const data = await getRightsServiceDashboard({
+      startDate,
+      endDate,
+      periodMode,
+      patientType,
+      fundGroup,
+    });
+    res.json({ success: true, data });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'ไม่สามารถดึงข้อมูลแดชบอร์ดสิทธิรับบริการได้';
+    res.status(400).json({ success: false, error: msg });
   }
 });
 

@@ -43,6 +43,7 @@ export const toolNavItems: NavItem[] = [
   { page: 'ktbApproveCode', icon: '🏦', label: 'นำเข้า Approve Code KTB (EDC)' },
   { page: 'preValidator', icon: '✅', label: 'ตรวจความพร้อม 16 แฟ้ม' },
   { page: 'dailyClaimMonitor', icon: '📡', label: 'มอนิเตอร์งานเคลมรายวัน & ย้อนหลัง' },
+  { page: 'rightsServiceDashboard', icon: '🏥', label: 'แดชบอร์ดสิทธิรับบริการ (OPD/IPD & AdjRW)' },
   { page: 'workQueue', icon: '📋', label: 'คิวงานส่งตรวจ' },
   { page: 'rejectTracking', icon: '🔴', label: 'ติดตามเคส Reject' },
   { page: 'uuc1Tracking', icon: '📌', label: 'เคสบัตรทองรอเบิก (UUC1)' },
@@ -91,7 +92,7 @@ export const toolNavGroups: NavGroup[] = [
   { label: 'ลูกหนี้ & บัญชี', icon: '💰', pages: ['receivable', 'receivableSettlement', 'smtBudget', 'misCompare', 'hsubPayment', 'pcuHerbal', 'pcuPayout', 'pcuCaseCost', 'unitCostProfit', 'officialReceivable', 'receivableStandardReport', 'accountingRevenueBudget'] },
   { label: 'กองทุนเฉพาะ', icon: '🎯', pages: ['specific', 'monitor', 'dentalAudit', 'mophDmht', 'mophVaccine'] },
   { label: 'ประกันสังคม', icon: '🔵', pages: ['sssExport', 'sssRepStm', 'drugCatalog'] },
-  { label: 'ผู้บริหาร/วิเคราะห์', icon: '📊', pages: ['dailyClaimMonitor', 'claimChannelHub', 'executiveMonitor', 'insuranceOverview', 'misCompare', 'admin', 'aiReports', 'hospitalReports', 'ssjRawServ', 'annualCheckupReport', 'revenueOpportunity', 'ppfsBenchmark', 'ppfsVisitMatch', 'ucOutsideCup'] },
+  { label: 'ผู้บริหาร/วิเคราะห์', icon: '📊', pages: ['rightsServiceDashboard', 'dailyClaimMonitor', 'claimChannelHub', 'executiveMonitor', 'insuranceOverview', 'misCompare', 'admin', 'aiReports', 'hospitalReports', 'ssjRawServ', 'annualCheckupReport', 'revenueOpportunity', 'ppfsBenchmark', 'ppfsVisitMatch', 'ucOutsideCup'] },
   { label: 'ระบบ/อ้างอิง', icon: '⚙️', pages: ['memberAdmin', 'repstmManage', 'icd9Lookup', 'guide'] },
 ];
 

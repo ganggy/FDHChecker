@@ -43,6 +43,7 @@ const apiPageRules: ApiPageRule[] = [
   { pattern: /^\/claim-channel-hub(\/|$)/, pages: ['claimChannelHub', 'executiveMonitor', 'insuranceOverview', 'admin'] },
   { pattern: /^\/official-receivable(\/|$)/, pages: ['officialReceivable', 'receivableStandardReport', 'receivable', 'ucOutsideCup'] },
   { pattern: /^\/receivable(s)?(\/|$)/, pages: ['receivable', 'receivableStandardReport', 'ucOutsideCup'] },
+  { pattern: /^\/dashboard\/rights-service(\/|$)/, pages: ['rightsServiceDashboard', 'executiveMonitor', 'insuranceOverview', 'admin'] },
   { pattern: /^\/repstm\/archive(\/|$)/, pages: ['repstm', 'repstmDownload', 'repstmManage', 'reconciliation', 'repDailySummary'] },
   { pattern: /^\/repstm(\/|$)/, methods: ['POST', 'PUT', 'PATCH'], pages: ['repstm', 'repstmManage'] },
   { pattern: /^\/repstm(\/|$)/, pages: ['repstm', 'repstmDownload', 'repstmManage', 'reconciliation', 'repDeny', 'ucOutsideCup', 'repDailySummary', 'uuc1Tracking'] },

@@ -252,6 +252,43 @@
   /* Main content */
   .main { padding: 16px 20px 96px; min-width: 0; }
 
+  /* P1/P2/P3 Legend Banner */
+  .legend-bar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--primary);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 18px;
+    font-size: 12.5px;
+    box-shadow: var(--shadow-sm);
+  }
+  .legend-title {
+    font-weight: 700;
+    color: var(--primary-dark);
+    white-space: nowrap;
+  }
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #334155;
+  }
+  .legend-tag {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 6px;
+    font-weight: 800;
+    font-size: 11.5px;
+  }
+  .lt-p1 { background: #e2e8f0; color: #1e293b; }
+  .lt-p2 { background: var(--blue-soft); color: var(--blue); }
+  .lt-p3 { background: var(--emerald-soft); color: var(--emerald); }
+
   /* KPI cards */
   .kpi-grid {
     display: grid;
@@ -571,6 +608,14 @@
     </aside>
 
     <main class="main">
+      <!-- P1 / P2 / P3 Legend -->
+      <section class="legend-bar" aria-label="คำอธิบายระดับราคา P1 P2 P3">
+        <span class="legend-title">ℹ️ คำอธิบายช่องราคา HOSxP:</span>
+        <span class="legend-item"><span class="legend-tag lt-p1">P1</span> ชำระเงินเอง, บัตรทอง (UC), กฟก., ต่างด้าวร่วมจ่าย</span>
+        <span class="legend-item"><span class="legend-tag lt-p2">P2</span> ข้าราชการ (OFC), อปท. (LGO), รัฐวิสาหกิจ</span>
+        <span class="legend-item"><span class="legend-tag lt-p3">P3</span> <strong>พ.ร.บ.</strong> (36, 38, 83, 84, 85), ประกันสังคม (31, 33, 34, 35), ต่างด้าวไม่ขึ้นทะเบียน (23), ครูเอกชน (L2)</span>
+      </section>
+
       <!-- KPI Cards -->
       <section class="kpi-grid">
         <div class="kpi-card" id="kpi-all" onclick="setStatusFilter('all')">

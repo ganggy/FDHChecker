@@ -1,0 +1,1543 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ระบบตรวจสอบและขอปรับปรุงอัตราค่าบริการ HOSxP — รพ.โคกศรีสุพรรณ (11101)</title>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-muted: #64748b;
+    --primary: #0d9488;
+    --primary-dark: #0f766e;
+    --primary-soft: #ccfbf1;
+    --blue: #2563eb;
+    --blue-soft: #dbeafe;
+    --amber: #d97706;
+    --amber-soft: #fef3c7;
+    --rose: #e11d48;
+    --rose-soft: #ffe4e6;
+    --emerald: #059669;
+    --emerald-soft: #d1fae5;
+    --purple: #7c3aed;
+    --purple-soft: #ede9fe;
+    --radius: 12px;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+    --shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: 'Sarabun', 'Kanit', 'Noto Sans Thai', 'Segoe UI', Tahoma, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  /* Header */
+  .topbar {
+    background: linear-gradient(135deg, #0f172a 0%, #115e59 55%, #0d9488 100%);
+    color: #fff;
+    padding: 14px 22px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.18);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.16);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 21px;
+    font-weight: 700;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+  }
+  .brand p {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: #cbd5e1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .conn-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(16, 185, 129, 0.2);
+    color: #a7f3d0;
+    border: 1px solid rgba(16, 185, 129, 0.45);
+  }
+  .conn-badge.offline {
+    background: rgba(245, 158, 11, 0.22);
+    color: #fde68a;
+    border-color: rgba(245, 158, 11, 0.5);
+  }
+
+  .topbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .user-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 9px;
+    padding: 6px 11px;
+    color: #fff;
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .user-pill:hover { background: rgba(255, 255, 255, 0.22); }
+  .user-pill.missing {
+    background: rgba(245, 158, 11, 0.28);
+    border-color: #fbbf24;
+    color: #fef3c7;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 13px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn:hover { transform: translateY(-1px); }
+  .btn:active { transform: translateY(0); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+  .btn-excel { background: #10b981; color: #fff; box-shadow: 0 2px 8px rgba(16,185,129,0.35); }
+  .btn-excel:hover { background: #059669; }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-dark); }
+  .btn-amber { background: var(--amber); color: #fff; }
+  .btn-amber:hover { background: #b45309; }
+  .btn-ghost { background: rgba(255,255,255,0.14); color: #fff; border-color: rgba(255,255,255,0.25); }
+  .btn-ghost:hover { background: rgba(255,255,255,0.22); }
+  .btn-outline { background: #fff; color: var(--text); border-color: var(--border-strong); }
+  .btn-outline:hover { background: var(--surface-2); border-color: var(--primary); color: var(--primary-dark); }
+  .btn-sm { padding: 4px 9px; font-size: 12px; border-radius: 7px; }
+
+  /* Layout */
+  .shell {
+    display: grid;
+    grid-template-columns: 268px 1fr;
+    min-height: calc(100vh - 74px);
+  }
+  @media (max-width: 1024px) {
+    .shell { grid-template-columns: 1fr; }
+    .sidebar { border-right: none; border-bottom: 1px solid var(--border); max-height: 240px; }
+  }
+
+  /* Sidebar */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 14px 12px 80px;
+    overflow-y: auto;
+  }
+  .sidebar-title {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+    padding: 4px 10px 10px;
+  }
+  .cat-item {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 8px 10px;
+    margin-bottom: 4px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--text);
+    transition: all 0.12s ease;
+  }
+  .cat-item:hover { background: var(--surface-2); }
+  .cat-item.active {
+    background: #f0fdfa;
+    border-color: #99f6e4;
+    color: var(--primary-dark);
+    font-weight: 700;
+  }
+  .cat-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .cat-num {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: var(--bg);
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .cat-item.active .cat-num { background: var(--primary); color: #fff; }
+  .cat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cat-badges { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .pill-count {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    background: var(--bg);
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+  .pill-edited {
+    font-size: 11px;
+    font-weight: 700;
+    color: #fff;
+    background: var(--amber);
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+
+  /* Main content */
+  .main { padding: 16px 20px 96px; min-width: 0; }
+
+  /* KPI cards */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  @media (max-width: 1280px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 680px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    box-shadow: var(--shadow-sm);
+    position: relative;
+    overflow: hidden;
+  }
+  .kpi-card:hover { border-color: var(--primary); transform: translateY(-1px); box-shadow: var(--shadow); }
+  .kpi-card.active { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.2); }
+  .kpi-label { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+  .kpi-value { font-size: 23px; font-weight: 800; margin-top: 2px; letter-spacing: -0.5px; }
+  .kpi-sub { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+  .kpi-accent { position: absolute; top: 0; left: 0; right: 0; height: 3px; }
+
+  /* Filter Panel */
+  .filter-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 13px 15px;
+    margin-bottom: 14px;
+    box-shadow: var(--shadow-sm);
+    position: sticky;
+    top: 8px;
+    z-index: 20;
+  }
+  .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+  .search-wrap { flex: 1 1 300px; position: relative; }
+  .search-wrap input {
+    width: 100%;
+    padding: 8px 34px 8px 34px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    font-family: inherit;
+    font-size: 14px;
+    outline: none;
+  }
+  .search-wrap input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.15); }
+  .search-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }
+  .search-clear {
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    background: var(--bg); border: none; border-radius: 50%; width: 22px; height: 22px;
+    cursor: pointer; color: var(--text-muted); font-weight: 700; display: none;
+  }
+  .search-clear.show { display: inline-flex; align-items: center; justify-content: center; }
+
+  .select-ctrl {
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border-strong);
+    background: #fff;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--text);
+    outline: none;
+    cursor: pointer;
+  }
+  .chips-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+  .chip {
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.12s ease;
+  }
+  .chip:hover { border-color: var(--primary); color: var(--primary-dark); }
+  .chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .chip.chip-amber.active { background: var(--amber); border-color: var(--amber); color: #fff; }
+
+  /* Table */
+  .table-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+  }
+  .table-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 16px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  .table-scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 1120px; }
+  thead th {
+    background: #f8fafc;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 700;
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  tbody tr { border-bottom: 1px solid #f1f5f9; transition: background 0.1s; }
+  tbody tr:hover { background: #f8fafc; }
+  tbody tr.row-requested { background: #ecfdf5; }
+  tbody tr.row-requested:hover { background: #d1fae5; }
+  tbody tr.row-edited { background: #fffbeb; }
+  tbody tr.row-edited:hover { background: #fef3c7; }
+  tbody td { padding: 10px 12px; vertical-align: top; }
+
+  /* Badges */
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; white-space: nowrap;
+  }
+  .b-mapped { background: var(--emerald-soft); color: var(--emerald); }
+  .b-hosxp { background: var(--blue-soft); color: var(--blue); }
+  .b-missing { background: var(--purple-soft); color: var(--purple); }
+  .b-inactive { background: var(--rose-soft); color: var(--rose); }
+  .b-code {
+    font-family: 'Consolas', monospace; background: #f1f5f9; color: #334155;
+    padding: 2px 6px; border-radius: 5px; font-size: 11.5px; font-weight: 700;
+  }
+  .b-moph {
+    font-family: 'Consolas', monospace; background: var(--primary-soft); color: var(--primary-dark);
+    padding: 2px 6px; border-radius: 5px; font-size: 11.5px; font-weight: 700;
+  }
+  .b-link { font-size: 10.5px; padding: 1px 5px; border-radius: 4px; background: #e2e8f0; color: #334155; font-weight: 700; }
+
+  .req-check {
+    display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none;
+    padding: 5px 9px; border-radius: 8px; border: 1.5px solid #c4b5fd;
+    background: #f5f3ff; color: #5b21b6; font-weight: 700; font-size: 12px;
+  }
+  .req-check:hover { background: #ede9fe; }
+  .req-check.checked { border-color: var(--emerald); background: var(--emerald); color: #fff; }
+  .req-check input { width: 15px; height: 15px; accent-color: var(--emerald); cursor: pointer; margin: 0; }
+
+  .item-title { font-weight: 700; color: var(--text); font-size: 13.5px; }
+  .item-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+  .code-line { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 4px; }
+
+  .price-grid { display: grid; grid-template-columns: repeat(3, auto); gap: 4px 10px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .p-lbl { font-size: 10.5px; color: var(--text-muted); display: block; }
+  .p-val { font-weight: 700; }
+  .p-val.p3-ok { color: var(--emerald); }
+  .p-val.p3-diff { color: var(--amber); }
+
+  .moph-price-main { font-size: 15px; font-weight: 800; color: var(--primary-dark); font-variant-numeric: tabular-nums; }
+  .moph-price-sub { font-size: 11.5px; color: var(--text-muted); }
+
+  .edit-inputs { display: flex; align-items: center; gap: 5px; }
+  .price-in-wrap { display: flex; flex-direction: column; gap: 2px; }
+  .price-in-wrap span { font-size: 10px; font-weight: 700; color: var(--text-muted); }
+  .price-in {
+    width: 68px; padding: 5px 7px; border-radius: 7px; border: 1px solid var(--border-strong);
+    font-family: inherit; font-size: 13px; font-weight: 700; text-align: right; outline: none; background: #fff;
+  }
+  .price-in:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.16); }
+  .price-in.has-val { border-color: var(--amber); background: #fffbeb; color: #92400e; }
+  .note-in {
+    width: 100%; min-width: 170px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--border-strong);
+    font-family: inherit; font-size: 12.5px; outline: none; background: #fff;
+  }
+  .note-in:focus { border-color: var(--primary); }
+  .note-in.has-val { border-color: var(--primary); background: #f0fdfa; }
+
+  .mini-fill-btn {
+    margin-top: 4px; padding: 2px 7px; font-size: 11px; font-weight: 600;
+    border-radius: 5px; border: 1px solid #99f6e4; background: #f0fdfa; color: var(--primary-dark);
+    cursor: pointer; font-family: inherit;
+  }
+  .mini-fill-btn:hover { background: var(--primary-soft); }
+
+  .author-tag {
+    margin-top: 5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    color: #334155;
+    background: rgba(15, 23, 42, 0.05);
+    padding: 3px 7px;
+    border-radius: 6px;
+  }
+  .hist-link {
+    background: none;
+    border: none;
+    color: var(--blue);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 0 2px;
+    text-decoration: underline;
+  }
+
+  .pager {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--surface-2);
+  }
+  .pager-btns { display: flex; align-items: center; gap: 6px; }
+
+  /* Bottom Sticky Bar */
+  .bottom-bar {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    background: #0f172a; color: #fff; padding: 12px 24px;
+    display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+    box-shadow: 0 -4px 20px rgba(15, 23, 42, 0.25); z-index: 40;
+  }
+  .bottom-bar.show { display: flex; }
+  .bottom-stats { display: flex; align-items: center; gap: 16px; font-size: 14px; font-weight: 600; }
+  .stat-dot { display: inline-flex; align-items: center; gap: 6px; }
+  .dot-green { width: 10px; height: 10px; border-radius: 50%; background: #10b981; }
+  .dot-amber { width: 10px; height: 10px; border-radius: 50%; background: #f59e0b; }
+
+  /* Modals */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(2px); display: none; align-items: center; justify-content: center;
+    padding: 16px; z-index: 80;
+  }
+  .modal-backdrop.show { display: flex; }
+  .modal {
+    background: #fff; border-radius: 14px; max-width: 520px; width: 100%;
+    box-shadow: 0 20px 48px rgba(15, 23, 42, 0.28); overflow: hidden;
+  }
+  .modal-head {
+    padding: 14px 18px; background: #f8fafc; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .modal-head h3 { margin: 0; font-size: 16px; font-weight: 700; }
+  .modal-body { padding: 16px 18px; max-height: 70vh; overflow-y: auto; }
+  .modal-foot {
+    padding: 12px 18px; background: #f8fafc; border-top: 1px solid var(--border);
+    display: flex; justify-content: flex-end; gap: 8px;
+  }
+  .form-group { margin-bottom: 12px; }
+  .form-group label { display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 4px; color: #334155; }
+  .form-group input {
+    width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border-strong);
+    font-family: inherit; font-size: 14px; outline: none;
+  }
+  .form-group input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.15); }
+
+  .conflict-box {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px;
+  }
+  .conflict-pane {
+    border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 13px;
+  }
+  .conflict-pane.server { background: #f0fdfa; border-color: #99f6e4; }
+  .conflict-pane.mine { background: #fffbeb; border-color: #fde68a; }
+  .conflict-pane h4 { margin: 0 0 6px; font-size: 12.5px; }
+
+  .hist-row {
+    border-bottom: 1px solid #f1f5f9; padding: 8px 0; font-size: 12.5px;
+  }
+  .hist-row:last-child { border-bottom: none; }
+
+  .empty-state { text-align: center; padding: 48px 20px; color: var(--text-muted); }
+  .toast {
+    position: fixed; top: 20px; right: 20px; background: #0f172a; color: #fff;
+    padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28); opacity: 0; transform: translateY(-10px);
+    transition: all 0.2s ease; pointer-events: none; z-index: 90;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">฿</div>
+      <div>
+        <h1>ระบบตรวจสอบและขอปรับปรุงอัตราค่าบริการ HOSxP</h1>
+        <p>
+          <span id="subtitleText">โรงพยาบาลโคกศรีสุพรรณ (11101) • เทียบประกาศ สธ. พ.ศ. 2568</span>
+          <span id="connBadge" class="conn-badge">● กำลังเชื่อมต่อฐานกลาง...</span>
+        </p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="userPill" class="user-pill missing" onclick="openIdentityModal()" title="คลิกเพื่อระบุหรือเปลี่ยนชื่อผู้ขอแก้ไข">
+        <span>👤</span>
+        <span id="userPillText">คลิกระบุชื่อผู้ขอแก้ไข</span>
+      </button>
+      <button class="btn btn-ghost" onclick="syncFromServer(true)" title="ดึงข้อมูลล่าสุดจากฐานกลาง">🔄 ซิงค์</button>
+      <button class="btn btn-ghost" onclick="openRecentHistoryModal()" title="ดูประวัติการแก้ไขล่าสุดทั้งหมด">🕒 ประวัติล่าสุด</button>
+      <button class="btn btn-excel" onclick="exportExcel(true)">📥 ส่งออก Excel (ที่ขอแก้/เพิ่ม)</button>
+      <button class="btn btn-ghost" onclick="exportCSV(true)">CSV</button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="sidebar-title">หมวดค่าบริการ (สธ. 2568 + HOSxP)</div>
+      <div id="categoryList"></div>
+    </aside>
+
+    <main class="main">
+      <!-- KPI Cards -->
+      <section class="kpi-grid">
+        <div class="kpi-card" id="kpi-all" onclick="setStatusFilter('all')">
+          <div class="kpi-accent" style="background:#0f172a"></div>
+          <div class="kpi-label">รายการทั้งหมดในหมวดนี้</div>
+          <div class="kpi-value" id="val-all">0</div>
+          <div class="kpi-sub">HOSxP + ประกาศ สธ. 68</div>
+        </div>
+        <div class="kpi-card" id="kpi-mapped" onclick="setStatusFilter('mapped')">
+          <div class="kpi-accent" style="background:#059669"></div>
+          <div class="kpi-label">มีใน HOSxP (ผูก สธ.68 แล้ว)</div>
+          <div class="kpi-value" style="color:#059669" id="val-mapped">0</div>
+          <div class="kpi-sub">ซิงค์ราคา P3 แล้ว</div>
+        </div>
+        <div class="kpi-card" id="kpi-hosxp_only" onclick="setStatusFilter('hosxp_only')">
+          <div class="kpi-accent" style="background:#2563eb"></div>
+          <div class="kpi-label">มีใน HOSxP (ยังไม่ผูก สธ.68)</div>
+          <div class="kpi-value" style="color:#2563eb" id="val-hosxp">0</div>
+          <div class="kpi-sub">ตรวจสอบ/ขอแก้ราคาได้</div>
+        </div>
+        <div class="kpi-card" id="kpi-moph_only" onclick="setStatusFilter('moph_only')">
+          <div class="kpi-accent" style="background:#7c3aed"></div>
+          <div class="kpi-label">ประกาศ 68 (ยังไม่มีใน HOSxP)</div>
+          <div class="kpi-value" style="color:#7c3aed" id="val-moph">0</div>
+          <div class="kpi-sub">ติ๊กเลือกเพื่อขอเพิ่มได้</div>
+        </div>
+        <div class="kpi-card" id="kpi-modified" onclick="setStatusFilter('modified')">
+          <div class="kpi-accent" style="background:#d97706"></div>
+          <div class="kpi-label">รายการที่ติ๊กขอเพิ่ม / แก้ราคา</div>
+          <div class="kpi-value" style="color:#d97706" id="val-mod">0</div>
+          <div class="kpi-sub" id="val-mod-sub">ขอเพิ่ม 0 • แก้ราคา 0</div>
+        </div>
+      </section>
+
+      <!-- Filter & Search -->
+      <section class="filter-card">
+        <div class="filter-row">
+          <div class="search-wrap">
+            <span class="search-icon">🔍</span>
+            <input id="searchInput" type="text" placeholder="ค้นหา ชื่อรายการ (ไทย/อังกฤษ), icode, รหัส MOPH 68, billcode หรือชื่อผู้ขอแก้ไข..." />
+            <button id="searchClear" class="search-clear" onclick="clearSearch()" title="ล้างคำค้นหา">×</button>
+          </div>
+          <select id="activeFilter" class="select-ctrl" onchange="applyFilters()">
+            <option value="all">สถานะ HOSxP: ทั้งหมด (Y + N)</option>
+            <option value="Y">เฉพาะเปิดใช้งาน (Y)</option>
+            <option value="N">เฉพาะยกเลิกแล้ว (N)</option>
+          </select>
+          <select id="linkFilter" class="select-ctrl" onchange="applyFilters()">
+            <option value="all">จุดบริการ: ทั้งหมด</option>
+            <option value="ER">เฉพาะหน้า ER</option>
+            <option value="Lab">เฉพาะ Lab</option>
+            <option value="Xray">เฉพาะ X-ray</option>
+            <option value="Dental">เฉพาะทันตกรรม</option>
+            <option value="IPD">เฉพาะ IPD</option>
+          </select>
+          <select id="pageSizeSelect" class="select-ctrl" onchange="changePageSize()">
+            <option value="50">แสดง 50 / หน้า</option>
+            <option value="100" selected>แสดง 100 / หน้า</option>
+            <option value="200">แสดง 200 / หน้า</option>
+          </select>
+        </div>
+        <div class="chips-row">
+          <button class="chip active" data-st="all" onclick="setStatusFilter('all')">ทั้งหมด</button>
+          <button class="chip" data-st="mapped" onclick="setStatusFilter('mapped')">✓ มีใน HOSxP (ผูกแล้ว)</button>
+          <button class="chip" data-st="hosxp_only" onclick="setStatusFilter('hosxp_only')">• มีใน HOSxP (ยังไม่ผูก)</button>
+          <button class="chip" data-st="moph_only" onclick="setStatusFilter('moph_only')">＋ ประกาศ 68 (ยังไม่มีใน HOSxP)</button>
+          <button class="chip" data-st="p3_diff" onclick="setStatusFilter('p3_diff')">⚠ P3 ≠ ประกาศ 68</button>
+          <button class="chip chip-amber" data-st="modified" onclick="setStatusFilter('modified')">★ เฉพาะที่ติ๊กขอเพิ่ม / แก้ราคาแล้ว</button>
+        </div>
+      </section>
+
+      <!-- Table -->
+      <section class="table-card">
+        <div class="table-meta">
+          <div id="resultSummary">กำลังโหลดข้อมูล...</div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span id="lastSyncText" style="font-size:12px;"></span>
+            <button class="btn btn-outline btn-sm" onclick="exportExcel(false)">ส่งออก Excel (ตามที่กรองอยู่)</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:142px;">สถานะ / ขอเพิ่ม</th>
+                <th style="min-width:280px;">รหัสและชื่อรายการ</th>
+                <th style="width:165px;">ราคา HOSxP ปัจจุบัน<br/><span style="font-weight:400;color:#64748b;">OPD (P1 / P2 / P3)</span></th>
+                <th style="width:125px;">ประกาศ สธ. 68<br/><span style="font-weight:400;color:#64748b;">คนไทย / ต่างชาติ</span></th>
+                <th style="width:235px;">กรอกราคาที่ต้องการแก้ไข<br/><span style="font-weight:400;color:#64748b;">P1 / P2 / P3 (บาท)</span></th>
+                <th style="width:210px;">หมายเหตุ &amp; ผู้ขอแก้ไข</th>
+              </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <div id="pagerInfo" style="font-size:13px;color:var(--text-muted);"></div>
+          <div class="pager-btns" id="pagerBtns"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Sticky Bottom Action Bar -->
+  <div class="bottom-bar" id="bottomBar">
+    <div class="bottom-stats">
+      <span class="stat-dot"><span class="dot-green"></span> ขอเพิ่มใน HOSxP: <strong id="barAddCnt">0</strong> รายการ</span>
+      <span class="stat-dot"><span class="dot-amber"></span> ขอแก้ไขราคา/หมายเหตุ: <strong id="barEditCnt">0</strong> รายการ</span>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-ghost btn-sm" onclick="setStatusFilter('modified')">ดูเฉพาะรายการที่เลือก/แก้</button>
+      <button class="btn btn-excel btn-sm" onclick="exportExcel(true)">📥 ส่งออก Excel ส่ง IT</button>
+    </div>
+  </div>
+
+  <!-- Identity Modal (Mandatory before saving) -->
+  <div class="modal-backdrop" id="identityModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>👤 ระบุชื่อผู้ขอแก้ไขและหน่วยงาน</h3>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('identityModal')">×</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin-top:0;font-size:13px;color:var(--text-muted);">
+          ระบบจะบันทึกชื่อและหน่วยงานของคุณคู่กับทุกรายการที่ติ๊กขอเพิ่มหรือแก้ไขราคา เพื่อไม่ให้แก้ไขทับซ้อนกันและตรวจสอบย้อนหลังได้ครับ
+        </p>
+        <div class="form-group">
+          <label for="modalUserName">ชื่อ-สกุล ผู้ขอแก้ไข <span style="color:var(--rose);">*</span></label>
+          <input id="modalUserName" type="text" placeholder="เช่น พว.สมใจ ใจดี / นพ.วิชัย" />
+        </div>
+        <div class="form-group">
+          <label for="modalUserDept">หน่วยงาน / แผนก</label>
+          <input id="modalUserDept" type="text" placeholder="เช่น งาน ER, ห้อง Lab, การเงิน, ทันตกรรม" />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="closeModal('identityModal')">ยกเลิก</button>
+        <button class="btn btn-primary" onclick="saveIdentity()">บันทึกชื่อผู้ขอแก้ไข</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Conflict Resolution Modal (409 Optimistic Locking) -->
+  <div class="modal-backdrop" id="conflictModal">
+    <div class="modal" style="max-width:580px;">
+      <div class="modal-head" style="background:#fef3c7;">
+        <h3 style="color:#92400e;">⚠️ พบการแก้ไขชนกัน (มีผู้อื่นเพิ่งบันทึกก่อนหน้า)</h3>
+      </div>
+      <div class="modal-body" id="conflictBody"></div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="resolveConflict('keep_server')">ใช้ค่าล่าสุดจากฐานกลาง (ยกเลิกของฉัน)</button>
+        <button class="btn btn-amber" onclick="resolveConflict('force_mine')">ยืนยันเขียนทับด้วยค่าของฉัน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- History Modal -->
+  <div class="modal-backdrop" id="historyModal">
+    <div class="modal" style="max-width:600px;">
+      <div class="modal-head">
+        <h3 id="historyModalTitle">🕒 ประวัติการแก้ไข</h3>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('historyModal')">ปิด</button>
+      </div>
+      <div class="modal-body" id="historyBody"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+const APP_DATA = __EMBEDDED_DATA_PLACEHOLDER__;
+const LOCAL_EDITS_KEY = 'hosxp_price_reviewer_edits_v1';
+const USER_NAME_KEY = 'hosxp_price_reviewer_user_v2';
+const USER_DEPT_KEY = 'hosxp_price_reviewer_dept_v2';
+
+let sharedMode = false;
+let pendingActionAfterIdentity = null;
+let pendingConflict = null; // { id, myPayload, serverItem }
+
+let state = {
+  cat: 'ALL',
+  st: 'all',
+  ist: 'all',
+  link: 'all',
+  q: '',
+  page: 1,
+  pageSize: 100,
+  userName: '',
+  userDept: '',
+  edits: {}, // { [id]: { reqAdd, p1, p2, p3, note, updatedBy, department, updatedAt, version } }
+};
+
+let filtered = [];
+let searchTimer = null;
+
+APP_DATA.records.forEach((r) => {
+  r._s = [r.ic, r.mc, r.hn, r.mn, r.sub, r.bc].join(' ').toLowerCase();
+});
+
+function loadLocalProfile() {
+  try {
+    state.userName = localStorage.getItem(USER_NAME_KEY) || '';
+    state.userDept = localStorage.getItem(USER_DEPT_KEY) || '';
+  } catch (e) {}
+  updateUserPill();
+}
+
+function updateUserPill() {
+  const pill = document.getElementById('userPill');
+  const txt = document.getElementById('userPillText');
+  if (state.userName) {
+    pill.classList.remove('missing');
+    txt.textContent = state.userDept ? `${state.userName} (${state.userDept})` : state.userName;
+  } else {
+    pill.classList.add('missing');
+    txt.textContent = 'คลิกระบุชื่อผู้ขอแก้ไข';
+  }
+}
+
+function openIdentityModal(afterCb = null) {
+  pendingActionAfterIdentity = afterCb;
+  document.getElementById('modalUserName').value = state.userName;
+  document.getElementById('modalUserDept').value = state.userDept;
+  document.getElementById('identityModal').classList.add('show');
+  setTimeout(() => document.getElementById('modalUserName').focus(), 60);
+}
+
+function saveIdentity() {
+  const name = document.getElementById('modalUserName').value.trim();
+  const dept = document.getElementById('modalUserDept').value.trim();
+  if (!name) {
+    alert('กรุณาระบุชื่อ-สกุล ผู้ขอแก้ไขครับ');
+    document.getElementById('modalUserName').focus();
+    return;
+  }
+  state.userName = name;
+  state.userDept = dept;
+  try {
+    localStorage.setItem(USER_NAME_KEY, name);
+    localStorage.setItem(USER_DEPT_KEY, dept);
+  } catch (e) {}
+  updateUserPill();
+  closeModal('identityModal');
+  showToast(`บันทึกชื่อผู้ตรวจ: ${name}`);
+  if (typeof pendingActionAfterIdentity === 'function') {
+    const fn = pendingActionAfterIdentity;
+    pendingActionAfterIdentity = null;
+    fn();
+  }
+}
+
+function ensureIdentity(actionFn) {
+  if (state.userName) {
+    actionFn();
+  } else {
+    openIdentityModal(actionFn);
+  }
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('show');
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2400);
+}
+
+function isModified(id) {
+  const e = state.edits[id];
+  if (!e) return false;
+  return Boolean(e.reqAdd || (e.p1 !== undefined && e.p1 !== '') || (e.p2 !== undefined && e.p2 !== '') || (e.p3 !== undefined && e.p3 !== '') || (e.note && e.note.trim() !== ''));
+}
+
+function fmtNum(v) {
+  if (v === null || v === undefined || v === '') return '-';
+  return Number(v).toLocaleString('th-TH');
+}
+
+function fmtTime(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString('th-TH', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  } catch { return ''; }
+}
+
+function esc(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function getCatLabel(catId) {
+  const c = APP_DATA.categories.find((x) => x.id === catId);
+  return c ? c.label : catId;
+}
+
+// === Shared Database Sync ===
+async function initConnection() {
+  const badge = document.getElementById('connBadge');
+  if (location.protocol === 'file:') {
+    sharedMode = false;
+    badge.className = 'conn-badge offline';
+    badge.textContent = '● โหมดออฟไลน์ (เก็บในเครื่องนี้)';
+    try {
+      const raw = localStorage.getItem(LOCAL_EDITS_KEY);
+      if (raw) state.edits = JSON.parse(raw) || {};
+    } catch {}
+    applyFilters(true);
+    return;
+  }
+  try {
+    const res = await fetch('/api/health', { cache: 'no-store' });
+    if (!res.ok) throw new Error('offline');
+    const info = await res.json();
+    if (info.ok) {
+      sharedMode = true;
+      badge.className = 'conn-badge';
+      badge.textContent = '● ฐานข้อมูลกลาง (Multi-user กันทับซ้อน)';
+      await syncFromServer(false);
+      setInterval(() => {
+        // Auto-sync silently if no input is currently focused and no modal open
+        const activeTag = document.activeElement?.tagName;
+        const anyModal = document.querySelector('.modal-backdrop.show');
+        if (activeTag !== 'INPUT' && !anyModal) syncFromServer(false);
+      }, 10000);
+      return;
+    }
+  } catch (e) {}
+  sharedMode = false;
+  badge.className = 'conn-badge offline';
+  badge.textContent = '● โหมดออฟไลน์ (เก็บในเครื่องนี้)';
+  try {
+    const raw = localStorage.getItem(LOCAL_EDITS_KEY);
+    if (raw) state.edits = JSON.parse(raw) || {};
+  } catch {}
+  applyFilters(true);
+}
+
+async function syncFromServer(showNotice = false) {
+  if (!sharedMode) return;
+  try {
+    const res = await fetch('/api/edits', { cache: 'no-store' });
+    if (!res.ok) throw new Error('sync failed');
+    const data = await res.json();
+    state.edits = data.edits || {};
+    document.getElementById('lastSyncText').textContent = `ซิงค์ล่าสุด ${fmtTime(data.serverTime)}`;
+    applyFilters(false);
+    if (showNotice) showToast(`ซิงค์ข้อมูลล่าสุดแล้ว (${data.count} รายการที่มีการแก้ไข)`);
+  } catch (e) {
+    if (showNotice) showToast('ไม่สามารถซิงค์กับเซิร์ฟเวอร์ได้');
+  }
+}
+
+async function persistEdit(id, nextObj, force = false) {
+  const prev = state.edits[id] || null;
+  const expectedVersion = prev ? Number(prev.version || 0) : 0;
+  const payload = {
+    reqAdd: Boolean(nextObj.reqAdd),
+    p1: String(nextObj.p1 ?? '').trim(),
+    p2: String(nextObj.p2 ?? '').trim(),
+    p3: String(nextObj.p3 ?? '').trim(),
+    note: String(nextObj.note ?? '').trim(),
+    updatedBy: state.userName,
+    department: state.userDept,
+    expectedVersion,
+    force,
+  };
+
+  if (!sharedMode) {
+    const isEmpty = !payload.reqAdd && !payload.p1 && !payload.p2 && !payload.p3 && !payload.note;
+    if (isEmpty) delete state.edits[id];
+    else state.edits[id] = { ...payload, updatedAt: new Date().toISOString(), version: expectedVersion + 1 };
+    try { localStorage.setItem(LOCAL_EDITS_KEY, JSON.stringify(state.edits)); } catch {}
+    renderSidebar();
+    updateKPIs();
+    renderTable();
+    return;
+  }
+
+  try {
+    const res = await fetch(`/api/edits/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (res.status === 409 && data.conflict) {
+      pendingConflict = { id, myPayload: payload, serverItem: data.current };
+      showConflictModal(id, payload, data.current);
+      return;
+    }
+    if (!res.ok) {
+      showToast(data.error || 'บันทึกไม่สำเร็จ');
+      return;
+    }
+    if (data.cleared) {
+      delete state.edits[id];
+      showToast('ล้างข้อมูลรายการนี้ในฐานกลางแล้ว');
+    } else if (data.item) {
+      state.edits[id] = data.item;
+      showToast(`บันทึกแล้ว (v${data.item.version}) โดย ${data.item.updatedBy}`);
+    }
+    renderSidebar();
+    updateKPIs();
+    renderTable();
+  } catch (e) {
+    showToast('เกิดข้อผิดพลาดในการเชื่อมต่อฐานกลาง');
+  }
+}
+
+function showConflictModal(id, mine, srv) {
+  const rec = APP_DATA.records.find((x) => x.id === id);
+  const title = rec ? (rec.hn || rec.mn) : id;
+  const body = document.getElementById('conflictBody');
+  body.innerHTML = `
+    <div style="font-weight:700;margin-bottom:6px;">${esc(title)} <span class="b-code">${esc(rec?.ic || rec?.mc || id)}</span></div>
+    <p style="margin:0;font-size:13px;color:var(--text-muted);">
+      ขณะที่คุณกำลังแก้ไข รายการนี้ถูกบันทึกก่อนหน้าโดย <strong>${esc(srv?.updatedBy || 'ผู้อื่น')}</strong>
+      ${srv?.department ? `(${esc(srv.department)})` : ''} เมื่อ ${fmtTime(srv?.updatedAt)} (v${srv?.version || 0})
+    </p>
+    <div class="conflict-box">
+      <div class="conflict-pane server">
+        <h4>🟢 ค่าล่าสุดในฐานกลาง (ของ ${esc(srv?.updatedBy || '-')})</h4>
+        <div>ขอเพิ่มใหม่: <strong>${srv?.reqAdd ? 'ใช่' : 'ไม่'}</strong></div>
+        <div>P1 / P2 / P3: <strong>${esc(srv?.p1 || '-')} / ${esc(srv?.p2 || '-')} / ${esc(srv?.p3 || '-')}</strong></div>
+        <div>หมายเหตุ: ${esc(srv?.note || '-')}</div>
+      </div>
+      <div class="conflict-pane mine">
+        <h4>🟡 ค่าที่คุณกำลังจะบันทึก (${esc(mine.updatedBy)})</h4>
+        <div>ขอเพิ่มใหม่: <strong>${mine.reqAdd ? 'ใช่' : 'ไม่'}</strong></div>
+        <div>P1 / P2 / P3: <strong>${esc(mine.p1 || '-')} / ${esc(mine.p2 || '-')} / ${esc(mine.p3 || '-')}</strong></div>
+        <div>หมายเหตุ: ${esc(mine.note || '-')}</div>
+      </div>
+    </div>
+  `;
+  document.getElementById('conflictModal').classList.add('show');
+}
+
+async function resolveConflict(choice) {
+  if (!pendingConflict) return;
+  const { id, myPayload, serverItem } = pendingConflict;
+  pendingConflict = null;
+  closeModal('conflictModal');
+  if (choice === 'keep_server') {
+    if (serverItem) state.edits[id] = serverItem;
+    else delete state.edits[id];
+    renderSidebar();
+    updateKPIs();
+    renderTable();
+    showToast('โหลดค่าล่าสุดจากฐานกลางแล้ว');
+  } else if (choice === 'force_mine') {
+    await persistEdit(id, myPayload, true);
+  }
+}
+
+async function openItemHistory(id) {
+  if (!sharedMode) return showToast('ดูประวัติได้เมื่อเชื่อมต่อฐานข้อมูลกลาง');
+  const rec = APP_DATA.records.find((x) => x.id === id);
+  document.getElementById('historyModalTitle').textContent = `🕒 ประวัติการแก้ไข: ${rec ? (rec.hn || rec.mn).slice(0, 40) : id}`;
+  document.getElementById('historyBody').innerHTML = '<div style="padding:16px;color:var(--text-muted);">กำลังโหลดประวัติ...</div>';
+  document.getElementById('historyModal').classList.add('show');
+  try {
+    const res = await fetch(`/api/history/${encodeURIComponent(id)}`, { cache: 'no-store' });
+    const data = await res.json();
+    renderHistoryList(data.history || [], false);
+  } catch {
+    document.getElementById('historyBody').innerHTML = '<div style="padding:16px;color:var(--rose);">โหลดประวัติไม่สำเร็จ</div>';
+  }
+}
+
+async function openRecentHistoryModal() {
+  if (!sharedMode) return showToast('ดูประวัติรวมได้เมื่อเชื่อมต่อฐานข้อมูลกลาง');
+  document.getElementById('historyModalTitle').textContent = '🕒 ประวัติการแก้ไขล่าสุดทั้งหมด (100 รายการล่าสุด)';
+  document.getElementById('historyBody').innerHTML = '<div style="padding:16px;color:var(--text-muted);">กำลังโหลดประวัติ...</div>';
+  document.getElementById('historyModal').classList.add('show');
+  try {
+    const res = await fetch('/api/history', { cache: 'no-store' });
+    const data = await res.json();
+    renderHistoryList(data.history || [], true);
+  } catch {
+    document.getElementById('historyBody').innerHTML = '<div style="padding:16px;color:var(--rose);">โหลดประวัติไม่สำเร็จ</div>';
+  }
+}
+
+function renderHistoryList(rows, showItemName) {
+  const body = document.getElementById('historyBody');
+  if (!rows.length) {
+    body.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);">ยังไม่มีประวัติการแก้ไข</div>';
+    return;
+  }
+  body.innerHTML = rows.map((h) => {
+    const rec = showItemName ? APP_DATA.records.find((x) => x.id === h.item_id) : null;
+    const itemLine = rec ? `<div style="font-weight:700;color:var(--primary-dark);margin-bottom:2px;">${esc(rec.ic || rec.mc)} — ${esc((rec.hn || rec.mn).slice(0, 55))}</div>` : '';
+    const actBadge = h.action === 'CLEAR' ? '<span class="badge b-inactive">ล้างค่า</span>'
+      : h.req_add ? '<span class="badge b-mapped">ขอเพิ่มใหม่</span>'
+      : '<span class="badge b-hosxp">แก้ไขราคา</span>';
+    return `
+      <div class="hist-row">
+        ${itemLine}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span>${actBadge} <strong>${esc(h.edited_by)}</strong> ${h.department ? `(${esc(h.department)})` : ''} • v${h.version}</span>
+          <span style="color:var(--text-muted);font-size:11.5px;">${fmtTime(h.edited_at)}</span>
+        </div>
+        <div style="margin-top:3px;color:#334155;">
+          P1: <strong>${esc(h.p1 || '-')}</strong> | P2: <strong>${esc(h.p2 || '-')}</strong> | P3: <strong>${esc(h.p3 || '-')}</strong>
+          ${h.note ? ` • หมายเหตุ: ${esc(h.note)}` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// === Rendering ===
+function renderSidebar() {
+  const totalByCat = {};
+  const editedByCat = {};
+  let totalEdits = 0;
+
+  for (const r of APP_DATA.records) {
+    totalByCat[r.cat] = (totalByCat[r.cat] || 0) + 1;
+    if (isModified(r.id)) {
+      editedByCat[r.cat] = (editedByCat[r.cat] || 0) + 1;
+      totalEdits++;
+    }
+  }
+
+  let html = `
+    <button class="cat-item ${state.cat === 'ALL' ? 'active' : ''}" onclick="setCat('ALL')">
+      <span class="cat-left"><span class="cat-num">★</span><span class="cat-name">ทุกหมวดค่าบริการ</span></span>
+      <span class="cat-badges">
+        ${totalEdits > 0 ? `<span class="pill-edited">${totalEdits}</span>` : ''}
+        <span class="pill-count">${APP_DATA.records.length.toLocaleString()}</span>
+      </span>
+    </button>
+  `;
+
+  for (const c of APP_DATA.categories) {
+    const cnt = totalByCat[c.id] || 0;
+    const ed = editedByCat[c.id] || 0;
+    html += `
+      <button class="cat-item ${state.cat === c.id ? 'active' : ''}" onclick="setCat('${c.id}')" title="${esc(c.label)}">
+        <span class="cat-left"><span class="cat-num">${c.num}</span><span class="cat-name">${esc(c.short)}</span></span>
+        <span class="cat-badges">
+          ${ed > 0 ? `<span class="pill-edited">${ed}</span>` : ''}
+          <span class="pill-count">${cnt.toLocaleString()}</span>
+        </span>
+      </button>
+    `;
+  }
+  document.getElementById('categoryList').innerHTML = html;
+}
+
+function updateKPIs() {
+  let cAll = 0, cMapped = 0, cHosxp = 0, cMoph = 0, cMod = 0, cAdd = 0, cEditOnly = 0;
+  let globalAdd = 0, globalEdit = 0;
+
+  for (const r of APP_DATA.records) {
+    const e = state.edits[r.id];
+    const mod = isModified(r.id);
+    if (mod) {
+      if (e.reqAdd) globalAdd++;
+      else globalEdit++;
+    }
+    if (state.cat !== 'ALL' && r.cat !== state.cat) continue;
+    cAll++;
+    if (r.st === 'mapped') cMapped++;
+    else if (r.st === 'hosxp_only') cHosxp++;
+    else if (r.st === 'moph_only') cMoph++;
+    if (mod) {
+      cMod++;
+      if (e.reqAdd) cAdd++;
+      else cEditOnly++;
+    }
+  }
+
+  document.getElementById('val-all').textContent = cAll.toLocaleString();
+  document.getElementById('val-mapped').textContent = cMapped.toLocaleString();
+  document.getElementById('val-hosxp').textContent = cHosxp.toLocaleString();
+  document.getElementById('val-moph').textContent = cMoph.toLocaleString();
+  document.getElementById('val-mod').textContent = cMod.toLocaleString();
+  document.getElementById('val-mod-sub').textContent = `ขอเพิ่ม ${cAdd} • แก้ราคา ${cEditOnly}`;
+
+  ['all', 'mapped', 'hosxp_only', 'moph_only', 'modified'].forEach((k) => {
+    const el = document.getElementById(`kpi-${k}`);
+    if (el) el.classList.toggle('active', state.st === k);
+  });
+
+  document.getElementById('barAddCnt').textContent = globalAdd;
+  document.getElementById('barEditCnt').textContent = globalEdit;
+  document.getElementById('bottomBar').classList.toggle('show', globalAdd + globalEdit > 0);
+}
+
+function applyFilters(resetPage = true) {
+  state.ist = document.getElementById('activeFilter').value;
+  state.link = document.getElementById('linkFilter').value;
+  const q = state.q.trim().toLowerCase();
+  const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+
+  filtered = APP_DATA.records.filter((r) => {
+    if (state.cat !== 'ALL' && r.cat !== state.cat) return false;
+    if (state.st === 'mapped' && r.st !== 'mapped') return false;
+    if (state.st === 'hosxp_only' && r.st !== 'hosxp_only') return false;
+    if (state.st === 'moph_only' && r.st !== 'moph_only') return false;
+    if (state.st === 'p3_diff') {
+      if (r.st !== 'mapped' || r.mt === null) return false;
+      const curP3 = (r.p3 && r.p3 > 0) ? r.p3 : (r.i3 || 0);
+      if (curP3 === r.mt) return false;
+    }
+    if (state.st === 'modified' && !isModified(r.id)) return false;
+
+    if (state.ist !== 'all') {
+      if (r.st === 'moph_only' || r.ist !== state.ist) return false;
+    }
+    if (state.link !== 'all') {
+      if (!r.lk.includes(state.link)) return false;
+    }
+    if (terms.length > 0) {
+      const e = state.edits[r.id];
+      const extra = e ? ` ${e.updatedBy || ''} ${e.department || ''} ${e.note || ''}`.toLowerCase() : '';
+      const hay = r._s + extra;
+      for (const t of terms) {
+        if (!hay.includes(t)) return false;
+      }
+    }
+    return true;
+  });
+
+  if (resetPage) state.page = 1;
+  renderSidebar();
+  updateKPIs();
+  renderTable();
+}
+
+function renderTable() {
+  const tbody = document.getElementById('tableBody');
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / state.pageSize));
+  if (state.page > totalPages) state.page = totalPages;
+
+  const start = (state.page - 1) * state.pageSize;
+  const end = Math.min(total, start + state.pageSize);
+  const slice = filtered.slice(start, end);
+
+  const catTitle = state.cat === 'ALL' ? 'ทุกหมวด' : getCatLabel(state.cat);
+  document.getElementById('resultSummary').innerHTML =
+    `แสดง <strong>${total === 0 ? 0 : start + 1}–${end}</strong> จาก <strong>${total.toLocaleString()}</strong> รายการ (${esc(catTitle)})`;
+
+  if (slice.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state">ไม่พบรายการที่ตรงกับเงื่อนไขการค้นหา</div></td></tr>`;
+    renderPager(0, 1);
+    return;
+  }
+
+  let rowsHtml = '';
+  for (const r of slice) {
+    const e = state.edits[r.id] || {};
+    const mod = isModified(r.id);
+    const rowCls = e.reqAdd ? 'row-requested' : mod ? 'row-edited' : '';
+
+    let col1 = '';
+    if (r.st === 'moph_only') {
+      col1 = `
+        <label class="req-check ${e.reqAdd ? 'checked' : ''}">
+          <input type="checkbox" ${e.reqAdd ? 'checked' : ''} onchange="onToggleReqAdd('${r.id}', this)" />
+          <span>${e.reqAdd ? '✓ ขอเพิ่มแล้ว' : 'ขอเพิ่ม HOSxP'}</span>
+        </label>
+        <div style="margin-top:5px;"><span class="badge b-missing">ยังไม่มีใน HOSxP</span></div>
+      `;
+    } else {
+      const stBadge = r.st === 'mapped'
+        ? `<span class="badge b-mapped">✓ ผูก สธ.68 แล้ว</span>`
+        : `<span class="badge b-hosxp">• ยังไม่ผูก สธ.68</span>`;
+      const istBadge = r.ist === 'N' ? `<span class="badge b-inactive">ยกเลิก (N)</span>` : '';
+      const linksHtml = r.lk.length
+        ? `<div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:4px;">${r.lk.map((l) => `<span class="b-link">${l}</span>`).join('')}</div>`
+        : '';
+      col1 = `<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">${stBadge}${istBadge}${linksHtml}</div>`;
+    }
+
+    const title = r.hn || r.mn;
+    const secondary = (r.hn && r.mn && r.hn !== r.mn) ? `<div class="item-sub">สธ.68: ${esc(r.mn)}</div>` : '';
+    const unitTxt = r.u ? ` • หน่วย: ${esc(r.u)}` : '';
+    const col2 = `
+      <div class="code-line">
+        ${r.ic ? `<span class="b-code">${esc(r.ic)}</span>` : ''}
+        ${r.mc ? `<span class="b-moph">${esc(r.mc)}</span>` : ''}
+        ${r.bc ? `<span style="font-size:11px;color:#64748b;">CS/ADP: ${esc(r.bc)}</span>` : ''}
+      </div>
+      <div class="item-title">${esc(title)}</div>
+      ${secondary}
+      <div class="item-sub">${esc(r.sub)}${unitTxt}</div>
+    `;
+
+    let col3 = '<span style="color:#94a3b8;font-size:12.5px;">— ยังไม่มีใน HOSxP —</span>';
+    if (r.st !== 'moph_only') {
+      const p3Cls = (r.mt !== null && r.p3 !== null && r.p3 === r.mt) ? 'p3-ok' : (r.mt !== null && r.p3 !== r.mt && r.p3 > 0) ? 'p3-diff' : '';
+      const hasDiffIpd = (r.i1 !== r.p1 || r.i2 !== r.p2 || r.i3 !== r.p3) && (r.i1 || r.i2 || r.i3);
+      col3 = `
+        <div class="price-grid">
+          <div><span class="p-lbl">P1</span><span class="p-val">${fmtNum(r.p1)}</span></div>
+          <div><span class="p-lbl">P2</span><span class="p-val">${fmtNum(r.p2)}</span></div>
+          <div><span class="p-lbl">P3</span><span class="p-val ${p3Cls}">${fmtNum(r.p3)}</span></div>
+        </div>
+        ${hasDiffIpd ? `<div style="font-size:11px;color:#64748b;margin-top:4px;">IPD: ${fmtNum(r.i1)} / ${fmtNum(r.i2)} / <strong>${fmtNum(r.i3)}</strong></div>` : ''}
+      `;
+    }
+
+    const col4 = r.mt !== null
+      ? `<div class="moph-price-main">${fmtNum(r.mt)} ฿</div>
+         <div class="moph-price-sub">ต่างชาติ: ${fmtNum(r.mf)} ฿</div>
+         ${r.ht !== null && r.ht !== r.mt ? `<div class="moph-price-sub" style="color:#d97706;">รพ.เดิม: ${fmtNum(r.ht)} ฿</div>` : ''}`
+      : '<span style="color:#94a3b8;font-size:12px;">—</span>';
+
+    const p1Val = e.p1 ?? '';
+    const p2Val = e.p2 ?? '';
+    const p3Val = e.p3 ?? '';
+    const ph1 = r.p1 !== null ? r.p1 : (r.mt ?? '');
+    const ph2 = r.p2 !== null ? r.p2 : (r.mt ?? '');
+    const ph3 = r.p3 !== null ? r.p3 : (r.mt ?? '');
+    const fillBtn = r.mt !== null
+      ? `<button class="mini-fill-btn" onclick="onFillMophPrice('${r.id}', ${r.mt})">⚡ P3 = ${fmtNum(r.mt)}</button>`
+      : '';
+
+    const col5 = `
+      <div class="edit-inputs">
+        <div class="price-in-wrap">
+          <span>แก้ P1</span>
+          <input class="price-in ${p1Val !== '' ? 'has-val' : ''}" type="number" min="0" step="any"
+            placeholder="${ph1}" value="${esc(p1Val)}"
+            onchange="onPriceChange('${r.id}', 'p1', this)" />
+        </div>
+        <div class="price-in-wrap">
+          <span>แก้ P2</span>
+          <input class="price-in ${p2Val !== '' ? 'has-val' : ''}" type="number" min="0" step="any"
+            placeholder="${ph2}" value="${esc(p2Val)}"
+            onchange="onPriceChange('${r.id}', 'p2', this)" />
+        </div>
+        <div class="price-in-wrap">
+          <span>แก้ P3</span>
+          <input class="price-in ${p3Val !== '' ? 'has-val' : ''}" type="number" min="0" step="any"
+            placeholder="${ph3}" value="${esc(p3Val)}"
+            onchange="onPriceChange('${r.id}', 'p3', this)" />
+        </div>
+      </div>
+      ${fillBtn}
+    `;
+
+    const noteVal = e.note ?? '';
+    const authorHtml = e.updatedBy
+      ? `<div class="author-tag">
+           <span>👤 <strong>${esc(e.updatedBy)}</strong>${e.department ? ` (${esc(e.department)})` : ''} • ${fmtTime(e.updatedAt)}</span>
+           ${sharedMode ? `<button class="hist-link" onclick="openItemHistory('${r.id}')">ประวัติ(v${e.version || 1})</button>` : ''}
+         </div>`
+      : '';
+
+    const col6 = `
+      <input class="note-in ${noteVal.trim() !== '' ? 'has-val' : ''}" type="text"
+        placeholder="ระบุหมายเหตุ..." value="${esc(noteVal)}"
+        onchange="onNoteChange('${r.id}', this)" />
+      ${authorHtml}
+    `;
+
+    rowsHtml += `<tr class="${rowCls}">
+      <td>${col1}</td><td>${col2}</td><td>${col3}</td><td>${col4}</td><td>${col5}</td><td>${col6}</td>
+    </tr>`;
+  }
+
+  tbody.innerHTML = rowsHtml;
+  renderPager(total, totalPages);
+}
+
+function renderPager(total, totalPages) {
+  document.getElementById('pagerInfo').textContent = `หน้า ${state.page} / ${totalPages} (รวม ${total.toLocaleString()} รายการ)`;
+  document.getElementById('pagerBtns').innerHTML = `
+    <button class="btn btn-outline btn-sm" ${state.page <= 1 ? 'disabled' : ''} onclick="goPage(1)">« แรก</button>
+    <button class="btn btn-outline btn-sm" ${state.page <= 1 ? 'disabled' : ''} onclick="goPage(${state.page - 1})">‹ ก่อนหน้า</button>
+    <button class="btn btn-outline btn-sm" ${state.page >= totalPages ? 'disabled' : ''} onclick="goPage(${state.page + 1})">ถัดไป ›</button>
+    <button class="btn btn-outline btn-sm" ${state.page >= totalPages ? 'disabled' : ''} onclick="goPage(${totalPages})">สุดท้าย »</button>
+  `;
+}
+
+function goPage(p) { state.page = p; renderTable(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+function setCat(catId) { state.cat = catId; applyFilters(true); }
+function setStatusFilter(st) {
+  state.st = st;
+  document.querySelectorAll('.chip').forEach((el) => el.classList.toggle('active', el.dataset.st === st));
+  applyFilters(true);
+}
+function changePageSize() { state.pageSize = Number(document.getElementById('pageSizeSelect').value) || 100; state.page = 1; renderTable(); }
+function clearSearch() {
+  document.getElementById('searchInput').value = '';
+  document.getElementById('searchClear').classList.remove('show');
+  state.q = '';
+  applyFilters(true);
+}
+
+document.getElementById('searchInput').addEventListener('input', (e) => {
+  const val = e.target.value;
+  document.getElementById('searchClear').classList.toggle('show', val.length > 0);
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { state.q = val; applyFilters(true); }, 150);
+});
+
+// === User Edit Handlers (Require Identity + Optimistic Lock) ===
+function onToggleReqAdd(id, el) {
+  const checked = el.checked;
+  const run = () => {
+    const cur = { ...(state.edits[id] || {}) };
+    cur.reqAdd = checked;
+    if (checked) {
+      const r = APP_DATA.records.find((x) => x.id === id);
+      if (r && r.mt !== null && !cur.p3) cur.p3 = String(r.mt);
+    }
+    persistEdit(id, cur);
+  };
+  if (!state.userName) {
+    el.checked = !checked; // revert visually until identity confirmed
+    ensureIdentity(run);
+  } else {
+    run();
+  }
+}
+
+function onPriceChange(id, field, el) {
+  const val = el.value.trim();
+  const run = () => {
+    const cur = { ...(state.edits[id] || {}) };
+    cur[field] = val;
+    const r = APP_DATA.records.find((x) => x.id === id);
+    if (r && r.st === 'moph_only' && val !== '') cur.reqAdd = true;
+    persistEdit(id, cur);
+  };
+  if (!state.userName) {
+    el.value = (state.edits[id] && state.edits[id][field]) || '';
+    ensureIdentity(run);
+  } else {
+    run();
+  }
+}
+
+function onFillMophPrice(id, price) {
+  ensureIdentity(() => {
+    const cur = { ...(state.edits[id] || {}) };
+    cur.p3 = String(price);
+    const r = APP_DATA.records.find((x) => x.id === id);
+    if (r && r.st === 'moph_only') cur.reqAdd = true;
+    persistEdit(id, cur);
+  });
+}
+
+function onNoteChange(id, el) {
+  const val = el.value;
+  const run = () => {
+    const cur = { ...(state.edits[id] || {}) };
+    cur.note = val;
+    persistEdit(id, cur);
+  };
+  if (!state.userName) {
+    el.value = (state.edits[id] && state.edits[id].note) || '';
+    ensureIdentity(run);
+  } else {
+    run();
+  }
+}
+
+// === Export ===
+function buildExportRows(onlyModified) {
+  const source = onlyModified
+    ? APP_DATA.records.filter((r) => isModified(r.id))
+    : filtered;
+
+  return source.map((r) => {
+    const e = state.edits[r.id] || {};
+    const action = e.reqAdd
+      ? 'ขอเพิ่มรายการใหม่ใน HOSxP'
+      : isModified(r.id)
+        ? 'ขอแก้ไขราคา / ข้อมูล'
+        : r.st === 'mapped'
+          ? 'มีใน HOSxP (ผูกแล้ว)'
+          : r.st === 'hosxp_only'
+            ? 'มีใน HOSxP (ยังไม่ผูก)'
+            : 'ยังไม่มีใน HOSxP';
+
+    return {
+      'ประเภทคำขอ': action,
+      'หมวดค่าบริการ': getCatLabel(r.cat),
+      'icode (HOSxP)': r.ic,
+      'รหัส MOPH 68': r.mc,
+      'ชื่อรายการ (HOSxP)': r.hn,
+      'ชื่อรายการ (ประกาศ สธ.68)': r.mn,
+      'สถานะเดิม': r.ist || '-',
+      'จุดบริการที่ผูก': r.lk.join(', '),
+      'P1 เดิม': r.p1 ?? '',
+      'P2 เดิม': r.p2 ?? '',
+      'P3 เดิม': r.p3 ?? '',
+      'ประกาศ สธ.68 (ไทย)': r.mt ?? '',
+      'ขอแก้ P1': e.p1 ?? '',
+      'ขอแก้ P2': e.p2 ?? '',
+      'ขอแก้ P3': e.p3 ?? '',
+      'หมายเหตุ': e.note ?? '',
+      'ผู้ขอแก้ไข': e.updatedBy || '',
+      'หน่วยงาน': e.department || '',
+      'เวลาที่บันทึก': e.updatedAt ? fmtTime(e.updatedAt) : '',
+    };
+  });
+}
+
+function exportExcel(onlyModified) {
+  const rows = buildExportRows(onlyModified);
+  if (rows.length === 0) return showToast('ยังไม่มีรายการที่ติ๊กขอเพิ่มหรือแก้ไขราคา');
+  const headers = Object.keys(rows[0]);
+  let html = `
+    <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+    <head><meta charset="UTF-8"><style>
+      table { border-collapse: collapse; font-family: Tahoma, sans-serif; font-size: 11pt; }
+      th { background: #0f766e; color: #ffffff; font-weight: bold; border: 1px solid #cbd5e1; padding: 6px 8px; }
+      td { border: 1px solid #cbd5e1; padding: 5px 8px; mso-number-format:"\\@"; }
+      td.num { mso-number-format:"#,##0.##"; text-align: right; }
+    </style></head><body><table><thead><tr>
+      ${headers.map((h) => `<th>${esc(h)}</th>`).join('')}
+    </tr></thead><tbody>
+  `;
+  const numCols = new Set(['P1 เดิม','P2 เดิม','P3 เดิม','ประกาศ สธ.68 (ไทย)','ขอแก้ P1','ขอแก้ P2','ขอแก้ P3']);
+  for (const row of rows) {
+    html += '<tr>' + headers.map((h) => {
+      const v = row[h];
+      const cls = numCols.has(h) && v !== '' ? ' class="num"' : '';
+      return `<td${cls}>${esc(v)}</td>`;
+    }).join('') + '</tr>';
+  }
+  html += '</tbody></table></body></html>';
+  const blob = new Blob(['\ufeff', html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+  downloadBlob(blob, `hosxp_price_requests_${onlyModified ? 'edited' : 'filtered'}_${new Date().toISOString().slice(0, 10)}.xls`);
+  showToast(`ส่งออก Excel สำเร็จ (${rows.length} รายการ)`);
+}
+
+function exportCSV(onlyModified) {
+  const rows = buildExportRows(onlyModified);
+  if (rows.length === 0) return showToast('ยังไม่มีรายการที่ติ๊กขอเพิ่มหรือแก้ไขราคา');
+  const headers = Object.keys(rows[0]);
+  const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [headers.map(csvCell).join(','), ...rows.map((r) => headers.map((h) => csvCell(r[h])).join(','))];
+  const blob = new Blob(['\ufeff', lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  downloadBlob(blob, `hosxp_price_requests_${new Date().toISOString().slice(0, 10)}.csv`);
+  showToast(`ส่งออก CSV สำเร็จ (${rows.length} รายการ)`);
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Init
+loadLocalProfile();
+const dt = new Date(APP_DATA.generatedAt);
+document.getElementById('subtitleText').textContent =
+  `${APP_DATA.hospital} • ข้อมูล HOSxP ณ ${dt.toLocaleDateString('th-TH')} เทียบประกาศ สธ. 2568`;
+initConnection();
+</script>
+</body>
+</html>

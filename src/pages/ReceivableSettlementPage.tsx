@@ -1073,6 +1073,7 @@ export const ReceivableSettlementPage: React.FC = () => {
           funds={nonNhsoFunds}
           loadingFunds={loadingNonNhsoFunds}
           initialFundKey={selectedAgingFundKey}
+          onFundKeyChange={setSelectedAgingFundKey}
           varianceReasons={VARIANCE_REASONS}
           onError={(msg) => setErrorMsg(msg)}
           onSuccessSettlement={(settlementNo, batchId) => {

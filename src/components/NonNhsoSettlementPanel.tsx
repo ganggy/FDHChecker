@@ -64,6 +64,7 @@ interface NonNhsoSettlementPanelProps {
   funds: NonNhsoFundCatalogItem[];
   loadingFunds: boolean;
   initialFundKey?: string;
+  onFundKeyChange?: (fundKey: string) => void;
   varianceReasons: Record<string, { label: string; desc: string }>;
   onSuccessSettlement: (settlementNo: string, batchId?: number) => void;
   onError: (msg: string) => void;
@@ -73,6 +74,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
   funds,
   loadingFunds,
   initialFundKey,
+  onFundKeyChange,
   varianceReasons,
   onSuccessSettlement,
   onError,
@@ -130,14 +132,13 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
 
   // Sync when Aging panel navigates into a specific fund
   useEffect(() => {
-    if (initialFundKey && initialFundKey !== selectedFundKey) {
-      setSelectedFundKey(initialFundKey);
-      setPttypeFilter('');
-      setResult(null);
-      setMatchResult(null);
-      setMatrixMeta(null);
-    }
-  }, [initialFundKey, selectedFundKey]);
+    if (!initialFundKey) return;
+    setSelectedFundKey(initialFundKey);
+    setPttypeFilter('');
+    setResult(null);
+    setMatchResult(null);
+    setMatrixMeta(null);
+  }, [initialFundKey]);
 
   // Auto-generate reference prefix when switching fund unless manually edited
   useEffect(() => {
@@ -152,9 +153,11 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
 
   const handleSelectFund = (fundKey: string) => {
     setSelectedFundKey(fundKey);
+    onFundKeyChange?.(fundKey);
     setPttypeFilter('');
     setResult(null);
     setMatchResult(null);
+    setMatrixMeta(null);
     onError('');
   };
 

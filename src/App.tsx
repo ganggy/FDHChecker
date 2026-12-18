@@ -63,6 +63,7 @@ const RepDailySummaryPage = lazy(() => import('./pages/RepDailySummaryPage'));
 const PpfsBenchmarkPage = lazy(() => import('./pages/PpfsBenchmarkPage'));
 const PpfsVisitMatchPage = lazy(() => import('./pages/PpfsVisitMatchPage'));
 const RepDenyPage = lazyNamed(() => import('./pages/RepDenyPage'), 'RepDenyPage');
+const EclaimCCodeUuc2Page = lazyNamed(() => import('./pages/EclaimCCodeUuc2Page'), 'EclaimCCodeUuc2Page');
 const PreSubmitValidatorPage = lazy(() => import('./pages/PreSubmitValidatorPage'));
 const WorkQueuePage = lazy(() => import('./pages/WorkQueuePage'));
 const RejectedClaimTrackingPage = lazy(() => import('./pages/RejectedClaimTrackingPage'));
@@ -765,6 +766,7 @@ function App() {
         {currentPage === 'ppfsBenchmark' && <PpfsBenchmarkPage />}
         {currentPage === 'ppfsVisitMatch' && <PpfsVisitMatchPage />}
         {currentPage === 'repDeny' && <RepDenyPage />}
+        {currentPage === 'eclaimUuc2' && <EclaimCCodeUuc2Page />}
         {currentPage === 'admin' && <AdminDashboard />}
         {currentPage === 'specific' && <SpecificFundPage allowedFundIds={authSession.user.fund_permissions} />}
         {currentPage === 'fundFdh' && <SpecificFundPage channelView="fdh" allowedFundIds={authSession.user.fund_permissions} />}

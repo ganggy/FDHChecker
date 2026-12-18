@@ -60,7 +60,7 @@ export const DEFAULT_MENU_PAGES = [
   'staff', 'ipd', 'ipdExport', 'ipdClaimMonitor', 'collaboration', 'aiReports', 'hospitalReports', 'annualCheckupReport', 'officialReceivable', 'receivableStandardReport',
   'admin', 'fdh', 'fdhImport', 'fdhClaimDetail', 'nhsoClose', 'repstm', 'repstmManage',
   'sssExport', 'sssRepStm', 'drugCatalog',
-  'receivable', 'receivableSettlement', 'insuranceOverview', 'executiveMonitor', 'claimChannelHub', 'accountingRevenueBudget', 'smtBudget', 'repDeny', 'specific', 'fundFdh', 'fund43', 'fundKtb',
+  'receivable', 'receivableSettlement', 'insuranceOverview', 'executiveMonitor', 'claimChannelHub', 'accountingRevenueBudget', 'smtBudget', 'repDeny', 'eclaimUuc2', 'specific', 'fundFdh', 'fund43', 'fundKtb',
   'fundOther', 'monitor', 'fsMonitor', 'revenueOpportunity', 'mophDmht', 'mophVaccine', 'guide', 'settings',
   'memberAdmin', 'authenSync', 'ktbApproveCode', 'preValidator', 'workQueue', 'rejectTracking', 'reconciliation', 'stmZeroAudit', 'repSheetZeroAudit',
   'repDailySummary', 'ppfsBenchmark', 'ppfsVisitMatch', 'uuc1Tracking', 'ucOutsideCup', 'dentalAudit', 'icd9Lookup',
@@ -68,13 +68,13 @@ export const DEFAULT_MENU_PAGES = [
 ];
 
 export const DEFAULT_STAFF_MENU_PAGES = [
-  'staff', 'ipd', 'aiReports', 'hospitalReports', 'fdh', 'nhsoClose', 'sssExport', 'sssRepStm', 'drugCatalog', 'preValidator', 'workQueue', 'guide'
+  'staff', 'ipd', 'aiReports', 'hospitalReports', 'fdh', 'eclaimUuc2', 'nhsoClose', 'sssExport', 'sssRepStm', 'drugCatalog', 'preValidator', 'workQueue', 'guide'
 ];
 
 export const DEFAULT_PCU_MENU_PAGES = [
   'staff', 'fdh', 'nhsoClose', 'authenSync', 'fdhImport', 'fdhClaimDetail', 'preValidator',
   'workQueue', 'rejectTracking', 'uuc1Tracking', 'repstm', 'reconciliation', 'stmZeroAudit',
-  'repSheetZeroAudit', 'repDailySummary', 'repDeny', 'hsubPayment', 'pcuHerbal', 'pcuPayout',
+  'repSheetZeroAudit', 'repDailySummary', 'repDeny', 'eclaimUuc2', 'hsubPayment', 'pcuHerbal', 'pcuPayout',
   'pcuCaseCost', 'specific', 'fundFdh', 'fund43', 'fundKtb', 'mophDmht', 'mophVaccine',
   'ppfsBenchmark', 'ppfsVisitMatch', 'icd9Lookup', 'guide'
 ];

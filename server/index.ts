@@ -3452,6 +3452,143 @@ const fdhPayloadSucceeded = (payload: unknown) => {
   return Number.isFinite(numeric) ? numeric === 0 || (numeric >= 200 && numeric < 300) : true;
 };
 
+// ค้นหา VN / AN ใน HOSxP สำหรับรายการที่นำเข้าจากไฟล์ติด C ของ e-Claim
+app.post('/api/fdh/resolve-eclaim-visits', async (req, res) => {
+  try {
+    const rawItems = Array.isArray(req.body?.items)
+      ? (req.body.items as Array<{
+          rowKey?: string;
+          patientType?: string;
+          seq?: string | null;
+          an?: string | null;
+          hn?: string | null;
+          vstdate?: string | null;
+        }>)
+      : [];
+    const items = rawItems.slice(0, 2000);
+    if (items.length === 0) {
+      return res.json({ success: true, data: {} });
+    }
+
+    const candidateAns = Array.from(
+      new Set(items.map((it) => String(it.an || '').trim()).filter(Boolean))
+    );
+    const candidateVns = Array.from(
+      new Set(items.map((it) => String(it.seq || '').trim()).filter(Boolean))
+    );
+
+    const anInfoMap = new Map<string, { vn: string; pttype: string | null; pttypeName: string | null }>();
+    const ovstInfoMap = new Map<string, { vn: string; pttype: string | null; pttypeName: string | null }>();
+
+    if (candidateAns.length > 0 || candidateVns.length > 0) {
+      const connection = await getUTFConnection();
+      try {
+        for (let i = 0; i < candidateAns.length; i += 500) {
+          const chunk = candidateAns.slice(i, i + 500);
+          const [iptRows] = await connection.query(
+            `SELECT i.an, i.vn, i.pttype, pt.name AS pttype_name
+             FROM ipt i
+             LEFT JOIN pttype pt ON pt.pttype = i.pttype
+             WHERE i.an IN (?) AND i.vn IS NOT NULL AND TRIM(i.vn) <> ''`,
+            [chunk]
+          );
+          if (Array.isArray(iptRows)) {
+            for (const row of iptRows as Array<{ an?: string; vn?: string; pttype?: string; pttype_name?: string }>) {
+              const an = String(row.an || '').trim();
+              const vn = String(row.vn || '').trim();
+              if (an && vn) {
+                anInfoMap.set(an, {
+                  vn,
+                  pttype: row.pttype ? String(row.pttype).trim() : null,
+                  pttypeName: row.pttype_name ? String(row.pttype_name).trim() : null,
+                });
+              }
+            }
+          }
+        }
+
+        for (let i = 0; i < candidateVns.length; i += 500) {
+          const chunk = candidateVns.slice(i, i + 500);
+          const [ovstRows] = await connection.query(
+            `SELECT o.vn, o.pttype, pt.name AS pttype_name
+             FROM ovst o
+             LEFT JOIN pttype pt ON pt.pttype = o.pttype
+             WHERE o.vn IN (?)`,
+            [chunk]
+          );
+          if (Array.isArray(ovstRows)) {
+            for (const row of ovstRows as Array<{ vn?: string; pttype?: string; pttype_name?: string }>) {
+              const vn = String(row.vn || '').trim();
+              if (vn) {
+                ovstInfoMap.set(vn, {
+                  vn,
+                  pttype: row.pttype ? String(row.pttype).trim() : null,
+                  pttypeName: row.pttype_name ? String(row.pttype_name).trim() : null,
+                });
+              }
+            }
+          }
+        }
+      } finally {
+        connection.release();
+      }
+    }
+
+    const resolved: Record<
+      string,
+      {
+        vn: string | null;
+        an: string | null;
+        foundInHosxp: boolean;
+        pttype: string | null;
+        pttypeName: string | null;
+      }
+    > = {};
+
+    for (const item of items) {
+      const rowKey = String(item.rowKey || '').trim();
+      if (!rowKey) continue;
+      const rawAn = String(item.an || '').trim();
+      const rawSeq = String(item.seq || '').trim();
+      const ipdMatch = rawAn ? anInfoMap.get(rawAn) : undefined;
+      const opdMatch = rawSeq ? ovstInfoMap.get(rawSeq) : undefined;
+
+      if (ipdMatch) {
+        resolved[rowKey] = {
+          vn: ipdMatch.vn,
+          an: rawAn,
+          foundInHosxp: true,
+          pttype: ipdMatch.pttype,
+          pttypeName: ipdMatch.pttypeName,
+        };
+      } else if (opdMatch) {
+        resolved[rowKey] = {
+          vn: opdMatch.vn,
+          an: rawAn || null,
+          foundInHosxp: true,
+          pttype: opdMatch.pttype,
+          pttypeName: opdMatch.pttypeName,
+        };
+      } else {
+        resolved[rowKey] = {
+          vn: null,
+          an: rawAn || null,
+          foundInHosxp: false,
+          pttype: null,
+          pttypeName: null,
+        };
+      }
+    }
+
+    return res.json({ success: true, data: resolved });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ค้นหา VN/AN จาก HOSxP ไม่สำเร็จ',
+    });
+  }
+});
+
 // Preflight และ Preview ใช้ schema/validator เดียวกับการส่ง API จริง
 app.post('/api/fdh/preflight', async (req, res) => {
   try {
@@ -3734,10 +3871,15 @@ app.post('/api/fdh/submit', async (req, res) => {
       counts: prepared.validation.counts,
     })).digest('hex');
     if (prepared.vns && prepared.vns.length > 0) {
+      const isUuc2Batch =
+        prepared.vns.every((vn) => prepared.uucByVn?.[vn] === '2');
+      const note = isUuc2Batch
+        ? (success ? 'ส่งออก FDH (UUC2 ไม่ประสงค์เบิก) สำเร็จ (API)' : 'ส่งออก FDH (UUC2 ไม่ประสงค์เบิก) (API)')
+        : (success ? 'ส่งออก FDH สำเร็จ (API)' : 'ส่งออก FDH (API)');
       void recordFdhExportSend({
         vns: prepared.vns,
         patientType: prepared.patientType || 'OPD',
-        note: success ? 'ส่งออก FDH สำเร็จ (API)' : 'ส่งออก FDH (API)',
+        note,
       });
     }
     await saveFdhSubmissionLog({

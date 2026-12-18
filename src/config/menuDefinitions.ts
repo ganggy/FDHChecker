@@ -69,6 +69,7 @@ export const toolNavItems: NavItem[] = [
   { page: 'ucOutsideCup', icon: '🏥', label: 'UC นอก CUP (WALKIN)' },
   { page: 'dentalAudit', icon: '🦷', label: 'ตรวจสอบงานห้องฟัน' },
   { page: 'repDeny', icon: '⚠️', label: 'รายการติด C / ปฏิเสธจ่าย' },
+  { page: 'eclaimUuc2', icon: '🚫', label: 'นำเข้าติด C ส่ง UUC2 (ไม่ประสงค์เบิก)' },
   { page: 'admin', icon: '📊', label: 'Dashboard ภาพรวม' },
   { page: 'memberAdmin', icon: '👥', label: 'สมาชิกและสิทธิ์เมนู' },
   { page: 'fundFdh', icon: '📤', label: 'กองทุน FDH / e-Claim' },
@@ -87,7 +88,7 @@ export const toolNavItems: NavItem[] = [
 
 export const toolNavGroups: NavGroup[] = [
   { label: 'นำเข้า/ตรวจสิทธิ', icon: '📥', pages: ['authenSync', 'ktbApproveCode', 'fdhImport', 'fdhClaimDetail', 'preValidator'] },
-  { label: 'ติดตามงาน', icon: '🔎', pages: ['dailyClaimMonitor', 'workQueue', 'rejectTracking', 'uuc1Tracking', 'repDeny', 'collaboration'] },
+  { label: 'ติดตามงาน', icon: '🔎', pages: ['dailyClaimMonitor', 'workQueue', 'rejectTracking', 'uuc1Tracking', 'repDeny', 'eclaimUuc2', 'collaboration'] },
   { label: 'REP/STM & กระทบยอด', icon: '🧾', pages: ['repstm', 'repstmDownload', 'reconciliation', 'stmZeroAudit', 'repDailySummary'] },
   { label: 'ลูกหนี้ & บัญชี', icon: '💰', pages: ['receivable', 'receivableSettlement', 'smtBudget', 'misCompare', 'hsubPayment', 'pcuHerbal', 'pcuPayout', 'pcuCaseCost', 'unitCostProfit', 'officialReceivable', 'receivableStandardReport', 'accountingRevenueBudget'] },
   { label: 'กองทุนเฉพาะ', icon: '🎯', pages: ['specific', 'monitor', 'dentalAudit', 'mophDmht', 'mophVaccine'] },
@@ -118,6 +119,7 @@ export const rolePresets: Array<{ key: string; label: string; pages: AppPage[] }
       'rejectTracking',
       'uuc1Tracking',
       'repDeny',
+      'eclaimUuc2',
       'collaboration',
       'stmZeroAudit',
       'repDailySummary',
@@ -192,6 +194,7 @@ export const rolePresets: Array<{ key: string; label: string; pages: AppPage[] }
       'repSheetZeroAudit',
       'repDailySummary',
       'repDeny',
+      'eclaimUuc2',
       'specific',
       'mophDmht',
       'mophVaccine',

@@ -7,6 +7,12 @@ import { formatLocalDateInput, formatLocalDateStamp } from '../utils/dateUtils';
 import { consumeDashboardNavigation } from '../utils/navigationState';
 import { isFailedFdhSubmission, isMissingFdhStatus } from '../utils/fdhClaimProgress';
 import { hasApproveCode, isWaitingOfcApprove } from '../utils/ofcApproveCode';
+import {
+    groupEclaimRows,
+    parseEclaimFileTextOrWorkbook,
+    type EclaimCCodeRow,
+} from '../utils/eclaimCCodeParser';
+import { loadRepErrorCatalog, type RepErrorCatalog } from '../services/repErrorCatalogService';
 
 interface EligibleVisit {
     vn: string;
@@ -119,6 +125,10 @@ export const FDHCheckerPage: React.FC = () => {
     const [dashboardContextItems, setDashboardContextItems] = useState<string[]>([]);
     const [selectedVns, setSelectedVns] = useState<string[]>([]);
     const [incomingTargetVns, setIncomingTargetVns] = useState<string[]>([]);
+    const [importedMetaByVn, setImportedMetaByVn] = useState<Record<string, EclaimCCodeRow>>({});
+    const [importedGroupFilter, setImportedGroupFilter] = useState<string>('ALL');
+    const [forceUuc2, setForceUuc2] = useState(false);
+    const [repErrorCatalog, setRepErrorCatalog] = useState<RepErrorCatalog>({});
     const [exporting, setExporting] = useState(false);
     const [previewData, setPreviewData] = useState<any>(null);
     const [previewExportRequest, setPreviewExportRequest] = useState<any>(null);
@@ -266,36 +276,68 @@ export const FDHCheckerPage: React.FC = () => {
         if (!file) return;
         try {
             const buffer = await file.arrayBuffer();
-            const workbook = XLSX.read(buffer, { type: 'array' });
+            const utf8Text = new TextDecoder('utf-8').decode(buffer);
             const extractedVns = new Set<string>();
             const extractedDates: string[] = [];
+            const nextImportedMeta: Record<string, EclaimCCodeRow> = {};
 
-            for (const sheetName of workbook.SheetNames) {
-                const sheet = workbook.Sheets[sheetName];
-                const jsonRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
-                for (const row of jsonRows) {
-                    for (const [key, val] of Object.entries(row)) {
-                        const strVal = String(val ?? '').trim();
-                        if (!strVal) continue;
-                        const normKey = key.trim().toUpperCase();
-                        if (
-                            normKey === 'VN' ||
-                            normKey === 'VISIT' ||
-                            normKey === 'VISIT_NO' ||
-                            normKey === 'เลขที่รับบริการ' ||
-                            normKey === 'ลำดับการบริการ'
-                        ) {
-                            extractedVns.add(strVal);
-                        } else if (
-                            normKey === 'วันที่รับบริการ' ||
-                            normKey === 'SERVICE_DATE' ||
-                            normKey === 'VSTDATE' ||
-                            normKey === 'DATE'
-                        ) {
-                            const dateMatch = strVal.match(/^(\d{4}-\d{2}-\d{2})/);
-                            if (dateMatch) extractedDates.push(dateMatch[1]);
-                        } else if (/^\d{12}$/.test(strVal)) {
-                            extractedVns.add(strVal);
+            let parsedEclaim: EclaimCCodeRow[] = [];
+            if (/<table[\s>]/i.test(utf8Text)) {
+                parsedEclaim = parseEclaimFileTextOrWorkbook(utf8Text);
+            } else {
+                const workbook = XLSX.read(buffer, { type: 'array' });
+                const firstSheet = workbook.SheetNames[0];
+                if (firstSheet) {
+                    const matrix = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[firstSheet], {
+                        header: 1,
+                        raw: false,
+                        defval: '',
+                    });
+                    parsedEclaim = parseEclaimFileTextOrWorkbook(null, matrix);
+                }
+            }
+
+            if (parsedEclaim.length > 0) {
+                for (const row of parsedEclaim) {
+                    if (row.seq) {
+                        extractedVns.add(row.seq);
+                        nextImportedMeta[row.seq] = row;
+                    }
+                    if (row.vstdate && /^\d{4}-\d{2}-\d{2}/.test(row.vstdate)) {
+                        extractedDates.push(row.vstdate.slice(0, 10));
+                    }
+                }
+            } else {
+                const workbook = XLSX.read(buffer, { type: 'array' });
+                for (const sheetName of workbook.SheetNames) {
+                    const sheet = workbook.Sheets[sheetName];
+                    const jsonRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
+                    for (const row of jsonRows) {
+                        for (const [key, val] of Object.entries(row)) {
+                            const strVal = String(val ?? '').trim();
+                            if (!strVal) continue;
+                            const normKey = key.trim().toUpperCase();
+                            if (
+                                normKey === 'VN' ||
+                                normKey === 'VISIT' ||
+                                normKey === 'VISIT_NO' ||
+                                normKey === 'SEQ' ||
+                                normKey === 'เลขที่รับบริการ' ||
+                                normKey === 'ลำดับการบริการ'
+                            ) {
+                                extractedVns.add(strVal);
+                            } else if (
+                                normKey === 'วันที่รับบริการ' ||
+                                normKey === 'วันที่เข้ารับบริการ' ||
+                                normKey === 'SERVICE_DATE' ||
+                                normKey === 'VSTDATE' ||
+                                normKey === 'DATE'
+                            ) {
+                                const dateMatch = strVal.match(/^(\d{4}-\d{2}-\d{2})/);
+                                if (dateMatch) extractedDates.push(dateMatch[1]);
+                            } else if (/^\d{12}$/.test(strVal)) {
+                                extractedVns.add(strVal);
+                            }
                         }
                     }
                 }
@@ -303,7 +345,7 @@ export const FDHCheckerPage: React.FC = () => {
 
             const vnList = Array.from(extractedVns);
             if (vnList.length === 0) {
-                alert('ไม่พบคอลัมน์ VN หรือหมายเลข Visit (12 หลัก) ในไฟล์ Excel ที่เลือก');
+                alert('ไม่พบคอลัมน์ VN / SEQ หรือหมายเลข Visit (12 หลัก) ในไฟล์ที่เลือก');
                 return;
             }
 
@@ -317,6 +359,16 @@ export const FDHCheckerPage: React.FC = () => {
                 setEndDate(newEnd);
             }
 
+            const hasMeta = Object.keys(nextImportedMeta).length > 0;
+            setImportedMetaByVn(nextImportedMeta);
+            setImportedGroupFilter('ALL');
+            if (hasMeta) {
+                setConfirmResend(true);
+                loadRepErrorCatalog().then(setRepErrorCatalog).catch(() => {});
+            } else {
+                setForceUuc2(false);
+            }
+
             setIncomingTargetVns(vnList);
             setSelectedVns(vnList);
             setStatusFilter('all');
@@ -326,7 +378,12 @@ export const FDHCheckerPage: React.FC = () => {
                 `เลือกเฉพาะ ${vnList.length} รายการที่นำเข้า`,
             ]);
             await fetchEligibleData({ startDate: newStart, endDate: newEnd, targetVns: vnList });
-            alert(`นำเข้าไฟล์ Excel สำเร็จ: พบ ${vnList.length} VN และค้นหาพร้อมเลือกรายการให้อัตโนมัติเรียบร้อย`);
+            const ipdExtra = parsedEclaim.filter((r) => r.patientType === 'IPD' && !r.seq).length;
+            alert(
+                `นำเข้าไฟล์สำเร็จ: พบ ${vnList.length} VN` +
+                (hasMeta ? ` (พร้อมสถานะติด C/DENY จาก e-Claim)` : '') +
+                (ipdExtra > 0 ? `\nหมายเหตุ: มีรายการ IPD ${ipdExtra} ราย (ใช้เมนู "นำเข้าติด C ส่ง UUC2" เพื่อจัดการทั้ง OPD/IPD)` : '')
+            );
         } catch (err) {
             alert(`อ่านไฟล์ Excel ไม่สำเร็จ: ${err instanceof Error ? err.message : 'รูปแบบไฟล์ไม่ถูกต้อง'}`);
         } finally {
@@ -507,6 +564,7 @@ export const FDHCheckerPage: React.FC = () => {
         if (!query) return true;
 
         const logic = evaluateBillingLogic(item);
+        const importedMeta = importedMetaByVn[item.vn];
         const haystack = [
             item.vn,
             item.hn,
@@ -521,6 +579,11 @@ export const FDHCheckerPage: React.FC = () => {
             item.fdh_claim_code,
             item.fdh_error_code,
             item.fdh_claim_detail_status,
+            importedMeta?.verifyDetail,
+            importedMeta?.denyWarning,
+            importedMeta?.primaryGroupLabel,
+            importedMeta?.repNo,
+            importedMeta?.eclaimNo,
             logic.billingStatusLabel,
             logic.matchedFund ? 'พร้อมส่ง' : '',
             logic.incompleteFund ? 'รอแก้ไข' : '',
@@ -531,9 +594,14 @@ export const FDHCheckerPage: React.FC = () => {
         return haystack.some((value) => value.includes(query));
     };
 
+    const importedRowsList = Object.values(importedMetaByVn);
+    const hasImportedEclaimMeta = importedRowsList.length > 0;
+    const importedGroups = hasImportedEclaimMeta ? groupEclaimRows(importedRowsList, 'error_group') : [];
+
     const filtered = data.filter(item => {
         if (waitingApproveOnly && !waitingApproveRows.some((row) => row.vn === item.vn)) return false;
         if (incomingTargetVns.length > 0 && !incomingTargetVns.includes(item.vn)) return false;
+        if (hasImportedEclaimMeta && importedGroupFilter !== 'ALL' && importedMetaByVn[item.vn]?.primaryGroupKey !== importedGroupFilter) return false;
         if (!matchesExportFund(item)) return false;
         if (!matchesPttype(item)) return false;
         if (!waitingApproveOnly && statusFilter === 'ready' && !isReadyForExportFund(item)) return false;
@@ -573,6 +641,7 @@ export const FDHCheckerPage: React.FC = () => {
         profile: exportProfile,
         fcodeByHn,
         uucByVn: Object.fromEntries(vns.map((vn) => {
+            if (forceUuc2) return [vn, '2'];
             const visit = data.find((item) => item.vn === vn);
             return [vn, visit && evaluateBillingLogic(visit).isUUC1 ? '1' : '2'];
         })),
@@ -654,6 +723,13 @@ export const FDHCheckerPage: React.FC = () => {
                 'ประเภท': 'ผู้ป่วยนอก',
                 'DIAG': item.main_diag || '-',
                 'สถานะกองทุน': logic.isUUC1 ? 'UUC1' : 'UUC2',
+                ...(hasImportedEclaimMeta
+                    ? {
+                        'ติด C / DENY (ไฟล์นำเข้า)': importedMetaByVn[item.vn]?.primaryGroupLabel || '-',
+                        'Deny/Warning': importedMetaByVn[item.vn]?.denyWarning || '-',
+                        'REP (ไฟล์นำเข้า)': importedMetaByVn[item.vn]?.repNo || '-',
+                    }
+                    : {}),
                 'สถานะ FDH': item.fdh_status_label || 'ยังไม่พบข้อมูล FDH',
                 'สถานะข้อมูล': item.status === 'ready'
                     ? (isOfcOnly ? 'พร้อมส่ง (OFC/CSCD)' : (item.palliative_authen_ready && !item.has_close ? 'พร้อมส่ง (Palliative/Authen)' : 'พร้อมส่ง (ปิดสิทธิแล้ว)'))
@@ -739,9 +815,11 @@ export const FDHCheckerPage: React.FC = () => {
         const vnsToSubmit = getReadyVns();
         if (vnsToSubmit.length === 0) return alert('ไม่มีรายการพร้อมส่งสำหรับส่ง FDH API');
         const resendCount = filtered.filter((item) => vnsToSubmit.includes(item.vn) && hasFdhSubmission(item)).length;
-        const confirmationText = confirmResend
-            ? `ยืนยันส่ง ${vnsToSubmit.length} visit ไป FDH API จริง?\n\nมี ${resendCount} รายการที่เคยส่ง/มีสถานะ FDH และจะถูกส่งซ้ำ`
-            : `ยืนยันส่ง ${vnsToSubmit.length} visit ที่ยังไม่เคยส่งไป FDH API จริง?`;
+        const confirmationText = forceUuc2
+            ? `ยืนยันส่ง ${vnsToSubmit.length} visit ไป FDH API เป็น UUC = 2 (ไม่ประสงค์เบิก)?`
+            : confirmResend
+                ? `ยืนยันส่ง ${vnsToSubmit.length} visit ไป FDH API จริง?\n\nมี ${resendCount} รายการที่เคยส่ง/มีสถานะ FDH และจะถูกส่งซ้ำ`
+                : `ยืนยันส่ง ${vnsToSubmit.length} visit ที่ยังไม่เคยส่งไป FDH API จริง?`;
         if (!window.confirm(confirmationText)) return;
         setSubmitting(true);
         try {
@@ -1232,23 +1310,93 @@ export const FDHCheckerPage: React.FC = () => {
             </div>
 
             {incomingTargetVns.length > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: '8px', padding: '12px 16px', marginBottom: 16, color: '#1e40af', fontSize: '13px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-                    <div>
-                        <strong style={{ fontSize: '14px' }}>🎯 กำลังล็อกแสดงผลเฉพาะ {incomingTargetVns.length} วิสิตที่เลือกส่งต่อมา</strong>
-                        <div style={{ fontSize: '12px', color: '#3b82f6', marginTop: 2 }}>
-                            ระบบเลือกและล็อกรายการเหล่านี้ไว้ให้แล้วเพื่อป้องกันไม่ให้วิสิตอื่นที่ไม่เกี่ยวข้องถูกส่งออกไปด้วย
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: '8px', padding: '12px 16px', marginBottom: 16, color: '#1e40af', fontSize: '13px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                        <div>
+                            <strong style={{ fontSize: '14px' }}>🎯 กำลังล็อกแสดงผลเฉพาะ {incomingTargetVns.length} วิสิตที่เลือกส่งต่อมา</strong>
+                            <div style={{ fontSize: '12px', color: '#3b82f6', marginTop: 2 }}>
+                                ระบบเลือกและล็อกรายการเหล่านี้ไว้ให้แล้วเพื่อป้องกันไม่ให้วิสิตอื่นที่ไม่เกี่ยวข้องถูกส่งออกไปด้วย
+                            </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                            {hasImportedEclaimMeta && (
+                                <label
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: forceUuc2 ? '#fef2f2' : '#fff', border: `1px solid ${forceUuc2 ? '#fca5a5' : '#cbd5e1'}`, color: forceUuc2 ? '#b91c1c' : '#0f172a', borderRadius: 6, padding: '6px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                                    title="บังคับส่งทุกรายการที่เลือกเป็น UUC = 2 (ไม่ประสงค์เบิก)"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={forceUuc2}
+                                        onChange={(e) => setForceUuc2(e.target.checked)}
+                                    />
+                                    <span>🚫 บังคับส่งเป็น UUC2 (ไม่ประสงค์เบิก)</span>
+                                </label>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setIncomingTargetVns([]);
+                                    setImportedMetaByVn({});
+                                    setImportedGroupFilter('ALL');
+                                    setForceUuc2(false);
+                                    fetchEligibleData({ targetVns: [] });
+                                }}
+                                style={{ background: '#fff', border: '1px solid #bfdbfe', borderRadius: '6px', padding: '6px 12px', fontSize: '12px', color: '#1e40af', cursor: 'pointer', fontWeight: 600 }}
+                            >
+                                ✕ ปลดล็อก (แสดงทั้งหมด)
+                            </button>
                         </div>
                     </div>
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setIncomingTargetVns([]);
-                            fetchEligibleData({ targetVns: [] });
-                        }}
-                        style={{ background: '#fff', border: '1px solid #bfdbfe', borderRadius: '6px', padding: '6px 12px', fontSize: '12px', color: '#1e40af', cursor: 'pointer', fontWeight: 600 }}
-                    >
-                        ✕ ปลดล็อก (แสดงทั้งหมด)
-                    </button>
+
+                    {hasImportedEclaimMeta && importedGroups.length > 0 && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', paddingTop: 6, borderTop: '1px solid #bfdbfe' }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, color: '#1e3a8a', marginRight: 4 }}>
+                                📌 กรองกลุ่มติด C / DENY จากไฟล์:
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => setImportedGroupFilter('ALL')}
+                                style={{
+                                    padding: '3px 9px',
+                                    borderRadius: 999,
+                                    fontSize: 11.5,
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    border: '1px solid #93c5fd',
+                                    background: importedGroupFilter === 'ALL' ? '#1d4ed8' : '#ffffff',
+                                    color: importedGroupFilter === 'ALL' ? '#ffffff' : '#1e3a8a',
+                                }}
+                            >
+                                ทั้งหมด ({importedRowsList.length})
+                            </button>
+                            {importedGroups.map((grp) => {
+                                const isActive = importedGroupFilter === grp.key;
+                                const isDenyGroup = grp.key.startsWith('DENY');
+                                const codes = grp.key.replace(/^DENY:/, '').split(/[,;/\s]+/).map((s) => s.trim()).filter(Boolean);
+                                const tooltip = codes.map((c) => repErrorCatalog[c] ? `${c}: ${repErrorCatalog[c].description}` : '').filter(Boolean).join(' | ');
+                                return (
+                                    <button
+                                        key={grp.key}
+                                        type="button"
+                                        title={tooltip || grp.label}
+                                        onClick={() => setImportedGroupFilter(grp.key)}
+                                        style={{
+                                            padding: '3px 9px',
+                                            borderRadius: 999,
+                                            fontSize: 11.5,
+                                            fontWeight: 700,
+                                            cursor: 'pointer',
+                                            border: `1px solid ${isDenyGroup ? '#fca5a5' : '#fcd34d'}`,
+                                            background: isActive ? (isDenyGroup ? '#b91c1c' : '#b45309') : (isDenyGroup ? '#fef2f2' : '#fffbeb'),
+                                            color: isActive ? '#ffffff' : (isDenyGroup ? '#b91c1c' : '#92400e'),
+                                        }}
+                                    >
+                                        {grp.label} ({grp.count})
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -1394,6 +1542,7 @@ export const FDHCheckerPage: React.FC = () => {
                                 <th style={{ minWidth: 150, textAlign: 'center' }}>Authen Code<br /><span style={{ fontSize: 10, fontWeight: 400 }}>FDH IPD</span></th>
                                 <th style={{ textAlign: 'center' }}>ปิดสิทธิ (EP)</th>
                                 <th className="fdh-fund-status-column">สถานะกองทุน (สปสช.)</th>
+                                {hasImportedEclaimMeta && <th style={{ minWidth: 195 }}>ติด C / DENY (ไฟล์นำเข้า)</th>}
                                 <th style={{ minWidth: 180 }}>สถานะ FDH</th>
                                 <th>สถานะส่งออก / ข้อมูล</th>
                             </tr>
@@ -1543,8 +1692,56 @@ export const FDHCheckerPage: React.FC = () => {
                                                         <div className={`fund-status-line fund-status-line--secondary ${logic.matchedFund ? 'is-success' : 'is-warning'}`}>
                                                             {fundSecondaryText || '—'}
                                                         </div>
+                                                        {forceUuc2 && (
+                                                            <div style={{ marginTop: 4 }}>
+                                                                <span className="badge badge-danger" style={{ fontSize: 10.5 }}>
+                                                                    → ส่งออกเป็น UUC2 (ไม่ประสงค์เบิก)
+                                                                </span>
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 </td>
+                                                {hasImportedEclaimMeta && (
+                                                    <td>
+                                                        {(() => {
+                                                            const imported = importedMetaByVn[item.vn];
+                                                            if (!imported) {
+                                                                return <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>-</span>;
+                                                            }
+                                                            const isDeny = imported.verifyDetail.toUpperCase() === 'DENY';
+                                                            const codeTokens = Array.from(new Set([
+                                                                ...imported.verifyDetail.split(/[,;/\s]+/).map((s) => s.trim()).filter((s) => s && s.toUpperCase() !== 'DENY'),
+                                                                ...imported.denyCodes,
+                                                            ]));
+                                                            const descList = codeTokens
+                                                                .map((code) => repErrorCatalog[code]?.description)
+                                                                .filter(Boolean)
+                                                                .slice(0, 2);
+                                                            return (
+                                                                <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start', maxWidth: 220 }}>
+                                                                    <span className={`badge ${isDeny ? 'badge-danger' : 'badge-warning'}`}>
+                                                                        {imported.primaryGroupLabel}
+                                                                    </span>
+                                                                    {imported.denyWarning && !isDeny && (
+                                                                        <span style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600 }}>
+                                                                            Deny/Warn: {imported.denyCodes.join(', ') || imported.denyWarning}
+                                                                        </span>
+                                                                    )}
+                                                                    {descList.length > 0 && (
+                                                                        <span style={{ fontSize: 11, color: '#334155', lineHeight: 1.3 }} title={descList.join(' / ')}>
+                                                                            {descList.join(' / ')}
+                                                                        </span>
+                                                                    )}
+                                                                    <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                                                                        {imported.repNo ? `REP ${imported.repNo}` : ''}
+                                                                        {imported.repNo && imported.dataStatus ? ' • ' : ''}
+                                                                        {imported.dataStatus ? `สถานะข้อมูล: ${imported.dataStatus}` : ''}
+                                                                    </span>
+                                                                </div>
+                                                            );
+                                                        })()}
+                                                    </td>
+                                                )}
                                                 <td>
                                                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
                                                         <span className={`badge ${fdhStatusClass}`}>
@@ -1600,7 +1797,7 @@ export const FDHCheckerPage: React.FC = () => {
                                     })
                                 ) : (
                                     <tr>
-                                        <td colSpan={exportProfile === 'fwf-migrants' ? 15 : 14} style={{ textAlign: 'center', padding: '40px 0', opacity: 0.6 }}>
+                                        <td colSpan={(exportProfile === 'fwf-migrants' ? 15 : 14) + (hasImportedEclaimMeta ? 1 : 0)} style={{ textAlign: 'center', padding: '40px 0', opacity: 0.6 }}>
                                             ไม่พบข้อมูล Visit ในช่วงวันที่เลือก
                                         </td>
                                     </tr>
@@ -1633,6 +1830,32 @@ export const FDHCheckerPage: React.FC = () => {
                         />
                         ยืนยันส่งซ้ำ
                     </label>
+                    <label
+                        style={{
+                            display: 'flex',
+                            gap: 6,
+                            alignItems: 'center',
+                            fontSize: 13,
+                            cursor: 'pointer',
+                            background: forceUuc2 ? '#fef2f2' : '#f8fafc',
+                            color: forceUuc2 ? '#b91c1c' : '#334155',
+                            fontWeight: forceUuc2 ? 700 : 500,
+                            padding: '5px 10px',
+                            borderRadius: 6,
+                            border: `1px solid ${forceUuc2 ? '#fca5a5' : '#cbd5e1'}`,
+                        }}
+                        title="บังคับค่า UUC = 2 (ไม่ประสงค์เบิก) ในแฟ้ม OPD ทุก Visit ที่ส่งออกหรือตรวจสอบ"
+                    >
+                        <input
+                            type="checkbox"
+                            checked={forceUuc2}
+                            onChange={(event) => {
+                                setForceUuc2(event.target.checked);
+                                setPreviewValidation(null);
+                            }}
+                        />
+                        🚫 ส่งเป็น UUC2 (ไม่ประสงค์เบิก)
+                    </label>
                     <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, cursor: 'pointer', background: '#f1f5f9', padding: '5px 10px', borderRadius: 6, border: '1px solid #cbd5e1' }} title="แบ่งเป็น Batch ย่อยชุดละไม่เกิน 500 รายการ เพื่อไม่ให้ขนาดไฟล์เกิน 50 MB ตามกฎของระบบ FDH">
                         <input
                             type="checkbox"
@@ -1649,13 +1872,17 @@ export const FDHCheckerPage: React.FC = () => {
                         </span>
                     </label>
                     <button className="btn btn-secondary" type="button" onClick={handlePreviewData} disabled={isLoadingPreview || exportVisitCount === 0}>
-                        {isLoadingPreview ? '⏳ กำลังตรวจ...' : '🔎 ตรวจข้อมูลก่อนส่ง (Preflight)'}
+                        {isLoadingPreview ? '⏳ กำลังตรวจ...' : (forceUuc2 ? '🔎 ตรวจข้อมูลก่อนส่ง (UUC2)' : '🔎 ตรวจข้อมูลก่อนส่ง (Preflight)')}
                     </button>
                     <button className="btn btn-warning" type="button" onClick={handleExportZip} disabled={exporting || exportVisitCount === 0}>
-                        {exporting ? 'กำลังสร้าง ZIP...' : (exportVisitCount > 500 && autoSplitBatches ? `📦 ดาวน์โหลด (${Math.ceil(exportVisitCount / 500)} Batches)` : '📦 ดาวน์โหลด 16 แฟ้ม')}
+                        {exporting
+                            ? 'กำลังสร้าง ZIP...'
+                            : (exportVisitCount > 500 && autoSplitBatches
+                                ? `📦 ดาวน์โหลด (${Math.ceil(exportVisitCount / 500)} Batches)${forceUuc2 ? ' (UUC2)' : ''}`
+                                : (forceUuc2 ? '📦 ดาวน์โหลด 16 แฟ้ม (UUC2)' : '📦 ดาวน์โหลด 16 แฟ้ม'))}
                     </button>
-                    <button className="btn btn-success" type="button" onClick={handleSubmitFdhApi} disabled={submitting || exportVisitCount === 0}>
-                        {submitting ? 'กำลังส่ง...' : '🚀 ส่ง FDH API'}
+                    <button className={`btn ${forceUuc2 ? 'btn-danger' : 'btn-success'}`} type="button" onClick={handleSubmitFdhApi} disabled={submitting || exportVisitCount === 0}>
+                        {submitting ? 'กำลังส่ง...' : (forceUuc2 ? '🚀 ส่ง FDH API (UUC2)' : '🚀 ส่ง FDH API')}
                     </button>
                 </div>
             )}

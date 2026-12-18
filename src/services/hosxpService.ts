@@ -1811,6 +1811,36 @@ export interface SettlementBatchHistory {
   voided_by?: string | null;
   voided_at?: string | null;
   void_reason?: string | null;
+  attachment_count?: number;
+  created_at: string;
+}
+
+export interface ClaimDocRequirement {
+  code: string;
+  label: string;
+  required: boolean;
+  hint?: string;
+}
+
+export interface SettlementAttachmentRecord {
+  id: number;
+  scope: 'BATCH' | 'VISIT';
+  settlement_batch_id: number | null;
+  fund_key: string | null;
+  patient_type: 'OPD' | 'IPD' | null;
+  vn: string | null;
+  an: string | null;
+  hn: string | null;
+  doc_type: string;
+  doc_label: string | null;
+  original_filename: string;
+  stored_filename: string;
+  storage_rel_path: string;
+  mime_type: string;
+  file_size: number;
+  sha256: string;
+  notes: string | null;
+  uploaded_by: string | null;
   created_at: string;
 }
 
@@ -1837,6 +1867,7 @@ export interface SettlementVoucherDetail {
     error_code: string | null;
     notes: string | null;
   }>;
+  attachments?: SettlementAttachmentRecord[];
   hospital: {
     hospital_code: string;
     hospital_name: string;
@@ -1924,6 +1955,7 @@ export interface NonNhsoFundCatalogItem {
   maxPerCaseAmount?: number;
   defaultReferencePrefix: string;
   mapped_pttypes: NonNhsoMappedPttype[];
+  doc_checklist?: ClaimDocRequirement[];
 }
 
 export interface NonNhsoCandidateItem {
@@ -1951,6 +1983,8 @@ export interface NonNhsoCandidateItem {
   settled_no: string | null;
   already_settled_amount: number;
   advisory_note: string | null;
+  doc_count?: number;
+  doc_types?: string[];
 }
 
 export interface NonNhsoCandidateResult {
@@ -2097,5 +2131,110 @@ export const fetchNonNhsoAgingSummary = async (params?: {
     throw new Error(json.error || 'ไม่สามารถดึงรายงานอายุหนี้กองทุนอื่นได้');
   }
   return json.data;
+};
+
+export const TRANSFER_PROOF_DOC_TYPES: ClaimDocRequirement[] = [
+  { code: 'TRANSFER_SLIP', label: 'สลิปโอนเงิน / หลักฐานเงินเข้าบัญชี', required: true },
+  { code: 'REMITTANCE_ADVICE', label: 'หนังสือแจ้งโอนเงิน / Transfer Advice / Statement กองทุน', required: false },
+  { code: 'CHEQUE_COPY', label: 'สำเนาเช็ค / ใบนำฝาก', required: false },
+  { code: 'RECEIPT_COPY', label: 'สำเนาใบเสร็จรับเงินโรงพยาบาล', required: false },
+  { code: 'OTHER', label: 'เอกสารประกอบการโอนอื่นๆ', required: false },
+];
+
+export const fileToBase64Content = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const idx = result.indexOf('base64,');
+      resolve(idx >= 0 ? result.slice(idx + 7) : result);
+    };
+    reader.onerror = () => reject(new Error(`ไม่สามารถอ่านไฟล์ ${file.name} ได้`));
+    reader.readAsDataURL(file);
+  });
+
+export const fetchSettlementAttachments = async (
+  params:
+    | { scope: 'BATCH'; batchId: number }
+    | { scope: 'VISIT'; patientType: 'OPD' | 'IPD'; vn?: string | null; an?: string | null }
+): Promise<SettlementAttachmentRecord[]> => {
+  const query = new URLSearchParams({ scope: params.scope });
+  if (params.scope === 'BATCH') {
+    query.set('batchId', String(params.batchId));
+  } else {
+    query.set('patientType', params.patientType);
+    if (params.vn) query.set('vn', params.vn);
+    if (params.an) query.set('an', params.an);
+  }
+  const response = await fetch(`/api/receivables/settlement/attachments?${query.toString()}`);
+  const json = await response.json();
+  if (!response.ok || !json.success) {
+    throw new Error(json.error || 'ไม่สามารถดึงรายการเอกสารแนบได้');
+  }
+  return json.data || [];
+};
+
+export const uploadSettlementAttachment = async (payload: {
+  scope: 'BATCH' | 'VISIT';
+  settlement_batch_id?: number | null;
+  fund_key?: string | null;
+  patient_type?: 'OPD' | 'IPD' | null;
+  vn?: string | null;
+  an?: string | null;
+  hn?: string | null;
+  doc_type: string;
+  doc_label?: string | null;
+  original_filename: string;
+  mime_type: string;
+  content_base64: string;
+  notes?: string | null;
+}): Promise<SettlementAttachmentRecord> => {
+  const response = await fetch('/api/receivables/settlement/attachments', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const json = await response.json();
+  if (!response.ok || !json.success) {
+    throw new Error(json.error || 'อัปโหลดเอกสารแนบไม่สำเร็จ');
+  }
+  return json.data;
+};
+
+export const deleteSettlementAttachment = async (id: number): Promise<void> => {
+  const response = await fetch(`/api/receivables/settlement/attachments/${id}`, {
+    method: 'DELETE',
+  });
+  const json = await response.json();
+  if (!response.ok || !json.success) {
+    throw new Error(json.error || 'ลบเอกสารแนบไม่สำเร็จ');
+  }
+};
+
+export const getAttachmentFileUrl = (id: number, download = false) =>
+  `/api/receivables/settlement/attachments/${id}/file${download ? '?download=1' : ''}`;
+
+export const openAttachmentWithAuth = async (
+  id: number,
+  filename: string,
+  download = false
+): Promise<void> => {
+  const response = await fetch(getAttachmentFileUrl(id, download));
+  if (!response.ok) {
+    throw new Error('ไม่สามารถเปิดไฟล์เอกสารแนบได้');
+  }
+  const blob = await response.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  if (download) {
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename || `attachment-${id}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } else {
+    window.open(blobUrl, '_blank', 'noopener,noreferrer');
+  }
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
 };
 

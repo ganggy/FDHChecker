@@ -253,3 +253,55 @@ export const resolveFundMappings = (
     return true;
   });
 };
+
+export interface ClaimDocRequirement {
+  code: string;
+  label: string;
+  required: boolean;
+  hint?: string;
+}
+
+export const TRANSFER_PROOF_DOC_TYPES: ClaimDocRequirement[] = [
+  { code: 'TRANSFER_SLIP', label: 'สลิปโอนเงิน / หลักฐานเงินเข้าบัญชี', required: true },
+  { code: 'REMITTANCE_ADVICE', label: 'หนังสือแจ้งโอนเงิน / Transfer Advice / Statement กองทุน', required: false },
+  { code: 'CHEQUE_COPY', label: 'สำเนาเช็ค / ใบนำฝาก', required: false },
+  { code: 'RECEIPT_COPY', label: 'สำเนาใบเสร็จรับเงินโรงพยาบาล', required: false },
+  { code: 'OTHER', label: 'เอกสารประกอบการโอนอื่นๆ', required: false },
+];
+
+const ACT_RVP_DOC_CHECKLIST: ClaimDocRequirement[] = [
+  { code: 'RVP_POLICY', label: 'สำเนาหน้ากรมธรรม์ พ.ร.บ. / ป้ายวงกลม', required: true },
+  { code: 'RVP_POLICE_REPORT', label: 'บันทึกประจำวันตำรวจ (ปจว.)', required: true },
+  { code: 'RVP_ID_CARD', label: 'สำเนาบัตรประชาชนผู้ประสบภัย / ใบขับขี่', required: true },
+  { code: 'RVP_MED_CERT', label: 'ใบรับรองแพทย์ / สรุปประวัติการรักษา', required: true },
+  { code: 'RVP_INVOICE', label: 'ใบแจ้งหนี้ / สรุปค่ารักษาพยาบาล', required: true },
+  { code: 'RVP_CLAIM_FORM', label: 'แบบ บต. / หนังสือมอบอำนาจรับเงินแทน', required: true },
+  { code: 'RVP_ECLAIM_REF', label: 'หลักฐานส่งเบิก RVP e-Claim / บริษัทกลางฯ', required: false },
+  { code: 'OTHER', label: 'เอกสารขอเบิก พ.ร.บ. อื่นๆ', required: false },
+];
+
+const PRIVATE_INS_DOC_CHECKLIST: ClaimDocRequirement[] = [
+  { code: 'INS_CLAIM_FORM', label: 'แบบฟอร์มเรียกร้องสินไหม (Claim Form)', required: true },
+  { code: 'INS_MED_CERT', label: 'ใบรับรองแพทย์ / ใบความเห็นแพทย์', required: true },
+  { code: 'INS_POLICY_CARD', label: 'สำเนาหน้ากรมธรรม์ / บัตรประกันสุขภาพ', required: true },
+  { code: 'INS_ID_CARD', label: 'สำเนาบัตรประชาชนผู้เอาประกัน', required: true },
+  { code: 'INS_CONSENT', label: 'หนังสือยินยอมเปิดเผยประวัติการรักษา', required: true },
+  { code: 'INS_ITEMIZED_BILL', label: 'ใบแจ้งหนี้ / สรุปค่ารักษา (Itemized Bill)', required: true },
+  { code: 'INS_FAX_APPROVAL', label: 'หนังสืออนุมัติ Fax Claim / GOP', required: false },
+  { code: 'OTHER', label: 'เอกสารขอเบิกประกันชีวิต/สุขภาพอื่นๆ', required: false },
+];
+
+const DEFAULT_CLAIM_DOC_CHECKLIST: ClaimDocRequirement[] = [
+  { code: 'CLAIM_REFERRAL', label: 'ใบส่งตัว / หนังสือรับรองสิทธิ / หนังสือต้นสังกัด', required: false },
+  { code: 'CLAIM_MED_CERT', label: 'ใบรับรองแพทย์ / สรุปการรักษา', required: false },
+  { code: 'CLAIM_BILL', label: 'ใบแจ้งหนี้ / ใบวางบิล', required: false },
+  { code: 'CLAIM_ID_CARD', label: 'สำเนาบัตรประชาชน / พาสปอร์ต', required: false },
+  { code: 'OTHER', label: 'เอกสารประกอบการขอเบิกอื่นๆ', required: false },
+];
+
+export const getClaimDocChecklistForFund = (fundKey: string): ClaimDocRequirement[] => {
+  const key = String(fundKey || '').trim().toUpperCase();
+  if (key === 'ACT_RVP') return ACT_RVP_DOC_CHECKLIST;
+  if (key === 'PRIVATE_INS') return PRIVATE_INS_DOC_CHECKLIST;
+  return DEFAULT_CLAIM_DOC_CHECKLIST;
+};

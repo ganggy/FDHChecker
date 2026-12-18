@@ -1,12 +1,24 @@
 import assert from 'node:assert/strict';
+import { promises as fs } from 'fs';
+import os from 'os';
+import path from 'path';
 import test from 'node:test';
 import type { PoolConnection } from 'mysql2/promise';
 import {
   NON_NHSO_FUND_CATALOG,
+  TRANSFER_PROOF_DOC_TYPES,
+  getClaimDocChecklistForFund,
   getNonNhsoFundByKey,
   getOfficialDebtorAccountName,
   resolveFundMappings,
 } from './nonNhsoFundCatalog.js';
+import {
+  MAX_ATTACHMENT_BYTES,
+  deleteSettlementAttachment,
+  getSettlementAttachmentFile,
+  saveSettlementAttachment,
+  validateAttachmentUploadInput,
+} from './settlementAttachmentService.js';
 import { OFFICIAL_CHART_OF_ACCOUNTS_54, normalizeAccountCode } from './officialReceivableConstants.js';
 import { RECEIVABLE_RIGHT_MAPPINGS } from './receivableMapping.js';
 import {
@@ -641,4 +653,169 @@ test('classifyAgingBucket and extractRemittanceRowsFromMatrix handle report head
   assert.equal(extracted.rows.length, 2);
   assert.equal(extracted.rows[0]['HN'], '000123');
   assert.equal(extracted.rows[1]['ยอดรับโอน'], '900.00');
+});
+
+test('getClaimDocChecklistForFund defines required documents for ACT_RVP and PRIVATE_INS', () => {
+  assert.ok(TRANSFER_PROOF_DOC_TYPES.some((d) => d.code === 'TRANSFER_SLIP' && d.required));
+
+  const rvp = getClaimDocChecklistForFund('ACT_RVP');
+  assert.equal(rvp.filter((d) => d.required).length, 6);
+  assert.ok(rvp.some((d) => d.code === 'RVP_POLICY'));
+  assert.ok(rvp.some((d) => d.code === 'RVP_POLICE_REPORT'));
+
+  const ins = getClaimDocChecklistForFund('PRIVATE_INS');
+  assert.equal(ins.filter((d) => d.required).length, 6);
+  assert.ok(ins.some((d) => d.code === 'INS_CLAIM_FORM'));
+  assert.ok(ins.some((d) => d.code === 'INS_CONSENT'));
+
+  const other = getClaimDocChecklistForFund('SSS_OUT_NET');
+  assert.ok(other.length >= 4);
+});
+
+test('validateAttachmentUploadInput enforces allowed MIME, size limit, and target identifiers', () => {
+  const validPdf = Buffer.from('%PDF-1.4 synthetic test pdf').toString('base64');
+  const validated = validateAttachmentUploadInput({
+    scope: 'VISIT',
+    fund_key: 'ACT_RVP',
+    patient_type: 'OPD',
+    vn: 'VN-001',
+    hn: 'HN-001',
+    doc_type: 'RVP_POLICY',
+    doc_label: 'สำเนาหน้ากรมธรรม์',
+    original_filename: 'policy.pdf',
+    mime_type: 'application/pdf',
+    content_base64: `data:application/pdf;base64,${validPdf}`,
+  });
+  assert.equal(validated.scope, 'VISIT');
+  assert.equal(validated.ext, '.pdf');
+  assert.equal(validated.sha256.length, 64);
+
+  assert.throws(
+    () =>
+      validateAttachmentUploadInput({
+        scope: 'BATCH',
+        original_filename: 'slip.png',
+        mime_type: 'image/png',
+        content_base64: validPdf,
+      }),
+    /รหัสใบสำคัญ/
+  );
+
+  assert.throws(
+    () =>
+      validateAttachmentUploadInput({
+        scope: 'BATCH',
+        settlement_batch_id: 1,
+        original_filename: 'evil.exe',
+        mime_type: 'application/x-msdownload',
+        content_base64: validPdf,
+      }),
+    /รองรับเฉพาะไฟล์/
+  );
+
+  const overLimitBase64 = Buffer.alloc(MAX_ATTACHMENT_BYTES + 10, 65).toString('base64');
+  assert.throws(
+    () =>
+      validateAttachmentUploadInput({
+        scope: 'BATCH',
+        settlement_batch_id: 1,
+        original_filename: 'huge.pdf',
+        mime_type: 'application/pdf',
+        content_base64: overLimitBase64,
+      }),
+    /ขนาดไฟล์เกิน/
+  );
+});
+
+test('saveSettlementAttachment, getSettlementAttachmentFile, and deleteSettlementAttachment manage disk files safely', async () => {
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fdh-attach-test-'));
+  const storedRows = new Map<number, Record<string, unknown>>();
+  let nextId = 0;
+
+  const deps = {
+    uploadRoot: tempDir,
+    ensureTables: async () => {},
+    getRepstmConnection: async () =>
+      ({
+        async query(sql: string, values: unknown[] = []) {
+          if (sql.includes('SELECT id FROM receivable_settlement_batch')) {
+            return Number(values[0]) === 5 ? [[{ id: 5 }]] : [[]];
+          }
+          if (sql.includes('INSERT INTO receivable_settlement_attachment')) {
+            nextId += 1;
+            const row = {
+              id: nextId,
+              scope: values[0],
+              settlement_batch_id: values[1],
+              fund_key: values[2],
+              patient_type: values[3],
+              vn: values[4],
+              an: values[5],
+              hn: values[6],
+              doc_type: values[7],
+              doc_label: values[8],
+              original_filename: values[9],
+              stored_filename: values[10],
+              storage_rel_path: values[11],
+              mime_type: values[12],
+              file_size: values[13],
+              sha256: values[14],
+              notes: values[15],
+              uploaded_by: values[16],
+              created_at: '2026-12-18 08:45',
+            };
+            storedRows.set(nextId, row);
+            return [{ insertId: nextId }];
+          }
+          if (sql.includes('FROM receivable_settlement_attachment') && sql.includes('WHERE id = ?')) {
+            const row = storedRows.get(Number(values[0]));
+            return [row ? [row] : []];
+          }
+          if (sql.includes('DELETE FROM receivable_settlement_attachment')) {
+            storedRows.delete(Number(values[0]));
+            return [{}];
+          }
+          throw new Error(`unexpected attachment sql: ${sql}`);
+        },
+        release() {},
+      }) as unknown as PoolConnection,
+  };
+
+  try {
+    const sampleContent = Buffer.from('synthetic slip image bytes');
+    const saved = await saveSettlementAttachment(
+      {
+        scope: 'BATCH',
+        settlement_batch_id: 5,
+        fund_key: 'ACT_RVP',
+        doc_type: 'TRANSFER_SLIP',
+        doc_label: 'สลิปโอนเงิน',
+        original_filename: 'slip-ktb.png',
+        mime_type: 'image/png',
+        content_base64: sampleContent.toString('base64'),
+        notes: 'งวด 1',
+      },
+      'FINANCE-TEST',
+      deps
+    );
+    assert.equal(saved.id, 1);
+    assert.equal(saved.file_size, sampleContent.length);
+
+    const fetched = await getSettlementAttachmentFile(saved.id, deps);
+    const diskBytes = await fs.readFile(fetched.absolutePath);
+    assert.equal(diskBytes.toString(), 'synthetic slip image bytes');
+
+    // Path traversal guard check
+    storedRows.set(99, {
+      ...storedRows.get(saved.id)!,
+      id: 99,
+      storage_rel_path: '../../etc/passwd',
+    });
+    await assert.rejects(getSettlementAttachmentFile(99, deps), /เส้นทางไฟล์ไม่ถูกต้อง/);
+
+    await deleteSettlementAttachment(saved.id, 'FINANCE-TEST', deps);
+    await assert.rejects(fs.access(fetched.absolutePath));
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  }
 });

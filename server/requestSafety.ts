@@ -16,6 +16,7 @@ const largeJsonBodyPaths = new Set([
   '/api/ktb-approve/apply',
   '/api/hosxp/eligible-visits',
   '/api/hsub/import-raw',
+  '/api/receivables/settlement/attachments',
 ]);
 const standardJsonParser = express.json({ limit: '2mb' });
 const importJsonParser = express.json({ limit: '25mb' });

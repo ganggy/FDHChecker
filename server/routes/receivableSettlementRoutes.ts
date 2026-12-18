@@ -11,6 +11,18 @@ import {
   voidSettlementBatch,
   getNonNhsoAgingSummary,
 } from '../receivableSettlementService.js';
+import {
+  NON_NHSO_FUND_CATALOG,
+  TRANSFER_PROOF_DOC_TYPES,
+  getClaimDocChecklistForFund,
+} from '../nonNhsoFundCatalog.js';
+import {
+  saveSettlementAttachment,
+  listBatchAttachments,
+  listVisitAttachments,
+  getSettlementAttachmentFile,
+  deleteSettlementAttachment,
+} from '../settlementAttachmentService.js';
 
 export const receivableSettlementRouter = Router();
 
@@ -193,6 +205,99 @@ receivableSettlementRouter.get('/non-nhso/aging', async (req, res) => {
     return res.status(status).json({
       success: false,
       error: error instanceof Error ? error.message : 'ไม่สามารถคำนวณอายุหนี้กองทุนอื่นได้',
+    });
+  }
+});
+
+// GET /api/receivables/settlement/attachments/doc-types
+receivableSettlementRouter.get('/attachments/doc-types', (_req, res) => {
+  const byFund = Object.fromEntries(
+    NON_NHSO_FUND_CATALOG.map((f) => [f.key, getClaimDocChecklistForFund(f.key)])
+  );
+  return res.json({
+    success: true,
+    data: {
+      transfer_proof: TRANSFER_PROOF_DOC_TYPES,
+      by_fund: byFund,
+    },
+  });
+});
+
+// GET /api/receivables/settlement/attachments
+receivableSettlementRouter.get('/attachments', async (req, res) => {
+  try {
+    const scope = String(req.query.scope || '').trim().toUpperCase();
+    if (scope === 'BATCH') {
+      const batchId = Number(req.query.batchId);
+      const list = await listBatchAttachments(batchId);
+      return res.json({ success: true, data: list });
+    }
+    if (scope === 'VISIT') {
+      const patientType = String(req.query.patientType || '').trim().toUpperCase() as 'OPD' | 'IPD';
+      const vn = req.query.vn ? String(req.query.vn).trim() : null;
+      const an = req.query.an ? String(req.query.an).trim() : null;
+      const list = await listVisitAttachments({ patientType, vn, an });
+      return res.json({ success: true, data: list });
+    }
+    return res.status(400).json({ success: false, error: 'กรุณาระบุ scope=BATCH หรือ scope=VISIT' });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ไม่สามารถดึงรายการเอกสารแนบได้',
+    });
+  }
+});
+
+// POST /api/receivables/settlement/attachments
+receivableSettlementRouter.post('/attachments', async (req, res) => {
+  try {
+    const actor = (req as Request & { authUser?: { id: number; username: string } }).authUser;
+    if (!actor) return res.status(401).json({ success: false, error: 'กรุณาเข้าสู่ระบบ' });
+    const saved = await saveSettlementAttachment(req.body || {}, actor.username);
+    return res.json({ success: true, data: saved });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'อัปโหลดเอกสารแนบไม่สำเร็จ',
+    });
+  }
+});
+
+// GET /api/receivables/settlement/attachments/:id/file
+receivableSettlementRouter.get('/attachments/:id/file', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const download = String(req.query.download || '') === '1';
+    const { record, absolutePath } = await getSettlementAttachmentFile(id);
+    const asciiFallback = record.original_filename.replace(/[^\x20-\x7E]/g, '_') || 'attachment';
+    const disposition = download ? 'attachment' : 'inline';
+    res.setHeader('Content-Type', record.mime_type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader(
+      'Content-Disposition',
+      `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(record.original_filename)}`
+    );
+    return res.sendFile(absolutePath);
+  } catch (error) {
+    return res.status(404).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ไม่พบไฟล์เอกสารแนบ',
+    });
+  }
+});
+
+// DELETE /api/receivables/settlement/attachments/:id
+receivableSettlementRouter.delete('/attachments/:id', async (req, res) => {
+  try {
+    const actor = (req as Request & { authUser?: { id: number; username: string } }).authUser;
+    if (!actor) return res.status(401).json({ success: false, error: 'กรุณาเข้าสู่ระบบ' });
+    const id = Number(req.params.id);
+    const result = await deleteSettlementAttachment(id, actor.username);
+    return res.json({ success: true, data: result });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ลบเอกสารแนบไม่สำเร็จ',
     });
   }
 });

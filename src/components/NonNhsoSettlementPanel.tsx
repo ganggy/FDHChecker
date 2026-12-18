@@ -1,12 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   fetchNonNhsoCandidates,
   executeNonNhsoSettlement,
+  fileToBase64Content,
+  TRANSFER_PROOF_DOC_TYPES,
+  uploadSettlementAttachment,
   type NonNhsoFundCatalogItem,
   type NonNhsoCandidateItem,
   type NonNhsoCandidateResult,
+  type SettlementAttachmentRecord,
 } from '../services/hosxpService';
+import {
+  ClaimDocumentsModal,
+  type ClaimDocumentsModalTarget,
+} from './ClaimDocumentsModal';
 import {
   extractRemittanceRowsFromMatrix,
   matchRemittanceRows,
@@ -101,6 +109,20 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
     'ALL' | 'EXCEL_MATCHED' | 'UNSETTLED' | 'SETTLED' | 'DIFF'
   >('ALL');
 
+  // Transfer proof queue (uploaded right after batch creation)
+  const [queuedTransferFiles, setQueuedTransferFiles] = useState<
+    Array<{ id: string; file: File; doc_type: string; doc_label: string; notes: string }>
+  >([]);
+  const [queuedDocType, setQueuedDocType] = useState<string>('TRANSFER_SLIP');
+  const [queuedDocNotes, setQueuedDocNotes] = useState<string>('');
+
+  // Visit claim documents modal & live counters
+  const [docModalTarget, setDocModalTarget] = useState<ClaimDocumentsModalTarget | null>(null);
+  const [docModalVisitKey, setDocModalVisitKey] = useState<string | null>(null);
+  const [visitDocMeta, setVisitDocMeta] = useState<
+    Record<string, { count: number; types: string[] }>
+  >({});
+
   const selectedFund = useMemo(
     () => funds.find((f) => f.key === selectedFundKey) || funds[0] || null,
     [funds, selectedFundKey]
@@ -163,6 +185,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
       const nextReasons: Record<string, string> = {};
       const nextRefs: Record<string, string> = {};
       const nextNotes: Record<string, string> = {};
+      const nextDocMeta: Record<string, { count: number; types: string[] }> = {};
 
       for (const item of data.items) {
         nextSelected[item.visit_key] = !item.already_settled && item.mapping_known;
@@ -172,6 +195,10 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
         nextActions[item.visit_key] = 'full';
         nextRefs[item.visit_key] = '';
         nextNotes[item.visit_key] = '';
+        nextDocMeta[item.visit_key] = {
+          count: item.doc_count || 0,
+          types: item.doc_types || [],
+        };
       }
 
       setSelectedKeys(nextSelected);
@@ -180,6 +207,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
       setReasons(nextReasons);
       setExternalRefs(nextRefs);
       setItemNotes(nextNotes);
+      setVisitDocMeta(nextDocMeta);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'ดึงลูกหนี้ค้างรับจาก HOSxP ไม่สำเร็จ');
     } finally {
@@ -561,7 +589,37 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
         items: selectedItemsPayload,
       });
 
+      const uploadFailures: string[] = [];
+      if (res.batch_id && queuedTransferFiles.length > 0) {
+        for (const qf of queuedTransferFiles) {
+          try {
+            const base64 = await fileToBase64Content(qf.file);
+            await uploadSettlementAttachment({
+              scope: 'BATCH',
+              settlement_batch_id: res.batch_id,
+              fund_key: selectedFund.key,
+              doc_type: qf.doc_type,
+              doc_label: qf.doc_label,
+              original_filename: qf.file.name,
+              mime_type: qf.file.type || 'application/octet-stream',
+              content_base64: base64,
+              notes: qf.notes || null,
+            });
+          } catch (uploadErr) {
+            uploadFailures.push(
+              `${qf.file.name}: ${uploadErr instanceof Error ? uploadErr.message : 'อัปโหลดไม่สำเร็จ'}`
+            );
+          }
+        }
+        setQueuedTransferFiles([]);
+      }
+
       onSuccessSettlement(res.settlement_no, res.batch_id);
+      if (uploadFailures.length > 0) {
+        onError(
+          `บันทึกตัดลูกหนี้สำเร็จแล้ว (${res.settlement_no}) แต่แนบไฟล์บางรายการไม่สำเร็จ: ${uploadFailures.join(' | ')}`
+        );
+      }
       await handleLoadCandidates();
     } catch (err) {
       onError(err instanceof Error ? err.message : 'บันทึกตัดลูกหนี้กองทุนอื่นไม่สำเร็จ');
@@ -569,6 +627,52 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
       setSubmitting(false);
     }
   };
+
+  const handleQueueTransferFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    const docDef = TRANSFER_PROOF_DOC_TYPES.find((d) => d.code === queuedDocType);
+    const additions = files.map((file) => ({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      file,
+      doc_type: queuedDocType,
+      doc_label: docDef?.label || queuedDocType,
+      notes: queuedDocNotes.trim(),
+    }));
+    setQueuedTransferFiles((prev) => [...prev, ...additions]);
+    setQueuedDocNotes('');
+  };
+
+  const handleOpenVisitDocs = (item: NonNhsoCandidateItem) => {
+    if (!selectedFund) return;
+    setDocModalVisitKey(item.visit_key);
+    setDocModalTarget({
+      mode: 'VISIT',
+      title: `${item.patient_name || item.hn} (${item.patient_type} ${item.vn || item.an})`,
+      subtitle: `${selectedFund.icon} ${selectedFund.name} | วันที่บริการ ${item.service_date} | HN ${item.hn}`,
+      fundKey: selectedFund.key,
+      patientType: item.patient_type,
+      vn: item.vn,
+      an: item.an,
+      hn: item.hn,
+      checklist: selectedFund.doc_checklist,
+    });
+  };
+
+  const handleVisitDocsChanged = useCallback(
+    (records: SettlementAttachmentRecord[]) => {
+      if (!docModalVisitKey) return;
+      setVisitDocMeta((prev) => ({
+        ...prev,
+        [docModalVisitKey]: {
+          count: records.length,
+          types: Array.from(new Set(records.map((r) => r.doc_type))),
+        },
+      }));
+    },
+    [docModalVisitKey]
+  );
 
   return (
     <div>
@@ -764,6 +868,85 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
               <span>🔍</span> {loadingCandidates ? 'กำลังดึงจาก HOSxP...' : 'ดึงลูกหนี้ค้างรับจาก HOSxP'}
             </button>
           </div>
+        </div>
+
+        {/* Batch Transfer Proof Attachment Box */}
+        <div className="transfer-proof-box">
+          <div className="transfer-proof-header">
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a' }}>
+                📎 แนบไฟล์หลักฐานยืนยันการโอนเงินประกอบชุดใบสำคัญ (สลิป / หนังสือแจ้งโอน / สำเนาเช็ค)
+              </div>
+              <div style={{ fontSize: '0.78rem', color: '#475569' }}>
+                ไฟล์ที่เลือกไว้จะถูกอัปโหลดและผูกกับเลขที่ใบสำคัญ (STL) อัตโนมัติเมื่อกดยืนยันบันทึกตัดลูกหนี้ (รองรับ PDF, JPG, PNG, Excel สูงสุด 15 MB/ไฟล์)
+              </div>
+            </div>
+            <span className="payer-pill" style={{ background: '#f1f5f9', color: '#334155' }}>
+              รอแนบ {queuedTransferFiles.length} ไฟล์
+            </span>
+          </div>
+
+          <div className="doc-upload-bar" style={{ marginTop: '0.75rem', marginBottom: 0 }}>
+            <div className="settlement-field" style={{ flex: '1 1 220px' }}>
+              <label className="settlement-label">ประเภทหลักฐานการโอน</label>
+              <select
+                className="settlement-select"
+                value={queuedDocType}
+                onChange={(e) => setQueuedDocType(e.target.value)}
+              >
+                {TRANSFER_PROOF_DOC_TYPES.map((d) => (
+                  <option key={d.code} value={d.code}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="settlement-field" style={{ flex: '1 1 200px' }}>
+              <label className="settlement-label">หมายเหตุไฟล์โอน (ถ้ามี)</label>
+              <input
+                type="text"
+                className="settlement-input"
+                placeholder="เช่น เลขอ้างอิงสลิป / เลขที่เช็ค"
+                value={queuedDocNotes}
+                onChange={(e) => setQueuedDocNotes(e.target.value)}
+              />
+            </div>
+            <div style={{ alignSelf: 'flex-end' }}>
+              <label className="btn-secondary" style={{ cursor: 'pointer', padding: '0.52rem 0.95rem', fontSize: '0.84rem' }}>
+                <span>📎</span> เลือกไฟล์หลักฐานการโอน
+                <input
+                  type="file"
+                  multiple
+                  accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.xls,.csv"
+                  onChange={handleQueueTransferFiles}
+                  style={{ display: 'none' }}
+                />
+              </label>
+            </div>
+          </div>
+
+          {queuedTransferFiles.length > 0 && (
+            <div className="queued-files-list">
+              {queuedTransferFiles.map((qf) => (
+                <div key={qf.id} className="queued-file-chip">
+                  <span>📄</span>
+                  <span style={{ fontWeight: 600 }}>{qf.file.name}</span>
+                  <span style={{ color: '#0369a1', fontSize: '0.74rem' }}>({qf.doc_label})</span>
+                  {qf.notes && <span style={{ color: '#64748b', fontSize: '0.74rem' }}>— {qf.notes}</span>}
+                  <button
+                    type="button"
+                    className="queued-file-remove"
+                    onClick={() =>
+                      setQueuedTransferFiles((prev) => prev.filter((item) => item.id !== qf.id))
+                    }
+                    title="นำไฟล์นี้ออก"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1073,6 +1256,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                       <th style={{ textAlign: 'right' }}>ผลต่าง</th>
                       <th>การตัดหนี้</th>
                       <th>สาเหตุผลต่าง</th>
+                      <th>เอกสารขอเบิก</th>
                       <th>เลขอ้างอิง / หมายเหตุ</th>
                     </tr>
                   </thead>
@@ -1270,6 +1454,36 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                               <span style={{ color: '#94a3b8', fontSize: '0.75rem' }}>-</span>
                             )}
                           </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            {(() => {
+                              const meta = visitDocMeta[item.visit_key] || {
+                                count: item.doc_count || 0,
+                                types: item.doc_types || [],
+                              };
+                              const reqDocs = (selectedFund?.doc_checklist || []).filter((c) => c.required);
+                              const doneReq = reqDocs.filter((c) => meta.types.includes(c.code)).length;
+                              const isComplete = reqDocs.length > 0 && doneReq === reqDocs.length;
+                              return (
+                                <button
+                                  type="button"
+                                  className={`doc-trigger-btn ${isComplete ? 'is-complete' : meta.count > 0 ? 'has-files' : ''}`}
+                                  onClick={() => handleOpenVisitDocs(item)}
+                                  title={
+                                    reqDocs.length > 0
+                                      ? `แนบเอกสารบังคับแล้ว ${doneReq}/${reqDocs.length} หมวด (รวม ${meta.count} ไฟล์)`
+                                      : `แนบเอกสารขอเบิกแล้ว ${meta.count} ไฟล์`
+                                  }
+                                >
+                                  <span>{isComplete ? '✅' : '📁'}</span>
+                                  <span>
+                                    {reqDocs.length > 0
+                                      ? `เอกสาร (${doneReq}/${reqDocs.length})`
+                                      : `เอกสาร (${meta.count})`}
+                                  </span>
+                                </button>
+                              );
+                            })()}
+                          </td>
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', minWidth: '140px' }}>
                               <input
@@ -1306,6 +1520,16 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
           </div>
         </>
       )}
+
+      <ClaimDocumentsModal
+        open={Boolean(docModalTarget)}
+        target={docModalTarget}
+        onClose={() => {
+          setDocModalTarget(null);
+          setDocModalVisitKey(null);
+        }}
+        onChanged={handleVisitDocsChanged}
+      />
     </div>
   );
 };

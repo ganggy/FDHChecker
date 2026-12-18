@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   fetchSettlementStatements,
@@ -7,15 +7,21 @@ import {
   fetchSettlementHistory,
   fetchSettlementVoucher,
   fetchNonNhsoFunds,
+  openAttachmentWithAuth,
   voidSettlementBatch,
   type SettlementStatementSummary,
   type SettlementCandidateResult,
   type SettlementBatchHistory,
   type SettlementVoucherDetail,
   type NonNhsoFundCatalogItem,
+  type SettlementAttachmentRecord,
 } from '../services/hosxpService';
 import { NonNhsoSettlementPanel } from '../components/NonNhsoSettlementPanel';
 import { NonNhsoAgingPanel } from '../components/NonNhsoAgingPanel';
+import {
+  ClaimDocumentsModal,
+  type ClaimDocumentsModalTarget,
+} from '../components/ClaimDocumentsModal';
 import './ReceivableSettlementPage.css';
 
 const todayIso = () => {
@@ -34,6 +40,8 @@ export const ReceivableSettlementPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'settle' | 'non_nhso' | 'aging' | 'history'>('settle');
   const [selectedAgingFundKey, setSelectedAgingFundKey] = useState<string>('ACT_RVP');
   const [voidingId, setVoidingId] = useState<number | null>(null);
+  const [batchDocTarget, setBatchDocTarget] = useState<ClaimDocumentsModalTarget | null>(null);
+  const [batchDocBatchId, setBatchDocBatchId] = useState<number | null>(null);
 
   // Non-NHSO funds catalog
   const [nonNhsoFunds, setNonNhsoFunds] = useState<NonNhsoFundCatalogItem[]>([]);
@@ -151,6 +159,18 @@ export const ReceivableSettlementPage: React.FC = () => {
       setVoidingId(null);
     }
   };
+
+  const handleBatchDocsChanged = useCallback(
+    (records: SettlementAttachmentRecord[]) => {
+      if (!batchDocBatchId) return;
+      setHistory((prev) =>
+        prev.map((row) =>
+          row.id === batchDocBatchId ? { ...row, attachment_count: records.length } : row
+        )
+      );
+    },
+    [batchDocBatchId]
+  );
 
   // Load history when switching to history tab
   useEffect(() => {
@@ -1146,6 +1166,24 @@ export const ReceivableSettlementPage: React.FC = () => {
                             >
                               <span>📄</span> ใบสำคัญ (A4)
                             </button>
+                            <button
+                              type="button"
+                              className={`doc-trigger-btn ${Number(h.attachment_count || 0) > 0 ? 'is-complete' : ''}`}
+                              onClick={() => {
+                                setBatchDocBatchId(h.id);
+                                setBatchDocTarget({
+                                  mode: 'BATCH',
+                                  title: h.settlement_no,
+                                  subtitle: `วันที่โอน ${h.transfer_date} | ${payerBadge.label} | ยอดรับ ${formatMoney(h.total_received)} บ.`,
+                                  fundKey: h.payer_type,
+                                  batchId: h.id,
+                                });
+                              }}
+                              title="ดูหรือแนบไฟล์หลักฐานการโอนเงิน"
+                            >
+                              <span>📎</span>
+                              <span>หลักฐาน ({Number(h.attachment_count || 0)})</span>
+                            </button>
                             {!isVoided && (
                               <button
                                 className="btn-danger-outline"
@@ -1291,6 +1329,49 @@ export const ReceivableSettlementPage: React.FC = () => {
                     </tbody>
                   </table>
 
+                  {/* Attached Transfer Proofs */}
+                  {voucherData.attachments && voucherData.attachments.length > 0 && (
+                    <div style={{ marginTop: '1.5rem' }}>
+                      <div style={{ fontWeight: 700, marginBottom: '0.5rem', fontSize: '0.95rem' }}>
+                        3. เอกสารหลักฐานประกอบการโอนเงินที่แนบไว้ ({voucherData.attachments.length} ไฟล์)
+                      </div>
+                      <table className="voucher-summary-table">
+                        <thead>
+                          <tr>
+                            <th>ประเภทหลักฐาน</th>
+                            <th>ชื่อไฟล์</th>
+                            <th>ผู้อัปโหลด / วันที่</th>
+                            <th>หมายเหตุ</th>
+                            <th style={{ width: '90px', textAlign: 'center' }} className="no-print">เปิดดู</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {voucherData.attachments.map((att) => (
+                            <tr key={att.id}>
+                              <td>{att.doc_label || att.doc_type}</td>
+                              <td style={{ fontWeight: 600 }}>{att.original_filename}</td>
+                              <td>{att.uploaded_by || '-'} ({att.created_at})</td>
+                              <td>{att.notes || '-'}</td>
+                              <td style={{ textAlign: 'center' }} className="no-print">
+                                <button
+                                  type="button"
+                                  className="helper-btn"
+                                  onClick={() =>
+                                    openAttachmentWithAuth(att.id, att.original_filename, false).catch(
+                                      (err) => setErrorMsg(err instanceof Error ? err.message : 'เปิดไฟล์ไม่สำเร็จ')
+                                    )
+                                  }
+                                >
+                                  👁️ ดู
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
                   {/* Signatures */}
                   <div className="voucher-signature-grid">
                     <div className="voucher-signature-box">
@@ -1315,6 +1396,16 @@ export const ReceivableSettlementPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ClaimDocumentsModal
+        open={Boolean(batchDocTarget)}
+        target={batchDocTarget}
+        onClose={() => {
+          setBatchDocTarget(null);
+          setBatchDocBatchId(null);
+        }}
+        onChanged={handleBatchDocsChanged}
+      />
     </div>
   );
 };

@@ -20,6 +20,7 @@ dist-ssr
 !.env.example
 outputs/
 exports/
+uploads/
 .codex-tmp/
 tmp/
 tmp_*

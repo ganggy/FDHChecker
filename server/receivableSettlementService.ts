@@ -3,9 +3,11 @@ import { ensureRepstmTables } from './db/schema.js';
 import { RECEIVABLE_RIGHT_MAPPINGS, type ReceivableRightMapping } from './receivableMapping.js';
 import {
   NON_NHSO_FUND_CATALOG,
+  getClaimDocChecklistForFund,
   getNonNhsoFundByKey,
   getOfficialDebtorAccountName,
   resolveFundMappings,
+  type ClaimDocRequirement,
   type NonNhsoFundDefinition,
 } from './nonNhsoFundCatalog.js';
 import businessRules from './config/business_rules.json';
@@ -609,27 +611,29 @@ export const getSettlementHistory = async (limit = 50) => {
 
   const [rows] = await connection.query(
     `SELECT
-       id,
-       settlement_no,
-       payer_type,
-       statement_no,
-       DATE_FORMAT(transfer_date, '%Y-%m-%d') AS transfer_date,
-       bank_account,
-       total_claimable,
-       total_received,
-       total_diff,
-       total_disallowance,
-       total_overpay,
-       item_count,
-       created_by,
-       notes,
-       COALESCE(status, 'ACTIVE') AS status,
-       voided_by,
-       DATE_FORMAT(voided_at, '%Y-%m-%d %H:%i') AS voided_at,
-       void_reason,
-       DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_at
-     FROM receivable_settlement_batch
-     ORDER BY id DESC
+       b.id,
+       b.settlement_no,
+       b.payer_type,
+       b.statement_no,
+       DATE_FORMAT(b.transfer_date, '%Y-%m-%d') AS transfer_date,
+       b.bank_account,
+       b.total_claimable,
+       b.total_received,
+       b.total_diff,
+       b.total_disallowance,
+       b.total_overpay,
+       b.item_count,
+       b.created_by,
+       b.notes,
+       COALESCE(b.status, 'ACTIVE') AS status,
+       b.voided_by,
+       DATE_FORMAT(b.voided_at, '%Y-%m-%d %H:%i') AS voided_at,
+       b.void_reason,
+       DATE_FORMAT(b.created_at, '%Y-%m-%d %H:%i') AS created_at,
+       (SELECT COUNT(*) FROM receivable_settlement_attachment a
+        WHERE a.scope = 'BATCH' AND a.settlement_batch_id = b.id) AS attachment_count
+     FROM receivable_settlement_batch b
+     ORDER BY b.id DESC
      LIMIT ?`,
     [limit]
   );
@@ -716,6 +720,18 @@ export const getSettlementVoucher = async (batchId: number) => {
     hospitalConnection.release();
   }
 
+  const [attachmentRows] = await connection.query(
+    `SELECT
+       id, scope, settlement_batch_id, fund_key, patient_type, vn, an, hn,
+       doc_type, doc_label, original_filename, stored_filename, storage_rel_path,
+       mime_type, file_size, sha256, notes, uploaded_by,
+       DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_at
+     FROM receivable_settlement_attachment
+     WHERE scope = 'BATCH' AND settlement_batch_id = ?
+     ORDER BY id DESC`,
+    [batchId]
+  );
+
   let journalEntries: SettlementJournalEntry[] = [];
   try {
     if (batch.journal_payload) {
@@ -733,6 +749,7 @@ export const getSettlementVoucher = async (batchId: number) => {
       journal_entries: journalEntries,
     },
     items: itemRows as any[],
+    attachments: attachmentRows as any[],
     hospital,
   };
   } finally {
@@ -754,6 +771,7 @@ export interface NonNhsoMappedPttype {
 
 export interface NonNhsoFundCatalogItem extends NonNhsoFundDefinition {
   mapped_pttypes: NonNhsoMappedPttype[];
+  doc_checklist: ClaimDocRequirement[];
 }
 
 export interface NonNhsoCandidateItem {
@@ -781,6 +799,8 @@ export interface NonNhsoCandidateItem {
   settled_no: string | null;
   already_settled_amount: number;
   advisory_note: string | null;
+  doc_count: number;
+  doc_types: string[];
 }
 
 export interface NonNhsoCandidateResult {
@@ -832,6 +852,7 @@ export const getNonNhsoFundsCatalog = (): NonNhsoFundCatalogItem[] => {
   return NON_NHSO_FUND_CATALOG.map((fund) => ({
     ...fund,
     mapped_pttypes: toMappedPttypes(resolveFundMappings(fund.key, RECEIVABLE_RIGHT_MAPPINGS)),
+    doc_checklist: getClaimDocChecklistForFund(fund.key),
   }));
 };
 
@@ -1016,18 +1037,22 @@ export const getNonNhsoHosxpCandidates = async (params: {
   const ipdAns = limitedRecords.filter((r) => r.patient_type === 'IPD' && r.an).map((r) => r.an as string);
 
   const settledMap = new Map<string, { settlementNos: string[]; paidSum: number; hasNonPartial: boolean }>();
+  const visitDocMap = new Map<string, { count: number; types: Set<string> }>();
   if (opdVns.length > 0 || ipdAns.length > 0) {
     const repstmConnection = await getRepstmConnection();
     try {
       await ensureRepstmTables();
       const conditions: string[] = [];
+      const attachConditions: string[] = [];
       const queryParams: unknown[] = [];
       if (opdVns.length > 0) {
         conditions.push(`(i.patient_type = 'OPD' AND i.vn IN (${opdVns.map(() => '?').join(',')}))`);
+        attachConditions.push(`(patient_type = 'OPD' AND vn IN (${opdVns.map(() => '?').join(',')}))`);
         queryParams.push(...opdVns);
       }
       if (ipdAns.length > 0) {
         conditions.push(`(i.patient_type = 'IPD' AND i.an IN (${ipdAns.map(() => '?').join(',')}))`);
+        attachConditions.push(`(patient_type = 'IPD' AND an IN (${ipdAns.map(() => '?').join(',')}))`);
         queryParams.push(...ipdAns);
       }
       const [settledRows] = await repstmConnection.query(
@@ -1049,6 +1074,24 @@ export const getNonNhsoHosxpCandidates = async (params: {
         prev.paidSum = Number((prev.paidSum + Number(s.paid_amount || 0)).toFixed(2));
         if (String(s.settle_action || 'full') !== 'partial') prev.hasNonPartial = true;
         settledMap.set(key, prev);
+      }
+
+      const [attachRows] = await repstmConnection.query(
+        `SELECT patient_type, vn, an, doc_type
+         FROM receivable_settlement_attachment
+         WHERE scope = 'VISIT' AND (${attachConditions.join(' OR ')})`,
+        queryParams
+      );
+      for (const a of (Array.isArray(attachRows) ? attachRows : []) as Record<string, unknown>[]) {
+        const pType = String(a.patient_type || '').toUpperCase() === 'IPD' ? 'IPD' : 'OPD';
+        const visitId = pType === 'IPD' ? String(a.an || '').trim() : String(a.vn || '').trim();
+        if (!visitId) continue;
+        const key = `${pType}:${visitId}`;
+        const prev = visitDocMap.get(key) || { count: 0, types: new Set<string>() };
+        prev.count += 1;
+        const docType = String(a.doc_type || '').trim();
+        if (docType) prev.types.add(docType);
+        visitDocMap.set(key, prev);
       }
     } finally {
       repstmConnection.release();
@@ -1108,6 +1151,8 @@ export const getNonNhsoHosxpCandidates = async (params: {
       settled_no: settled ? settled.settlementNos.join(', ') : null,
       already_settled_amount: paidSum,
       advisory_note: advisoryNote,
+      doc_count: visitDocMap.get(visitKey)?.count || 0,
+      doc_types: Array.from(visitDocMap.get(visitKey)?.types || []),
     };
   });
 

@@ -545,6 +545,34 @@ export const RECEIVABLE_SETTLEMENT_ITEM_TABLE_SQL = `
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 `;
 
+export const RECEIVABLE_SETTLEMENT_ATTACHMENT_TABLE_SQL = `
+  CREATE TABLE IF NOT EXISTS receivable_settlement_attachment (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    scope VARCHAR(16) NOT NULL,
+    settlement_batch_id BIGINT NULL,
+    fund_key VARCHAR(32) NULL,
+    patient_type VARCHAR(8) NULL,
+    vn VARCHAR(32) NULL,
+    an VARCHAR(32) NULL,
+    hn VARCHAR(32) NULL,
+    doc_type VARCHAR(64) NOT NULL DEFAULT 'OTHER',
+    doc_label VARCHAR(160) NULL,
+    original_filename VARCHAR(255) NOT NULL,
+    stored_filename VARCHAR(255) NOT NULL,
+    storage_rel_path VARCHAR(512) NOT NULL,
+    mime_type VARCHAR(128) NOT NULL,
+    file_size BIGINT NOT NULL DEFAULT 0,
+    sha256 VARCHAR(64) NOT NULL,
+    notes VARCHAR(255) NULL,
+    uploaded_by VARCHAR(128) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_attach_batch (settlement_batch_id),
+    INDEX idx_attach_visit (patient_type, vn, an),
+    INDEX idx_attach_hn (hn),
+    INDEX idx_attach_fund (fund_key)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+`;
+
 export const MOPHCLAIM_SEND_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS mophclaim_send (
     vn VARCHAR(25) NOT NULL,
@@ -861,6 +889,7 @@ const ensureRepstmTablesUncached = async () => {
     await connection.query(RECEIVABLE_SETTLEMENT_BATCH_TABLE_SQL);
     await ensureSettlementBatchVoidColumns(connection);
     await connection.query(RECEIVABLE_SETTLEMENT_ITEM_TABLE_SQL);
+    await connection.query(RECEIVABLE_SETTLEMENT_ATTACHMENT_TABLE_SQL);
     await connection.query(MOPHCLAIM_SEND_TABLE_SQL);
     await ensureSmtBudgetTransferSchema(connection);
     await ensureHsubPaymentSchema(connection);

@@ -1,0 +1,644 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { PoolConnection } from 'mysql2/promise';
+import {
+  NON_NHSO_FUND_CATALOG,
+  getNonNhsoFundByKey,
+  getOfficialDebtorAccountName,
+  resolveFundMappings,
+} from './nonNhsoFundCatalog.js';
+import { OFFICIAL_CHART_OF_ACCOUNTS_54, normalizeAccountCode } from './officialReceivableConstants.js';
+import { RECEIVABLE_RIGHT_MAPPINGS } from './receivableMapping.js';
+import {
+  buildSettlementJournal,
+  classifyAgingBucket,
+  executeNonNhsoSettlement,
+  voidSettlementBatch,
+  type ExecuteNonNhsoSettlementPayload,
+} from './receivableSettlementService.js';
+import {
+  extractRemittanceRowsFromMatrix,
+  matchRemittanceRows,
+  normalizeThaiOrIsoDate,
+} from '../src/utils/nonNhsoRemittanceMatcher.js';
+import type { NonNhsoCandidateItem } from '../src/services/hosxpService.js';
+
+test('NON_NHSO_FUND_CATALOG contains 11 unique funds referencing valid official MOPH accounts', () => {
+  assert.equal(NON_NHSO_FUND_CATALOG.length, 11);
+  const keys = new Set(NON_NHSO_FUND_CATALOG.map((f) => f.key));
+  assert.equal(keys.size, 11);
+
+  const officialCodes = new Set(OFFICIAL_CHART_OF_ACCOUNTS_54.map((a) => normalizeAccountCode(a.code)));
+  for (const fund of NON_NHSO_FUND_CATALOG) {
+    assert.ok(fund.debtorCodes.length > 0, `${fund.key} should define debtorCodes`);
+    for (const code of fund.debtorCodes) {
+      assert.ok(officialCodes.has(normalizeAccountCode(code)), `${fund.key} code ${code} not in 54 accounts`);
+    }
+  }
+
+  assert.equal(getNonNhsoFundByKey('act_rvp')?.key, 'ACT_RVP');
+  assert.ok(getOfficialDebtorAccountName('1102050102.602').includes('พรบ.รถ'));
+});
+
+test('resolveFundMappings accurately separates SSS_DENTAL vs SSS_WCF and maps ACT_RVP, SSS_OUT_NET, PRIVATE_INS, ALIEN_FUND', () => {
+  const actMappings = resolveFundMappings('ACT_RVP', RECEIVABLE_RIGHT_MAPPINGS);
+  assert.ok(actMappings.some((m) => m.hosxp_code === '36'));
+
+  const dentalMappings = resolveFundMappings('SSS_DENTAL', RECEIVABLE_RIGHT_MAPPINGS);
+  assert.ok(dentalMappings.some((m) => m.hosxp_code === '31'));
+  assert.ok(dentalMappings.every((m) => m.hosxp_name.includes('ทันตกรรม')));
+
+  const wcfMappings = resolveFundMappings('SSS_WCF', RECEIVABLE_RIGHT_MAPPINGS);
+  assert.ok(wcfMappings.some((m) => m.hosxp_code === '33' || m.hosxp_code === '34'));
+  assert.ok(!wcfMappings.some((m) => m.hosxp_code === '31'), 'SSS_WCF must exclude dental code 31');
+
+  const outNetMappings = resolveFundMappings('SSS_OUT_NET', RECEIVABLE_RIGHT_MAPPINGS);
+  assert.ok(outNetMappings.some((m) => m.hosxp_code === '32'));
+  assert.ok(outNetMappings.some((m) => m.hosxp_code === '35'));
+
+  const insMappings = resolveFundMappings('PRIVATE_INS', RECEIVABLE_RIGHT_MAPPINGS);
+  assert.ok(insMappings.some((m) => m.hosxp_code === 'V1'));
+
+  const alienMappings = resolveFundMappings('ALIEN_FUND', RECEIVABLE_RIGHT_MAPPINGS);
+  assert.ok(alienMappings.some((m) => m.hosxp_code === '37'));
+
+  const stpMappings = resolveFundMappings('STP_STATELESS', RECEIVABLE_RIGHT_MAPPINGS);
+  assert.ok(stpMappings.some((m) => m.hosxp_code === '46'));
+});
+
+test('buildSettlementJournal balances across full, writeoff_diff, partial, and bad_debt actions with official account names', () => {
+  const { entries, isBalanced } = buildSettlementJournal([
+    { debtor_code: '1102050102.602', claimable_amount: 1000, paid_amount: 1000, diff_amount: 0, settle_action: 'full' },
+    { debtor_code: '1102050101.307', claimable_amount: 1200, paid_amount: 900, diff_amount: -300, settle_action: 'writeoff_diff' },
+    { debtor_code: '1102050101.303', claimable_amount: 5000, paid_amount: 2000, diff_amount: 0, settle_action: 'partial' },
+    { debtor_code: '1102050102.603', claimable_amount: 800, paid_amount: 0, diff_amount: -800, settle_action: 'bad_debt' },
+  ]);
+
+  assert.equal(isBalanced, true);
+  const debitBank = entries.find((e) => e.type === 'DEBIT' && e.account_code === '1101010104.101');
+  const debitDisallow = entries.find((e) => e.type === 'DEBIT' && e.account_code === '5103010102.101');
+  const debitBadDebt = entries.find((e) => e.type === 'DEBIT' && e.account_code === '5104010101.101');
+  assert.equal(debitBank?.amount, 3900);
+  assert.equal(debitDisallow?.amount, 300);
+  assert.equal(debitBadDebt?.amount, 800);
+
+  // Partial payment credits AR only by paid_amount (2000), not 5000
+  const creditOutNet = entries.find((e) => e.type === 'CREDIT' && e.account_code === '1102050101.303');
+  assert.equal(creditOutNet?.amount, 2000);
+  assert.ok(creditOutNet?.account_name.includes('ประกันสังคม'));
+});
+
+function nonNhsoHarness(failItems = false) {
+  const trace: string[] = [];
+  let actor = '';
+  let next = 0;
+  let staged = 0;
+  let saved = 0;
+  let insertedBatchPayload: unknown[] = [];
+  let insertedItemRows: unknown[][] = [];
+
+  const createHosxpConnection = () => ({
+    async query(sql: string) {
+      if (sql.includes('FROM ovst o')) {
+        return [[
+          {
+            vn: 'DEMO-VN-1',
+            hn: 'DEMO-HN-1',
+            cid: '1100100123456',
+            patient_name: 'นายสมชาย ทดสอบ',
+            service_date: '2026-12-10',
+            pttype: '36',
+            pttype_name: 'พรบ.ผู้ประสบภัยจากรถ',
+            income: 1500,
+            rcpt_money: 300,
+          },
+        ]];
+      }
+      if (sql.includes('FROM ipt i')) {
+        return [[
+          {
+            an: 'DEMO-AN-1',
+            vn: 'DEMO-VN-2',
+            hn: 'DEMO-HN-2',
+            cid: '1100100654321',
+            patient_name: 'นางสมหญิง ทดสอบ',
+            service_date: '2026-12-11',
+            pttype: '36',
+            pttype_name: 'พรบ.ผู้ประสบภัยจากรถ',
+            income: 10000,
+            rcpt_money: 0,
+          },
+        ]];
+      }
+      throw new Error(`unexpected hosxp query: ${sql}`);
+    },
+    release() {
+      trace.push('hosxp_release');
+    },
+  }) as unknown as PoolConnection;
+
+  const createRepstmConnection = () => ({
+    async query(sql: string, values: unknown[] = []) {
+      if (sql.includes('GET_LOCK')) return [[{ acquired: 1 }]];
+      if (sql.includes('RELEASE_LOCK')) return [[{}]];
+      if (sql.includes('FROM receivable_settlement_item i')) {
+        if (!saved) return [[]];
+        return [[
+          {
+            batch_id: saved,
+            settlement_no: 'STL-202612-0001',
+            transfer_date: '2026-12-18',
+            payer_type: 'ACT_RVP',
+            statement_no: 'RVP-202612-001',
+            bank_account: 'DEMO-BANK',
+            total_claimable: 11200,
+            total_received: 10900,
+            total_diff: -300,
+            patient_type: 'OPD',
+            vn: 'DEMO-VN-1',
+            an: null,
+            paid_amount: 1200,
+            settle_action: 'full',
+          },
+          {
+            batch_id: saved,
+            settlement_no: 'STL-202612-0001',
+            transfer_date: '2026-12-18',
+            payer_type: 'ACT_RVP',
+            statement_no: 'RVP-202612-001',
+            bank_account: 'DEMO-BANK',
+            total_claimable: 11200,
+            total_received: 10900,
+            total_diff: -300,
+            patient_type: 'IPD',
+            vn: 'DEMO-VN-2',
+            an: 'DEMO-AN-1',
+            paid_amount: 9700,
+            settle_action: 'writeoff_diff',
+          },
+        ]];
+      }
+      if (sql.includes('SELECT id FROM receivable_settlement_item')) {
+        return [[{ id: 1 }, { id: 2 }]];
+      }
+      if (sql.includes('MAX(CAST')) return [[{ last_no: saved ? 1 : 0 }]];
+      if (sql.includes('INSERT INTO receivable_settlement_batch')) {
+        staged = ++next;
+        insertedBatchPayload = values;
+        actor = String(values[11]);
+        return [{ insertId: staged }];
+      }
+      if (sql.includes('INSERT INTO receivable_settlement_item')) {
+        if (failItems) throw new Error('synthetic non-nhso item error');
+        insertedItemRows = values[0] as unknown[][];
+        return [[]];
+      }
+      throw new Error(`unexpected repstm query: ${sql}`);
+    },
+    async beginTransaction() { trace.push('begin'); },
+    async commit() { saved = staged; trace.push('commit'); },
+    async rollback() { staged = 0; trace.push('rollback'); },
+    release() { trace.push('repstm_release'); },
+  }) as unknown as PoolConnection;
+
+  return {
+    dependencies: {
+      getRepstmConnection: async () => createRepstmConnection(),
+      getHosxpConnection: async () => createHosxpConnection(),
+      ensureTables: async () => {},
+    },
+    trace,
+    actor: () => actor,
+    saved: () => saved,
+    batchPayload: () => insertedBatchPayload,
+    itemRows: () => insertedItemRows,
+  };
+}
+
+const samplePayload: ExecuteNonNhsoSettlementPayload = {
+  fund_key: 'ACT_RVP',
+  reference_doc_no: 'RVP-202612-001',
+  transfer_date: '2026-12-18',
+  bank_account: 'DEMO-BANK',
+  items: [
+    {
+      patient_type: 'OPD',
+      vn: 'DEMO-VN-1',
+      claimable_amount: 1200,
+      paid_amount: 1200,
+      settle_action: 'full',
+      external_ref: 'CLM-01',
+    },
+    {
+      patient_type: 'IPD',
+      an: 'DEMO-AN-1',
+      claimable_amount: 10000,
+      paid_amount: 9700,
+      settle_action: 'writeoff_diff',
+      external_ref: 'CLM-02',
+    },
+  ],
+};
+
+test('executeNonNhsoSettlement verifies HOSxP amounts, handles idempotent retries, and rolls back on errors', async () => {
+  const h = nonNhsoHarness();
+  const res = await executeNonNhsoSettlement(samplePayload, 'FINANCE-USER', h.dependencies);
+  assert.equal(res.settlement_no, 'STL-202612-0001');
+  assert.equal(res.total_claimable, 11200);
+  assert.equal(res.total_received, 10900);
+  assert.equal(res.total_diff, -300);
+  assert.equal(h.actor(), 'FINANCE-USER');
+  assert.equal(h.batchPayload()[1], 'ACT_RVP');
+  assert.equal(h.itemRows()[0][18], null, 'statement_record_id must be null for non-NHSO');
+
+  // Idempotent retry
+  const retry = await executeNonNhsoSettlement(samplePayload, 'FINANCE-USER', h.dependencies);
+  assert.equal(retry.duplicate, true);
+  assert.equal(h.trace.filter((t) => t === 'commit').length, 1);
+
+  // Conflicting duplicate subset must throw
+  await assert.rejects(
+    executeNonNhsoSettlement(
+      { ...samplePayload, reference_doc_no: 'RVP-DIFFERENT', items: [samplePayload.items[0]] },
+      'FINANCE-USER',
+      h.dependencies
+    ),
+    /ถูกตัดลูกหนี้แล้ว/
+  );
+
+  // Tampered claimable amount must be rejected against HOSxP source
+  const tampered = nonNhsoHarness();
+  await assert.rejects(
+    executeNonNhsoSettlement(
+      {
+        ...samplePayload,
+        items: [{ ...samplePayload.items[0], claimable_amount: 9999 }],
+      },
+      'FINANCE-USER',
+      tampered.dependencies
+    ),
+    /ยอดตั้งหนี้ต้นทางเปลี่ยนแปลง/
+  );
+
+  // Item insert failure rolls back batch
+  const failing = nonNhsoHarness(true);
+  await assert.rejects(
+    executeNonNhsoSettlement(samplePayload, 'FINANCE-USER', failing.dependencies),
+    /synthetic non-nhso item error/
+  );
+  assert.equal(failing.saved(), 0);
+  assert.ok(failing.trace.includes('rollback'));
+});
+
+test('nonNhsoRemittanceMatcher normalizes CE/BE/Excel dates and matches Exact/Strong/Weak/Unmatched rows', () => {
+  assert.equal(normalizeThaiOrIsoDate('2026-12-18'), '2026-12-18');
+  assert.equal(normalizeThaiOrIsoDate('18/12/2569'), '2026-12-18');
+  assert.equal(normalizeThaiOrIsoDate('2569-12-18'), '2026-12-18');
+  assert.equal(normalizeThaiOrIsoDate(46374), '2026-12-18');
+
+  const candidates: NonNhsoCandidateItem[] = [
+    {
+      visit_key: 'OPD:V001',
+      patient_type: 'OPD',
+      vn: 'V001',
+      an: null,
+      hn: 'HN001',
+      cid: '1100100000001',
+      patient_name: 'คนไข้ ก',
+      service_date: '2026-12-10',
+      pttype: '36',
+      pttype_name: 'พรบ.',
+      hipdata_code: 'A9',
+      debtor_code: '1102050102.602',
+      debtor_name: 'ลูกหนี้ค่ารักษา - พรบ.รถ OP',
+      revenue_code: '4301020104.602',
+      total_income: 1000,
+      patient_paid_amount: 0,
+      claimable_amount: 1000,
+      mapping_known: true,
+      already_settled: false,
+      partial_settled: false,
+      remaining_amount: 1000,
+      settled_no: null,
+      already_settled_amount: 0,
+      advisory_note: null,
+    },
+    {
+      visit_key: 'IPD:A002',
+      patient_type: 'IPD',
+      vn: 'V002',
+      an: 'A002',
+      hn: 'HN002',
+      cid: '1100100000002',
+      patient_name: 'คนไข้ ข',
+      service_date: '2026-12-11',
+      pttype: '31',
+      pttype_name: 'ทันตกรรม',
+      hipdata_code: 'SSS',
+      debtor_code: '1102050101.307',
+      debtor_name: 'ลูกหนี้ค่ารักษาประกันสังคม - กองทุนทดแทน',
+      revenue_code: '4301020106.311',
+      total_income: 900,
+      patient_paid_amount: 0,
+      claimable_amount: 900,
+      mapping_known: true,
+      already_settled: false,
+      partial_settled: false,
+      remaining_amount: 900,
+      settled_no: null,
+      already_settled_amount: 0,
+      advisory_note: null,
+    },
+    {
+      visit_key: 'OPD:V003',
+      patient_type: 'OPD',
+      vn: 'V003',
+      an: null,
+      hn: 'HN003',
+      cid: '1100100000003',
+      patient_name: 'คนไข้ ค',
+      service_date: '2026-12-12',
+      pttype: '35',
+      pttype_name: 'ประกันสังคมนอกเครือข่าย',
+      hipdata_code: 'SSS',
+      debtor_code: '1102050101.303',
+      debtor_name: 'ลูกหนี้ค่ารักษาประกันสังคม OP - นอกเครือข่าย สังกัด สป.สธ.',
+      revenue_code: '4301020106.307',
+      total_income: 1500,
+      patient_paid_amount: 0,
+      claimable_amount: 1500,
+      mapping_known: true,
+      already_settled: false,
+      partial_settled: false,
+      remaining_amount: 1500,
+      settled_no: null,
+      already_settled_amount: 0,
+      advisory_note: null,
+    },
+  ];
+
+  const excelRows = [
+    // Exact VN split across two rows (should sum to 950)
+    { VN: 'V001', ยอดรับโอน: '600', เลขที่อ้างอิง: 'RVP-1' },
+    { VN: 'V001', ยอดรับโอน: '350', เลขที่อ้างอิง: 'RVP-2' },
+    // Strong match via HN + Thai BE date
+    { HN: 'HN002', วันที่บริการ: '11/12/2569', ยอดรับโอน: '900', เลขที่อ้างอิง: 'DEN-1' },
+    // Weak match via unique CID without date
+    { CID: '1100100000003', ยอดรับโอน: '1200' },
+    // Unmatched
+    { HN: 'HN999', วันที่บริการ: '15/12/2569', ยอดรับโอน: '500' },
+  ];
+
+  const res = matchRemittanceRows(excelRows, candidates);
+  assert.equal(res.summary.exactCount, 1);
+  assert.equal(res.summary.strongCount, 1);
+  assert.equal(res.summary.weakCount, 1);
+  assert.equal(res.summary.unmatchedCount, 1);
+  assert.equal(res.summary.totalMatchedAmount, 3050);
+  assert.equal(res.matchedByVisitKey['OPD:V001'].paid_amount, 950);
+  assert.equal(res.matchedByVisitKey['OPD:V001'].external_ref, 'RVP-1, RVP-2');
+  assert.equal(res.matchedByVisitKey['IPD:A002'].match_level, 'strong');
+  assert.equal(res.matchedByVisitKey['OPD:V003'].match_level, 'weak');
+  assert.equal(res.unmatchedRows[0].hn, 'HN999');
+});
+
+test('executeNonNhsoSettlement supports multi-installment partial payments and blocks after final settlement', async () => {
+  const settledItems: Array<{
+    batch_id: number;
+    settlement_no: string;
+    transfer_date: string;
+    payer_type: string;
+    statement_no: string;
+    bank_account: string;
+    total_claimable: number;
+    total_received: number;
+    total_diff: number;
+    patient_type: string;
+    vn: string | null;
+    an: string | null;
+    paid_amount: number;
+    settle_action: string;
+  }> = [];
+  let batchSeq = 0;
+
+  const deps = {
+    ensureTables: async () => {},
+    getHosxpConnection: async () =>
+      ({
+        async query(sql: string) {
+          if (sql.includes('FROM ovst o')) {
+            return [[
+              {
+                vn: 'PARTIAL-VN-1',
+                hn: 'HN-P1',
+                cid: '1100100999999',
+                patient_name: 'ผู้ป่วย ผ่อนชำระ',
+                service_date: '2026-12-01',
+                pttype: '36',
+                pttype_name: 'พรบ.รถ',
+                income: 50000,
+                rcpt_money: 0,
+              },
+            ]];
+          }
+          return [[]];
+        },
+        release() {},
+      }) as unknown as PoolConnection,
+    getRepstmConnection: async () => {
+      let stagedItems: typeof settledItems = [];
+      let pendingBatchMeta: any = null;
+      return {
+        async query(sql: string, values: unknown[] = []) {
+          if (sql.includes('GET_LOCK')) return [[{ acquired: 1 }]];
+          if (sql.includes('RELEASE_LOCK')) return [[{}]];
+          if (sql.includes('FROM receivable_settlement_item i')) {
+            return [settledItems];
+          }
+          if (sql.includes('SELECT id FROM receivable_settlement_item')) {
+            const bId = Number(values[0]);
+            return [settledItems.filter((x) => x.batch_id === bId).map((_, idx) => ({ id: idx + 1 }))];
+          }
+          if (sql.includes('MAX(CAST')) return [[{ last_no: batchSeq }]];
+          if (sql.includes('INSERT INTO receivable_settlement_batch')) {
+            batchSeq += 1;
+            pendingBatchMeta = {
+              batch_id: batchSeq,
+              settlement_no: String(values[0]),
+              payer_type: String(values[1]),
+              statement_no: String(values[2]),
+              transfer_date: String(values[3]),
+              bank_account: String(values[4]),
+              total_claimable: Number(values[5]),
+              total_received: Number(values[6]),
+              total_diff: Number(values[7]),
+            };
+            return [{ insertId: batchSeq }];
+          }
+          if (sql.includes('INSERT INTO receivable_settlement_item')) {
+            const rows = values[0] as unknown[][];
+            stagedItems = rows.map((r) => ({
+              ...pendingBatchMeta,
+              patient_type: String(r[1]),
+              vn: r[2] ? String(r[2]) : null,
+              an: r[3] ? String(r[3]) : null,
+              paid_amount: Number(r[14]),
+              settle_action: String(r[16]),
+            }));
+            return [[]];
+          }
+          throw new Error(`unexpected sql: ${sql}`);
+        },
+        async beginTransaction() {},
+        async commit() {
+          settledItems.push(...stagedItems);
+        },
+        async rollback() {
+          stagedItems = [];
+        },
+        release() {},
+      } as unknown as PoolConnection;
+    },
+  };
+
+  // Installment 1: 30,000 partial out of 50,000
+  const inst1 = await executeNonNhsoSettlement(
+    {
+      fund_key: 'ACT_RVP',
+      reference_doc_no: 'RVP-INST-1',
+      transfer_date: '2026-12-10',
+      bank_account: 'DEMO-BANK',
+      items: [
+        {
+          patient_type: 'OPD',
+          vn: 'PARTIAL-VN-1',
+          claimable_amount: 50000,
+          paid_amount: 30000,
+          settle_action: 'partial',
+        },
+      ],
+    },
+    'FINANCE-1',
+    deps
+  );
+  assert.equal(inst1.total_received, 30000);
+  assert.equal(inst1.total_diff, 0);
+
+  // Installment 2: remaining 20,000 -> pay 18,000 writeoff_diff (-2,000)
+  const inst2 = await executeNonNhsoSettlement(
+    {
+      fund_key: 'ACT_RVP',
+      reference_doc_no: 'RVP-INST-2',
+      transfer_date: '2026-12-18',
+      bank_account: 'DEMO-BANK',
+      items: [
+        {
+          patient_type: 'OPD',
+          vn: 'PARTIAL-VN-1',
+          claimable_amount: 20000,
+          paid_amount: 18000,
+          settle_action: 'writeoff_diff',
+        },
+      ],
+    },
+    'FINANCE-1',
+    deps
+  );
+  assert.equal(inst2.total_claimable, 20000);
+  assert.equal(inst2.total_received, 18000);
+  assert.equal(inst2.total_diff, -2000);
+
+  // Installment 3: must be blocked because installment 2 closed the case
+  await assert.rejects(
+    executeNonNhsoSettlement(
+      {
+        fund_key: 'ACT_RVP',
+        reference_doc_no: 'RVP-INST-3',
+        transfer_date: '2026-12-19',
+        bank_account: 'DEMO-BANK',
+        items: [
+          {
+            patient_type: 'OPD',
+            vn: 'PARTIAL-VN-1',
+            claimable_amount: 2000,
+            paid_amount: 2000,
+            settle_action: 'full',
+          },
+        ],
+      },
+      'FINANCE-1',
+      deps
+    ),
+    /ถูกตัดลูกหนี้แล้ว/
+  );
+});
+
+test('voidSettlementBatch marks batch as VOIDED and validates reason/state', async () => {
+  const batches = new Map<number, { id: number; settlement_no: string; status: string; void_reason: string | null }>([
+    [10, { id: 10, settlement_no: 'STL-202612-0010', status: 'ACTIVE', void_reason: null }],
+  ]);
+
+  const deps = {
+    ensureTables: async () => {},
+    getRepstmConnection: async () =>
+      ({
+        async query(sql: string, values: unknown[] = []) {
+          if (sql.includes('GET_LOCK')) return [[{ acquired: 1 }]];
+          if (sql.includes('RELEASE_LOCK')) return [[{}]];
+          if (sql.includes('FROM receivable_settlement_batch') && sql.includes('FOR UPDATE')) {
+            const b = batches.get(Number(values[0]));
+            return [b ? [b] : []];
+          }
+          if (sql.includes('UPDATE receivable_settlement_batch')) {
+            const b = batches.get(Number(values[2]));
+            if (b) {
+              b.status = 'VOIDED';
+              b.void_reason = String(values[1]);
+            }
+            return [{}];
+          }
+          throw new Error(`unexpected void sql: ${sql}`);
+        },
+        async beginTransaction() {},
+        async commit() {},
+        async rollback() {},
+        release() {},
+      }) as unknown as PoolConnection,
+  };
+
+  await assert.rejects(voidSettlementBatch(10, 'ab', 'ADMIN', deps), /เหตุผลการยกเลิก/);
+  await assert.rejects(voidSettlementBatch(999, 'ไม่พบรายการ', 'ADMIN', deps), /ไม่พบใบสำคัญ/);
+
+  const res = await voidSettlementBatch(10, 'บันทึกผิดงวดบัญชี', 'ADMIN', deps);
+  assert.equal(res.status, 'VOIDED');
+  assert.equal(batches.get(10)?.status, 'VOIDED');
+
+  await assert.rejects(voidSettlementBatch(10, 'ซ้ำ', 'ADMIN', deps), /ถูกยกเลิกไปแล้ว/);
+});
+
+test('classifyAgingBucket and extractRemittanceRowsFromMatrix handle report headers and footer totals', () => {
+  assert.equal(classifyAgingBucket(0), '0_30');
+  assert.equal(classifyAgingBucket(30), '0_30');
+  assert.equal(classifyAgingBucket(45), '31_60');
+  assert.equal(classifyAgingBucket(90), '61_90');
+  assert.equal(classifyAgingBucket(180), '91_180');
+  assert.equal(classifyAgingBucket(181), 'over_180');
+
+  const matrix: unknown[][] = [
+    ['รายงานสรุปการโอนเงินชดเชยค่ารักษาพยาบาล'],
+    ['โรงพยาบาลตัวอย่าง'],
+    ['งวดประจำเดือน ธันวาคม 2569'],
+    [''],
+    ['ลำดับ', 'HN', 'VN', 'วันที่บริการ', 'ยอดรับโอน', 'เลขที่อ้างอิง'],
+    [1, '000123', '691201001', '01/12/2569', '1,500.00', 'RVP-99'],
+    [2, '000456', '691202002', '02/12/2569', '900.00', 'RVP-100'],
+    ['', '', '', 'รวมทั้งสิ้น', '2,400.00', ''],
+  ];
+
+  const extracted = extractRemittanceRowsFromMatrix(matrix);
+  assert.equal(extracted.headerRowIndex, 4);
+  assert.equal(extracted.skippedFooterRows, 1);
+  assert.equal(extracted.rows.length, 2);
+  assert.equal(extracted.rows[0]['HN'], '000123');
+  assert.equal(extracted.rows[1]['ยอดรับโอน'], '900.00');
+});

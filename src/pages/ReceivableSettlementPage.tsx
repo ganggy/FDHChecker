@@ -6,11 +6,16 @@ import {
   executeSettlement,
   fetchSettlementHistory,
   fetchSettlementVoucher,
+  fetchNonNhsoFunds,
+  voidSettlementBatch,
   type SettlementStatementSummary,
   type SettlementCandidateResult,
   type SettlementBatchHistory,
   type SettlementVoucherDetail,
+  type NonNhsoFundCatalogItem,
 } from '../services/hosxpService';
+import { NonNhsoSettlementPanel } from '../components/NonNhsoSettlementPanel';
+import { NonNhsoAgingPanel } from '../components/NonNhsoAgingPanel';
 import './ReceivableSettlementPage.css';
 
 const todayIso = () => {
@@ -26,7 +31,13 @@ const formatMoney = (val: unknown) => {
 };
 
 export const ReceivableSettlementPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'settle' | 'history'>('settle');
+  const [activeTab, setActiveTab] = useState<'settle' | 'non_nhso' | 'aging' | 'history'>('settle');
+  const [selectedAgingFundKey, setSelectedAgingFundKey] = useState<string>('ACT_RVP');
+  const [voidingId, setVoidingId] = useState<number | null>(null);
+
+  // Non-NHSO funds catalog
+  const [nonNhsoFunds, setNonNhsoFunds] = useState<NonNhsoFundCatalogItem[]>([]);
+  const [loadingNonNhsoFunds, setLoadingNonNhsoFunds] = useState<boolean>(false);
 
   // Filter & Form state
   const [payerType, setPayerType] = useState<string>('NHSO');
@@ -73,6 +84,35 @@ export const ReceivableSettlementPage: React.FC = () => {
   const [voucherData, setVoucherData] = useState<SettlementVoucherDetail | null>(null);
   const [loadingVoucher, setLoadingVoucher] = useState<boolean>(false);
 
+  // Load non-NHSO funds catalog on mount (used by non-NHSO tab and History/Voucher payer labels)
+  useEffect(() => {
+    setLoadingNonNhsoFunds(true);
+    fetchNonNhsoFunds()
+      .then(setNonNhsoFunds)
+      .catch(() => setNonNhsoFunds([]))
+      .finally(() => setLoadingNonNhsoFunds(false));
+  }, []);
+
+  const getPayerBadgeInfo = (payerCode: string): { icon: string; label: string; bg: string; color: string } => {
+    const code = String(payerCode || '').trim().toUpperCase();
+    const matchedFund = nonNhsoFunds.find((f) => f.key === code);
+    if (matchedFund) {
+      return {
+        icon: matchedFund.icon,
+        label: matchedFund.shortName,
+        bg: '#ede9fe',
+        color: '#5b21b6',
+      };
+    }
+    const baseMap: Record<string, { icon: string; label: string; bg: string; color: string }> = {
+      NHSO: { icon: '🏥', label: 'สปสช. (NHSO)', bg: '#e0f2fe', color: '#0369a1' },
+      OFC: { icon: '🏛️', label: 'กรมบัญชีกลาง (OFC)', bg: '#fef3c7', color: '#b45309' },
+      LGO: { icon: '🏘️', label: 'อปท. (LGO)', bg: '#dcfce7', color: '#15803d' },
+      SSS: { icon: '🔵', label: 'ประกันสังคม (SSS)', bg: '#dbeafe', color: '#1d4ed8' },
+    };
+    return baseMap[code] || { icon: '💳', label: code || '-', bg: '#f1f5f9', color: '#334155' };
+  };
+
   // Load available statements on mount or payerType change
   useEffect(() => {
     setLoadingStatements(true);
@@ -85,6 +125,32 @@ export const ReceivableSettlementPage: React.FC = () => {
       .catch((err) => setErrorMsg(err instanceof Error ? err.message : 'ดึงรายการ Statement ไม่สำเร็จ'))
       .finally(() => setLoadingStatements(false));
   }, [payerType]);
+
+  const handleVoidBatch = async (batch: SettlementBatchHistory) => {
+    const reason = window.prompt(
+      `ระบุเหตุผลการยกเลิกใบสำคัญ ${batch.settlement_no} (อย่างน้อย 3 ตัวอักษร):`,
+      'บันทึกข้อมูลผิดพลาด / ต้องการตัดลูกหนี้ใหม่'
+    );
+    if (reason === null) return;
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 3) {
+      setErrorMsg('กรุณาระบุเหตุผลการยกเลิกอย่างน้อย 3 ตัวอักษร');
+      return;
+    }
+    setErrorMsg('');
+    setSuccessMsg('');
+    setVoidingId(batch.id);
+    try {
+      await voidSettlementBatch(batch.id, cleanReason);
+      setSuccessMsg(`ยกเลิกใบสำคัญ ${batch.settlement_no} เรียบร้อยแล้ว รายการลูกหนี้ถูกคืนกลับเป็นสถานะค้างรับ`);
+      const updated = await fetchSettlementHistory(50);
+      setHistory(updated);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ยกเลิกใบสำคัญไม่สำเร็จ');
+    } finally {
+      setVoidingId(null);
+    }
+  };
 
   // Load history when switching to history tab
   useEffect(() => {
@@ -461,7 +527,19 @@ export const ReceivableSettlementPage: React.FC = () => {
           className={`settlement-tab-btn ${activeTab === 'settle' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('settle')}
         >
-          <span>📝</span> บันทึกตัดรับรู้ลูกหนี้
+          <span>📝</span> ตัดลูกหนี้ สปสช. / STM
+        </button>
+        <button
+          className={`settlement-tab-btn ${activeTab === 'non_nhso' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('non_nhso')}
+        >
+          <span>🏦</span> ตัดลูกหนี้กองทุนอื่น (พ.ร.บ. / สปส. / เอกชน / อื่นๆ)
+        </button>
+        <button
+          className={`settlement-tab-btn ${activeTab === 'aging' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('aging')}
+        >
+          <span>📊</span> สรุปคงเหลือ &amp; อายุหนี้
         </button>
         <button
           className={`settlement-tab-btn ${activeTab === 'history' ? 'is-active' : ''}`}
@@ -970,6 +1048,29 @@ export const ReceivableSettlementPage: React.FC = () => {
             </>
           )}
         </div>
+      ) : activeTab === 'non_nhso' ? (
+        <NonNhsoSettlementPanel
+          funds={nonNhsoFunds}
+          loadingFunds={loadingNonNhsoFunds}
+          initialFundKey={selectedAgingFundKey}
+          varianceReasons={VARIANCE_REASONS}
+          onError={(msg) => setErrorMsg(msg)}
+          onSuccessSettlement={(settlementNo, batchId) => {
+            setErrorMsg('');
+            setSuccessMsg(`บันทึกตัดรับรู้ลูกหนี้กองทุนอื่นเรียบร้อยแล้ว เลขที่ใบสำคัญ: ${settlementNo}`);
+            if (batchId) {
+              handleViewVoucher(batchId);
+            }
+          }}
+        />
+      ) : activeTab === 'aging' ? (
+        <NonNhsoAgingPanel
+          onError={(msg) => setErrorMsg(msg)}
+          onNavigateToFund={(fundKey) => {
+            setSelectedAgingFundKey(fundKey);
+            setActiveTab('non_nhso');
+          }}
+        />
       ) : (
         /* History Tab */
         <div className="settlement-card">
@@ -986,6 +1087,7 @@ export const ReceivableSettlementPage: React.FC = () => {
                 <thead>
                   <tr>
                     <th>เลขที่ใบสำคัญ</th>
+                    <th>สถานะ</th>
                     <th>วันที่โอน</th>
                     <th>กองทุน/สิทธิ</th>
                     <th>Statement No.</th>
@@ -998,28 +1100,68 @@ export const ReceivableSettlementPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {history.map((h) => (
-                    <tr key={h.id}>
-                      <td style={{ fontWeight: 700, color: '#0284c7' }}>{h.settlement_no}</td>
-                      <td>{h.transfer_date}</td>
-                      <td>{h.payer_type}</td>
-                      <td>{h.statement_no || '-'}</td>
-                      <td style={{ textAlign: 'right' }}>{h.item_count}</td>
-                      <td style={{ textAlign: 'right' }}>{formatMoney(h.total_claimable)}</td>
-                      <td style={{ textAlign: 'right', color: '#16a34a', fontWeight: 600 }}>{formatMoney(h.total_received)}</td>
-                      <td style={{ textAlign: 'right', color: '#dc2626' }}>{formatMoney(h.total_disallowance)}</td>
-                      <td>{h.created_at}</td>
-                      <td style={{ textAlign: 'center' }}>
-                        <button
-                          className="btn-secondary"
-                          style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem' }}
-                          onClick={() => handleViewVoucher(h.id)}
-                        >
-                          <span>📄</span> ใบสำคัญ (A4)
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {history.map((h) => {
+                    const payerBadge = getPayerBadgeInfo(h.payer_type);
+                    const isVoided = String(h.status || 'ACTIVE').toUpperCase() === 'VOIDED';
+                    return (
+                      <tr key={h.id} style={{ opacity: isVoided ? 0.65 : 1, background: isVoided ? '#fef2f2' : undefined }}>
+                        <td style={{ fontWeight: 700, color: isVoided ? '#b91c1c' : '#0284c7', textDecoration: isVoided ? 'line-through' : undefined }}>
+                          {h.settlement_no}
+                        </td>
+                        <td>
+                          {isVoided ? (
+                            <span
+                              className="badge-status-voided"
+                              title={`ยกเลิกโดย ${h.voided_by || '-'} เมื่อ ${h.voided_at || '-'}\nเหตุผล: ${h.void_reason || '-'}`}
+                            >
+                              🚫 ยกเลิกแล้ว
+                            </span>
+                          ) : (
+                            <span className="badge-status-active">✓ ปกติ</span>
+                          )}
+                        </td>
+                        <td>{h.transfer_date}</td>
+                        <td>
+                          <span
+                            className="payer-pill"
+                            style={{ background: payerBadge.bg, color: payerBadge.color }}
+                            title={h.payer_type}
+                          >
+                            <span>{payerBadge.icon}</span>
+                            <span>{payerBadge.label}</span>
+                          </span>
+                        </td>
+                        <td>{h.statement_no || '-'}</td>
+                        <td style={{ textAlign: 'right' }}>{h.item_count}</td>
+                        <td style={{ textAlign: 'right' }}>{formatMoney(h.total_claimable)}</td>
+                        <td style={{ textAlign: 'right', color: '#16a34a', fontWeight: 600 }}>{formatMoney(h.total_received)}</td>
+                        <td style={{ textAlign: 'right', color: '#dc2626' }}>{formatMoney(h.total_disallowance)}</td>
+                        <td>{h.created_at}</td>
+                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
+                            <button
+                              className="btn-secondary"
+                              style={{ padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}
+                              onClick={() => handleViewVoucher(h.id)}
+                            >
+                              <span>📄</span> ใบสำคัญ (A4)
+                            </button>
+                            {!isVoided && (
+                              <button
+                                className="btn-danger-outline"
+                                style={{ padding: '0.3rem 0.65rem', fontSize: '0.8rem' }}
+                                disabled={voidingId === h.id}
+                                onClick={() => handleVoidBatch(h)}
+                                title="ยกเลิกใบสำคัญและคืนสถานะลูกหนี้ค้างรับ"
+                              >
+                                <span>🚫</span> {voidingId === h.id ? 'กำลังยกเลิก...' : 'ยกเลิก'}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1058,11 +1200,28 @@ export const ReceivableSettlementPage: React.FC = () => {
                     </div>
                   </div>
 
+                  {String(voucherData.batch.status || 'ACTIVE').toUpperCase() === 'VOIDED' && (
+                    <div className="voucher-void-banner">
+                      <strong>🚫 ใบสำคัญนี้ถูกยกเลิกแล้ว (VOIDED)</strong>
+                      <div style={{ marginTop: '0.2rem' }}>
+                        ยกเลิกโดย: <strong>{voucherData.batch.voided_by || '-'}</strong> | วันที่:{' '}
+                        <strong>{voucherData.batch.voided_at || '-'}</strong> | เหตุผล:{' '}
+                        {voucherData.batch.void_reason || '-'}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="voucher-meta-grid">
                     <div><strong>เลขที่ใบสำคัญ:</strong> {voucherData.batch.settlement_no}</div>
                     <div><strong>วันที่รับเงินโอน:</strong> {voucherData.batch.transfer_date}</div>
-                    <div><strong>แหล่งเงิน/กองทุน:</strong> {voucherData.batch.payer_type}</div>
-                    <div><strong>Statement No.:</strong> {voucherData.batch.statement_no || '-'}</div>
+                    <div>
+                      <strong>แหล่งเงิน/กองทุน:</strong>{' '}
+                      {(() => {
+                        const info = getPayerBadgeInfo(voucherData.batch.payer_type);
+                        return `${info.icon} ${info.label} (${voucherData.batch.payer_type})`;
+                      })()}
+                    </div>
+                    <div><strong>เอกสารอ้างอิง / Statement:</strong> {voucherData.batch.statement_no || '-'}</div>
                     <div><strong>บัญชีธนาคาร:</strong> {voucherData.batch.bank_account}</div>
                     <div><strong>จำนวนเคสที่ตัดหนี้:</strong> {voucherData.batch.item_count} รายการ</div>
                   </div>

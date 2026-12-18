@@ -471,6 +471,10 @@ export const RECEIVABLE_SETTLEMENT_BATCH_TABLE_SQL = `
     created_by VARCHAR(128) NULL,
     notes TEXT NULL,
     journal_payload JSON NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    voided_by VARCHAR(128) NULL,
+    voided_at DATETIME NULL,
+    void_reason VARCHAR(255) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uk_settlement_no (settlement_no),
     INDEX idx_statement_no (statement_no),
@@ -478,6 +482,34 @@ export const RECEIVABLE_SETTLEMENT_BATCH_TABLE_SQL = `
     INDEX idx_created_at (created_at)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 `;
+
+export const ensureSettlementBatchVoidColumns = async (connection: any): Promise<void> => {
+  const [columnRows] = await connection.query(
+    `SELECT COLUMN_NAME
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME = 'receivable_settlement_batch'`
+  );
+  const existingColumns = new Set(
+    (Array.isArray(columnRows) ? columnRows : []).map((row: any) => String(row.COLUMN_NAME || '').toLowerCase())
+  );
+  const columns: Array<[string, string]> = [
+    ['status', "ADD COLUMN status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' AFTER journal_payload"],
+    ['voided_by', 'ADD COLUMN voided_by VARCHAR(128) NULL AFTER status'],
+    ['voided_at', 'ADD COLUMN voided_at DATETIME NULL AFTER voided_by'],
+    ['void_reason', 'ADD COLUMN void_reason VARCHAR(255) NULL AFTER voided_at'],
+  ];
+  for (const [colName, alterSql] of columns) {
+    if (!existingColumns.has(colName)) {
+      try {
+        await connection.query(`ALTER TABLE receivable_settlement_batch ${alterSql}`);
+        console.log(`[Schema] Added missing column '${colName}' to receivable_settlement_batch`);
+      } catch (err) {
+        console.warn(`[Schema] Unable to add column '${colName}' to receivable_settlement_batch:`, err);
+      }
+    }
+  }
+};
 
 export const RECEIVABLE_SETTLEMENT_ITEM_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS receivable_settlement_item (
@@ -827,6 +859,7 @@ const ensureRepstmTablesUncached = async () => {
     await connection.query(RECEIVABLE_BATCH_TABLE_SQL);
     await connection.query(RECEIVABLE_ITEM_TABLE_SQL);
     await connection.query(RECEIVABLE_SETTLEMENT_BATCH_TABLE_SQL);
+    await ensureSettlementBatchVoidColumns(connection);
     await connection.query(RECEIVABLE_SETTLEMENT_ITEM_TABLE_SQL);
     await connection.query(MOPHCLAIM_SEND_TABLE_SQL);
     await ensureSmtBudgetTransferSchema(connection);

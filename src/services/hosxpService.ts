@@ -1807,6 +1807,10 @@ export interface SettlementBatchHistory {
   item_count: number;
   created_by: string;
   notes: string;
+  status?: 'ACTIVE' | 'VOIDED' | string;
+  voided_by?: string | null;
+  voided_at?: string | null;
+  void_reason?: string | null;
   created_at: string;
 }
 
@@ -1895,6 +1899,202 @@ export const fetchSettlementVoucher = async (id: number): Promise<SettlementVouc
   const json = await response.json();
   if (!response.ok || !json.success) {
     throw new Error(json.error || 'ไม่สามารถดึงข้อมูลใบสำคัญได้');
+  }
+  return json.data;
+};
+
+export interface NonNhsoMappedPttype {
+  hosxp_code: string;
+  hosxp_name: string;
+  hipdata_code: string;
+  debtor_opd: string;
+  debtor_ipd: string;
+}
+
+export interface NonNhsoFundCatalogItem {
+  key: string;
+  name: string;
+  shortName: string;
+  icon: string;
+  category: 'ACT' | 'SSS' | 'GOV' | 'INSURANCE' | 'FOREIGN' | 'INTER_HOSP' | 'OTHER';
+  description: string;
+  claimChannel: string;
+  debtorCodes: string[];
+  hipdataCodes?: string[];
+  maxPerCaseAmount?: number;
+  defaultReferencePrefix: string;
+  mapped_pttypes: NonNhsoMappedPttype[];
+}
+
+export interface NonNhsoCandidateItem {
+  visit_key: string;
+  patient_type: 'OPD' | 'IPD';
+  vn: string | null;
+  an: string | null;
+  hn: string;
+  cid: string | null;
+  patient_name: string;
+  service_date: string;
+  pttype: string;
+  pttype_name: string;
+  hipdata_code: string;
+  debtor_code: string;
+  debtor_name: string;
+  revenue_code: string;
+  total_income: number;
+  patient_paid_amount: number;
+  claimable_amount: number;
+  mapping_known: boolean;
+  already_settled: boolean;
+  partial_settled: boolean;
+  remaining_amount: number;
+  settled_no: string | null;
+  already_settled_amount: number;
+  advisory_note: string | null;
+}
+
+export interface NonNhsoCandidateResult {
+  fund: Omit<NonNhsoFundCatalogItem, 'mapped_pttypes'>;
+  matched_pttypes: NonNhsoMappedPttype[];
+  unmapped_notice: string | null;
+  total_cases: number;
+  unsettled_cases: number;
+  total_claimable: number;
+  items: NonNhsoCandidateItem[];
+  journal_entries: SettlementJournalEntry[];
+  is_balanced: boolean;
+}
+
+export const fetchNonNhsoFunds = async (): Promise<NonNhsoFundCatalogItem[]> => {
+  const response = await fetch('/api/receivables/settlement/non-nhso/funds');
+  const json = await response.json();
+  if (!response.ok || !json.success) {
+    throw new Error(json.error || 'ไม่สามารถดึงรายการกองทุนอื่นได้');
+  }
+  return json.data || [];
+};
+
+export const fetchNonNhsoCandidates = async (params: {
+  fundKey: string;
+  startDate: string;
+  endDate: string;
+  patientType?: 'ALL' | 'OPD' | 'IPD';
+  pttypeFilter?: string;
+  search?: string;
+  limit?: number;
+}): Promise<NonNhsoCandidateResult> => {
+  const query = new URLSearchParams({
+    fundKey: params.fundKey,
+    startDate: params.startDate,
+    endDate: params.endDate,
+  });
+  if (params.patientType) query.set('patientType', params.patientType);
+  if (params.pttypeFilter) query.set('pttypeFilter', params.pttypeFilter);
+  if (params.search) query.set('search', params.search);
+  if (params.limit) query.set('limit', String(params.limit));
+
+  const response = await fetch(`/api/receivables/settlement/non-nhso/candidates?${query.toString()}`);
+  const json = await response.json();
+  if (!response.ok || !json.success) {
+    throw new Error(json.error || 'ไม่สามารถดึงลูกหนี้ค้างรับจาก HOSxP ได้');
+  }
+  return json.data;
+};
+
+export const executeNonNhsoSettlement = async (payload: {
+  fund_key: string;
+  reference_doc_no: string;
+  transfer_date: string;
+  bank_account?: string;
+  notes?: string;
+  items: Array<{
+    patient_type: 'OPD' | 'IPD';
+    vn?: string | null;
+    an?: string | null;
+    claimable_amount: number;
+    paid_amount: number;
+    settle_action: 'full' | 'partial' | 'writeoff_diff' | 'bad_debt';
+    external_ref?: string | null;
+    notes?: string | null;
+  }>;
+}) => {
+  const response = await fetch('/api/receivables/settlement/non-nhso/execute', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const json = await response.json();
+  if (!response.ok || !json.success) {
+    throw new Error(json.error || 'บันทึกตัดลูกหนี้กองทุนอื่นไม่สำเร็จ');
+  }
+  return json.data;
+};
+
+export const voidSettlementBatch = async (id: number, reason: string) => {
+  const response = await fetch(`/api/receivables/settlement/void/${id}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason }),
+  });
+  const json = await response.json();
+  if (!response.ok || !json.success) {
+    throw new Error(json.error || 'ยกเลิกใบสำคัญตัดลูกหนี้ไม่สำเร็จ');
+  }
+  return json.data;
+};
+
+export interface NonNhsoAgingRow {
+  key: string;
+  label: string;
+  icon?: string;
+  debtor_codes: string[];
+  total_cases: number;
+  open_cases: number;
+  settled_cases: number;
+  total_billed: number;
+  total_settled: number;
+  total_remaining: number;
+  bucket_0_30: number;
+  bucket_31_60: number;
+  bucket_61_90: number;
+  bucket_91_180: number;
+  bucket_over_180: number;
+}
+
+export interface NonNhsoAgingSummaryResult {
+  start_date: string;
+  end_date: string;
+  as_of_date: string;
+  totals: {
+    total_cases: number;
+    open_cases: number;
+    settled_cases: number;
+    total_billed: number;
+    total_settled: number;
+    total_remaining: number;
+    bucket_0_30: number;
+    bucket_31_60: number;
+    bucket_61_90: number;
+    bucket_91_180: number;
+    bucket_over_180: number;
+  };
+  by_fund: NonNhsoAgingRow[];
+  by_account: NonNhsoAgingRow[];
+}
+
+export const fetchNonNhsoAgingSummary = async (params?: {
+  startDate?: string;
+  endDate?: string;
+  asOfDate?: string;
+}): Promise<NonNhsoAgingSummaryResult> => {
+  const query = new URLSearchParams();
+  if (params?.startDate) query.set('startDate', params.startDate);
+  if (params?.endDate) query.set('endDate', params.endDate);
+  if (params?.asOfDate) query.set('asOfDate', params.asOfDate);
+  const response = await fetch(`/api/receivables/settlement/non-nhso/aging?${query.toString()}`);
+  const json = await response.json();
+  if (!response.ok || !json.success) {
+    throw new Error(json.error || 'ไม่สามารถดึงรายงานอายุหนี้กองทุนอื่นได้');
   }
   return json.data;
 };

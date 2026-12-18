@@ -5,6 +5,11 @@ import {
   executeSettlement,
   getSettlementHistory,
   getSettlementVoucher,
+  getNonNhsoFundsCatalog,
+  getNonNhsoHosxpCandidates,
+  executeNonNhsoSettlement,
+  voidSettlementBatch,
+  getNonNhsoAgingSummary,
 } from '../receivableSettlementService.js';
 
 export const receivableSettlementRouter = Router();
@@ -86,6 +91,108 @@ receivableSettlementRouter.get('/voucher/:id', async (req, res) => {
     return res.status(500).json({
       success: false,
       error: error instanceof Error ? error.message : 'ไม่สามารถดึงข้อมูลใบสำคัญได้',
+    });
+  }
+});
+
+// GET /api/receivables/settlement/non-nhso/funds
+receivableSettlementRouter.get('/non-nhso/funds', (_req, res) => {
+  try {
+    const funds = getNonNhsoFundsCatalog();
+    return res.json({ success: true, data: funds });
+  } catch (error) {
+    console.error('Error fetching non-NHSO funds catalog:', error);
+    return res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ไม่สามารถดึงรายการกองทุนอื่นได้',
+    });
+  }
+});
+
+// GET /api/receivables/settlement/non-nhso/candidates
+receivableSettlementRouter.get('/non-nhso/candidates', async (req, res) => {
+  try {
+    const fundKey = String(req.query.fundKey || '').trim();
+    const startDate = String(req.query.startDate || '').trim();
+    const endDate = String(req.query.endDate || '').trim();
+    const patientType = String(req.query.patientType || 'ALL').trim().toUpperCase() as 'ALL' | 'OPD' | 'IPD';
+    const pttypeFilter = req.query.pttypeFilter ? String(req.query.pttypeFilter).trim() : undefined;
+    const search = req.query.search ? String(req.query.search).trim() : undefined;
+    const limit = req.query.limit ? Number(req.query.limit) : undefined;
+
+    if (!fundKey || !startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        error: 'กรุณาระบุ fundKey, startDate และ endDate',
+      });
+    }
+
+    const data = await getNonNhsoHosxpCandidates({
+      fundKey,
+      startDate,
+      endDate,
+      patientType,
+      pttypeFilter,
+      search,
+      limit,
+    });
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error('Error fetching non-NHSO candidates:', error);
+    const status = error instanceof Error && /ไม่พบกองทุน|ช่วงวันที่ไม่ถูกต้อง/.test(error.message) ? 400 : 500;
+    return res.status(status).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ไม่สามารถดึงรายการลูกหนี้จาก HOSxP ได้',
+    });
+  }
+});
+
+// POST /api/receivables/settlement/non-nhso/execute
+receivableSettlementRouter.post('/non-nhso/execute', async (req, res) => {
+  try {
+    const actor = (req as Request & { authUser?: { id: number; username: string } }).authUser;
+    if (!actor) return res.status(401).json({ success: false, error: 'กรุณาเข้าสู่ระบบ' });
+    const result = await executeNonNhsoSettlement(req.body || {}, actor.username);
+    return res.json({ success: true, data: result });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'บันทึกตัดลูกหนี้กองทุนอื่นไม่สำเร็จ',
+    });
+  }
+});
+
+// POST /api/receivables/settlement/void/:id
+receivableSettlementRouter.post('/void/:id', async (req, res) => {
+  try {
+    const actor = (req as Request & { authUser?: { id: number; username: string } }).authUser;
+    if (!actor) return res.status(401).json({ success: false, error: 'กรุณาเข้าสู่ระบบ' });
+    const id = Number(req.params.id);
+    const reason = String(req.body?.reason || '').trim();
+    const result = await voidSettlementBatch(id, reason, actor.username);
+    return res.json({ success: true, data: result });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ยกเลิกใบสำคัญตัดลูกหนี้ไม่สำเร็จ',
+    });
+  }
+});
+
+// GET /api/receivables/settlement/non-nhso/aging
+receivableSettlementRouter.get('/non-nhso/aging', async (req, res) => {
+  try {
+    const startDate = req.query.startDate ? String(req.query.startDate).trim() : undefined;
+    const endDate = req.query.endDate ? String(req.query.endDate).trim() : undefined;
+    const asOfDate = req.query.asOfDate ? String(req.query.asOfDate).trim() : undefined;
+    const data = await getNonNhsoAgingSummary({ startDate, endDate, asOfDate });
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error('Error fetching non-NHSO aging summary:', error);
+    const status = error instanceof Error && /ไม่ถูกต้อง/.test(error.message) ? 400 : 500;
+    return res.status(status).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ไม่สามารถคำนวณอายุหนี้กองทุนอื่นได้',
     });
   }
 });

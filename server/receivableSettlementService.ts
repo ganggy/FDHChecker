@@ -1,6 +1,13 @@
 import { getRepstmConnection, getUTFConnection } from './db/connection.js';
 import { ensureRepstmTables } from './db/schema.js';
 import { RECEIVABLE_RIGHT_MAPPINGS, type ReceivableRightMapping } from './receivableMapping.js';
+import {
+  NON_NHSO_FUND_CATALOG,
+  getNonNhsoFundByKey,
+  getOfficialDebtorAccountName,
+  resolveFundMappings,
+  type NonNhsoFundDefinition,
+} from './nonNhsoFundCatalog.js';
 import businessRules from './config/business_rules.json';
 import { readHospitalIdentity } from './siteProfile.js';
 import type { PoolConnection } from 'mysql2/promise';
@@ -122,26 +129,92 @@ export const classifyMatchLevel = (item: {
 
 const BANK_ACCOUNT = { code: '1101010104.101', name: 'เงินฝากธนาคารในงบประมาณ/เงินบำรุง' };
 const DISALLOWANCE_ACCOUNT = { code: '5103010102.101', name: 'ค่ารักษาพยาบาลต่ำกว่าเกณฑ์/ส่วนลดจ่าย' };
+const BAD_DEBT_ACCOUNT = { code: '5104010101.101', name: 'ค่าเผื่อหนี้สงสัยจะสูญ/ตัดจำหน่ายหนี้สูญ' };
 const OVERPAY_ACCOUNT = { code: '4301020105.101', name: 'รายได้ค่ารักษาพยาบาลสูงกว่าเกณฑ์/เงินชดเชยเพิ่ม' };
 
 /** สร้างรายการบัญชีชุดเดียวกันทั้งหน้าพรีวิวและตอนบันทึก โดยเครดิตลูกหนี้แยกตามรหัสบัญชีจาก mapping สิทธิ์ */
-export const buildSettlementJournal = (items: Array<{ debtor_code?: string | null; claimable_amount: number; paid_amount: number; diff_amount: number }>) => {
+export const buildSettlementJournal = (
+  items: Array<{
+    debtor_code?: string | null;
+    claimable_amount: number;
+    paid_amount: number;
+    diff_amount: number;
+    settle_action?: string;
+  }>
+) => {
   const round = (value: number) => Number(value.toFixed(2));
-  let received = 0; let disallowance = 0; let overpay = 0;
+  let received = 0;
+  let disallowance = 0;
+  let badDebt = 0;
+  let overpay = 0;
   const byDebtor = new Map<string, number>();
+
   for (const item of items) {
-    received += Number(item.paid_amount || 0);
-    const diff = Number(item.diff_amount || 0);
-    if (diff < 0) disallowance += Math.abs(diff); else if (diff > 0) overpay += diff;
+    const paid = Number(item.paid_amount || 0);
+    const claimable = Number(item.claimable_amount || 0);
+    const action = item.settle_action || 'full';
     const code = String(item.debtor_code || '');
-    byDebtor.set(code, (byDebtor.get(code) || 0) + Number(item.claimable_amount || 0));
+
+    received += paid;
+
+    if (action === 'partial') {
+      // รับชำระบางส่วน: ตัดลูกหนี้เฉพาะยอดที่ได้รับจริง คงเหลือค้างในบัญชีลูกหนี้ต่อ
+      byDebtor.set(code, (byDebtor.get(code) || 0) + paid);
+      continue;
+    }
+
+    const diff = Number(item.diff_amount || 0);
+    if (diff < 0) {
+      if (action === 'bad_debt') {
+        badDebt += Math.abs(diff);
+      } else {
+        disallowance += Math.abs(diff);
+      }
+    } else if (diff > 0) {
+      overpay += diff;
+    }
+
+    byDebtor.set(code, (byDebtor.get(code) || 0) + claimable);
   }
-  const entries: SettlementJournalEntry[] = [{ type: 'DEBIT', account_code: BANK_ACCOUNT.code, account_name: BANK_ACCOUNT.name, amount: round(received) }];
-  if (round(disallowance) > 0) entries.push({ type: 'DEBIT', account_code: DISALLOWANCE_ACCOUNT.code, account_name: DISALLOWANCE_ACCOUNT.name, amount: round(disallowance) });
+
+  const entries: SettlementJournalEntry[] = [
+    { type: 'DEBIT', account_code: BANK_ACCOUNT.code, account_name: BANK_ACCOUNT.name, amount: round(received) },
+  ];
+  if (round(disallowance) > 0) {
+    entries.push({
+      type: 'DEBIT',
+      account_code: DISALLOWANCE_ACCOUNT.code,
+      account_name: DISALLOWANCE_ACCOUNT.name,
+      amount: round(disallowance),
+    });
+  }
+  if (round(badDebt) > 0) {
+    entries.push({
+      type: 'DEBIT',
+      account_code: BAD_DEBT_ACCOUNT.code,
+      account_name: BAD_DEBT_ACCOUNT.name,
+      amount: round(badDebt),
+    });
+  }
+
   for (const [code, amount] of byDebtor) {
-    entries.push({ type: 'CREDIT', account_code: code, account_name: code ? 'ลูกหนี้ตาม mapping สิทธิ์' : 'ยังไม่ยืนยันบัญชีลูกหนี้', amount: round(amount) });
+    const officialName = getOfficialDebtorAccountName(code);
+    entries.push({
+      type: 'CREDIT',
+      account_code: code,
+      account_name: officialName || (code ? 'ลูกหนี้ตาม mapping สิทธิ์' : 'ยังไม่ยืนยันบัญชีลูกหนี้'),
+      amount: round(amount),
+    });
   }
-  if (round(overpay) > 0) entries.push({ type: 'CREDIT', account_code: OVERPAY_ACCOUNT.code, account_name: OVERPAY_ACCOUNT.name, amount: round(overpay) });
+  if (round(overpay) > 0) {
+    entries.push({
+      type: 'CREDIT',
+      account_code: OVERPAY_ACCOUNT.code,
+      account_name: OVERPAY_ACCOUNT.name,
+      amount: round(overpay),
+    });
+  }
+
   const debit = entries.filter(e => e.type === 'DEBIT').reduce((s, e) => s + e.amount, 0);
   const credit = entries.filter(e => e.type === 'CREDIT').reduce((s, e) => s + e.amount, 0);
   return { entries, isBalanced: Math.abs(debit - credit) < 0.05 };
@@ -247,7 +320,8 @@ export const getStatementSettlementCandidates = async (
     const [settledRows] = await connection.query(
       `SELECT i.statement_record_id, b.settlement_no FROM receivable_settlement_item i
        JOIN receivable_settlement_batch b ON b.id = i.settlement_batch_id
-       WHERE i.statement_record_id IN (${rows.map(() => '?').join(',')})`,
+       WHERE i.statement_record_id IN (${rows.map(() => '?').join(',')})
+         AND COALESCE(b.status, 'ACTIVE') != 'VOIDED'`,
       rows.map(r => Number(r.id))
     );
     for (const s of (settledRows as any[]) || []) settledMap.set(Number(s.statement_record_id), String(s.settlement_no || ''));
@@ -396,7 +470,7 @@ export const executeSettlement = async (payload: ExecuteSettlementPayload, actor
       return { ...candidate, statement_record_id: candidate.id, pttype: candidate.maininscl, hipdata_code: candidate.maininscl, error_code: candidate.errorcode, settle_action: action, notes: String(request.notes || '').slice(0,255) };
     });
     const [priorRows] = await connection.query(
-      "SELECT b.id AS batch_id, b.settlement_no, DATE_FORMAT(b.transfer_date, '%Y-%m-%d') AS transfer_date, b.payer_type, b.bank_account, b.total_claimable, b.total_received, b.total_diff, i.statement_record_id FROM receivable_settlement_item i JOIN receivable_settlement_batch b ON b.id = i.settlement_batch_id WHERE i.statement_record_id IN (" + ids.map(() => '?').join(',') + ')', ids);
+      "SELECT b.id AS batch_id, b.settlement_no, DATE_FORMAT(b.transfer_date, '%Y-%m-%d') AS transfer_date, b.payer_type, b.bank_account, b.total_claimable, b.total_received, b.total_diff, i.statement_record_id FROM receivable_settlement_item i JOIN receivable_settlement_batch b ON b.id = i.settlement_batch_id WHERE i.statement_record_id IN (" + ids.map(() => '?').join(',') + ") AND COALESCE(b.status, 'ACTIVE') != 'VOIDED'", ids);
     const prior = priorRows as Array<Record<string, unknown>>;
     if (prior.length) {
       const first = prior[0];
@@ -549,6 +623,10 @@ export const getSettlementHistory = async (limit = 50) => {
        item_count,
        created_by,
        notes,
+       COALESCE(status, 'ACTIVE') AS status,
+       voided_by,
+       DATE_FORMAT(voided_at, '%Y-%m-%d %H:%i') AS voided_at,
+       void_reason,
        DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_at
      FROM receivable_settlement_batch
      ORDER BY id DESC
@@ -584,6 +662,10 @@ export const getSettlementVoucher = async (batchId: number) => {
        created_by,
        notes,
        journal_payload,
+       COALESCE(status, 'ACTIVE') AS status,
+       voided_by,
+       DATE_FORMAT(voided_at, '%Y-%m-%d %H:%i') AS voided_at,
+       void_reason,
        DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_at
      FROM receivable_settlement_batch
      WHERE id = ?`,
@@ -656,4 +738,1256 @@ export const getSettlementVoucher = async (batchId: number) => {
   } finally {
     connection.release();
   }
+};
+
+// ==========================================
+// Non-NHSO Receivable Settlement (กองทุนอื่นที่ไม่ผ่าน สปสช.)
+// ==========================================
+
+export interface NonNhsoMappedPttype {
+  hosxp_code: string;
+  hosxp_name: string;
+  hipdata_code: string;
+  debtor_opd: string;
+  debtor_ipd: string;
+}
+
+export interface NonNhsoFundCatalogItem extends NonNhsoFundDefinition {
+  mapped_pttypes: NonNhsoMappedPttype[];
+}
+
+export interface NonNhsoCandidateItem {
+  visit_key: string;
+  patient_type: 'OPD' | 'IPD';
+  vn: string | null;
+  an: string | null;
+  hn: string;
+  cid: string | null;
+  patient_name: string;
+  service_date: string;
+  pttype: string;
+  pttype_name: string;
+  hipdata_code: string;
+  debtor_code: string;
+  debtor_name: string;
+  revenue_code: string;
+  total_income: number;
+  patient_paid_amount: number;
+  claimable_amount: number;
+  mapping_known: boolean;
+  already_settled: boolean;
+  partial_settled: boolean;
+  remaining_amount: number;
+  settled_no: string | null;
+  already_settled_amount: number;
+  advisory_note: string | null;
+}
+
+export interface NonNhsoCandidateResult {
+  fund: NonNhsoFundDefinition;
+  matched_pttypes: NonNhsoMappedPttype[];
+  unmapped_notice: string | null;
+  total_cases: number;
+  unsettled_cases: number;
+  total_claimable: number;
+  items: NonNhsoCandidateItem[];
+  journal_entries: SettlementJournalEntry[];
+  is_balanced: boolean;
+}
+
+export interface ExecuteNonNhsoSettlementPayload {
+  fund_key: string;
+  reference_doc_no: string;
+  transfer_date: string;
+  bank_account?: string;
+  notes?: string;
+  items: Array<{
+    patient_type: 'OPD' | 'IPD';
+    vn?: string | null;
+    an?: string | null;
+    claimable_amount: number;
+    paid_amount: number;
+    settle_action: 'full' | 'partial' | 'writeoff_diff' | 'bad_debt';
+    external_ref?: string | null;
+    notes?: string | null;
+  }>;
+}
+
+const isValidIsoDate = (value: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && new Date(value).toISOString().slice(0, 10) === value;
+};
+
+const toMappedPttypes = (mappings: ReceivableRightMapping[]): NonNhsoMappedPttype[] =>
+  mappings.map((m) => ({
+    hosxp_code: m.hosxp_code,
+    hosxp_name: m.hosxp_name,
+    hipdata_code: m.hipdata_code,
+    debtor_opd: m.debtor_opd,
+    debtor_ipd: m.debtor_ipd,
+  }));
+
+export const getNonNhsoFundsCatalog = (): NonNhsoFundCatalogItem[] => {
+  return NON_NHSO_FUND_CATALOG.map((fund) => ({
+    ...fund,
+    mapped_pttypes: toMappedPttypes(resolveFundMappings(fund.key, RECEIVABLE_RIGHT_MAPPINGS)),
+  }));
+};
+
+export const getNonNhsoHosxpCandidates = async (params: {
+  fundKey: string;
+  startDate: string;
+  endDate: string;
+  patientType?: 'ALL' | 'OPD' | 'IPD';
+  pttypeFilter?: string;
+  search?: string;
+  limit?: number;
+}): Promise<NonNhsoCandidateResult> => {
+  const fund = getNonNhsoFundByKey(params.fundKey);
+  if (!fund) {
+    throw new Error('ไม่พบกองทุนที่ระบุในระบบ');
+  }
+  const startDate = String(params.startDate || '').slice(0, 10);
+  const endDate = String(params.endDate || '').slice(0, 10);
+  if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) {
+    throw new Error('ช่วงวันที่ไม่ถูกต้อง (รูปแบบ YYYY-MM-DD)');
+  }
+
+  const allFundMappings = resolveFundMappings(fund.key, RECEIVABLE_RIGHT_MAPPINGS);
+  const pttypeFilter = String(params.pttypeFilter || '').trim();
+  const effectiveMappings = pttypeFilter
+    ? allFundMappings.filter((m) => m.hosxp_code === pttypeFilter)
+    : allFundMappings;
+
+  if (effectiveMappings.length === 0) {
+    return {
+      fund,
+      matched_pttypes: toMappedPttypes(allFundMappings),
+      unmapped_notice: pttypeFilter
+        ? `รหัสสิทธิ ${pttypeFilter} ไม่ได้อยู่ในผังสิทธิของกองทุน ${fund.shortName}`
+        : `ยังไม่พบการจับคู่รหัสสิทธิ (pttype) ของ HOSxP สำหรับกองทุน ${fund.shortName} กรุณาตรวจสอบที่หน้าตั้งค่าผังลูกหนี้สิทธิ`,
+      total_cases: 0,
+      unsettled_cases: 0,
+      total_claimable: 0,
+      items: [],
+      journal_entries: [],
+      is_balanced: true,
+    };
+  }
+
+  const pttypeCodes = effectiveMappings.map((m) => m.hosxp_code);
+  const patientType = (String(params.patientType || 'ALL').toUpperCase()) as 'ALL' | 'OPD' | 'IPD';
+  const search = String(params.search || '').trim();
+  const safeLimit = Math.min(Math.max(Number(params.limit || 500), 1), 2000);
+  const pttypePlaceholders = pttypeCodes.map(() => '?').join(',');
+
+  const hosxpConnection = await getUTFConnection();
+  const rawRecords: Array<{
+    patient_type: 'OPD' | 'IPD';
+    vn: string | null;
+    an: string | null;
+    hn: string;
+    cid: string | null;
+    patient_name: string;
+    service_date: string;
+    pttype: string;
+    pttype_name: string;
+    income: number;
+    rcpt_money: number;
+    claimable_amount: number;
+  }> = [];
+
+  try {
+    if (patientType === 'ALL' || patientType === 'OPD') {
+      const opdParams: unknown[] = [startDate, endDate, ...pttypeCodes];
+      let opdSearchSql = '';
+      if (search) {
+        const like = `%${search}%`;
+        opdSearchSql = ` AND (o.hn LIKE ? OR o.vn LIKE ? OR COALESCE(p.cid, '') LIKE ? OR CONCAT(COALESCE(p.pname,''), COALESCE(p.fname,''), ' ', COALESCE(p.lname,'')) LIKE ?)`;
+        opdParams.push(like, like, like, like);
+      }
+      opdParams.push(safeLimit);
+
+      const [opdRows] = await hosxpConnection.query(
+        `SELECT
+           o.vn,
+           o.hn,
+           p.cid,
+           TRIM(CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, ''))) AS patient_name,
+           DATE_FORMAT(o.vstdate, '%Y-%m-%d') AS service_date,
+           o.pttype,
+           COALESCE(pt.name, '') AS pttype_name,
+           COALESCE(v.income, 0) AS income,
+           COALESCE(v.rcpt_money, 0) AS rcpt_money,
+           GREATEST(COALESCE(v.income, 0) - COALESCE(v.rcpt_money, 0), 0) AS claimable_amount
+         FROM ovst o
+         JOIN vn_stat v ON v.vn = o.vn
+         LEFT JOIN patient p ON p.hn = o.hn
+         LEFT JOIN pttype pt ON pt.pttype = o.pttype
+         WHERE o.vstdate BETWEEN ? AND ?
+           AND o.pttype IN (${pttypePlaceholders})
+           AND (COALESCE(v.income, 0) - COALESCE(v.rcpt_money, 0)) > 0
+           ${opdSearchSql}
+         ORDER BY o.vstdate DESC, o.vn DESC
+         LIMIT ?`,
+        opdParams
+      );
+
+      for (const r of (Array.isArray(opdRows) ? opdRows : []) as Record<string, unknown>[]) {
+        rawRecords.push({
+          patient_type: 'OPD',
+          vn: r.vn ? String(r.vn).trim() : null,
+          an: null,
+          hn: String(r.hn || '').trim(),
+          cid: r.cid ? String(r.cid).trim() : null,
+          patient_name: String(r.patient_name || '').trim(),
+          service_date: String(r.service_date || ''),
+          pttype: String(r.pttype || '').trim(),
+          pttype_name: String(r.pttype_name || '').trim(),
+          income: Number(Number(r.income || 0).toFixed(2)),
+          rcpt_money: Number(Number(r.rcpt_money || 0).toFixed(2)),
+          claimable_amount: Number(Number(r.claimable_amount || 0).toFixed(2)),
+        });
+      }
+    }
+
+    if (patientType === 'ALL' || patientType === 'IPD') {
+      const ipdParams: unknown[] = [startDate, endDate, ...pttypeCodes];
+      let ipdSearchSql = '';
+      if (search) {
+        const like = `%${search}%`;
+        ipdSearchSql = ` AND (i.hn LIKE ? OR i.an LIKE ? OR COALESCE(i.vn, '') LIKE ? OR COALESCE(p.cid, '') LIKE ? OR CONCAT(COALESCE(p.pname,''), COALESCE(p.fname,''), ' ', COALESCE(p.lname,'')) LIKE ?)`;
+        ipdParams.push(like, like, like, like, like);
+      }
+      ipdParams.push(safeLimit);
+
+      const [ipdRows] = await hosxpConnection.query(
+        `SELECT
+           i.an,
+           i.vn,
+           i.hn,
+           p.cid,
+           TRIM(CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, ''))) AS patient_name,
+           DATE_FORMAT(COALESCE(i.dchdate, i.regdate), '%Y-%m-%d') AS service_date,
+           i.pttype,
+           COALESCE(pt.name, '') AS pttype_name,
+           COALESCE(a.income, 0) AS income,
+           COALESCE(a.rcpt_money, 0) AS rcpt_money,
+           GREATEST(COALESCE(a.income, 0) - COALESCE(a.rcpt_money, 0), 0) AS claimable_amount
+         FROM ipt i
+         JOIN an_stat a ON a.an = i.an
+         LEFT JOIN patient p ON p.hn = i.hn
+         LEFT JOIN pttype pt ON pt.pttype = i.pttype
+         WHERE COALESCE(i.dchdate, i.regdate) BETWEEN ? AND ?
+           AND i.pttype IN (${pttypePlaceholders})
+           AND (COALESCE(a.income, 0) - COALESCE(a.rcpt_money, 0)) > 0
+           ${ipdSearchSql}
+         ORDER BY COALESCE(i.dchdate, i.regdate) DESC, i.an DESC
+         LIMIT ?`,
+        ipdParams
+      );
+
+      for (const r of (Array.isArray(ipdRows) ? ipdRows : []) as Record<string, unknown>[]) {
+        rawRecords.push({
+          patient_type: 'IPD',
+          vn: r.vn ? String(r.vn).trim() : null,
+          an: r.an ? String(r.an).trim() : null,
+          hn: String(r.hn || '').trim(),
+          cid: r.cid ? String(r.cid).trim() : null,
+          patient_name: String(r.patient_name || '').trim(),
+          service_date: String(r.service_date || ''),
+          pttype: String(r.pttype || '').trim(),
+          pttype_name: String(r.pttype_name || '').trim(),
+          income: Number(Number(r.income || 0).toFixed(2)),
+          rcpt_money: Number(Number(r.rcpt_money || 0).toFixed(2)),
+          claimable_amount: Number(Number(r.claimable_amount || 0).toFixed(2)),
+        });
+      }
+    }
+  } finally {
+    hosxpConnection.release();
+  }
+
+  rawRecords.sort((a, b) => b.service_date.localeCompare(a.service_date));
+  const limitedRecords = rawRecords.slice(0, safeLimit);
+
+  const opdVns = limitedRecords.filter((r) => r.patient_type === 'OPD' && r.vn).map((r) => r.vn as string);
+  const ipdAns = limitedRecords.filter((r) => r.patient_type === 'IPD' && r.an).map((r) => r.an as string);
+
+  const settledMap = new Map<string, { settlementNos: string[]; paidSum: number; hasNonPartial: boolean }>();
+  if (opdVns.length > 0 || ipdAns.length > 0) {
+    const repstmConnection = await getRepstmConnection();
+    try {
+      await ensureRepstmTables();
+      const conditions: string[] = [];
+      const queryParams: unknown[] = [];
+      if (opdVns.length > 0) {
+        conditions.push(`(i.patient_type = 'OPD' AND i.vn IN (${opdVns.map(() => '?').join(',')}))`);
+        queryParams.push(...opdVns);
+      }
+      if (ipdAns.length > 0) {
+        conditions.push(`(i.patient_type = 'IPD' AND i.an IN (${ipdAns.map(() => '?').join(',')}))`);
+        queryParams.push(...ipdAns);
+      }
+      const [settledRows] = await repstmConnection.query(
+        `SELECT i.patient_type, i.vn, i.an, i.paid_amount, i.settle_action, b.settlement_no
+         FROM receivable_settlement_item i
+         JOIN receivable_settlement_batch b ON b.id = i.settlement_batch_id
+         WHERE (${conditions.join(' OR ')})
+           AND COALESCE(b.status, 'ACTIVE') != 'VOIDED'`,
+        queryParams
+      );
+      for (const s of (Array.isArray(settledRows) ? settledRows : []) as Record<string, unknown>[]) {
+        const pType = String(s.patient_type || '').toUpperCase() === 'IPD' ? 'IPD' : 'OPD';
+        const visitId = pType === 'IPD' ? String(s.an || '').trim() : String(s.vn || '').trim();
+        if (!visitId) continue;
+        const key = `${pType}:${visitId}`;
+        const prev = settledMap.get(key) || { settlementNos: [], paidSum: 0, hasNonPartial: false };
+        const stlNo = String(s.settlement_no || '').trim();
+        if (stlNo && !prev.settlementNos.includes(stlNo)) prev.settlementNos.push(stlNo);
+        prev.paidSum = Number((prev.paidSum + Number(s.paid_amount || 0)).toFixed(2));
+        if (String(s.settle_action || 'full') !== 'partial') prev.hasNonPartial = true;
+        settledMap.set(key, prev);
+      }
+    } finally {
+      repstmConnection.release();
+    }
+  }
+
+  let totalClaimable = 0;
+  let unsettledCases = 0;
+
+  const items: NonNhsoCandidateItem[] = limitedRecords.map((r) => {
+    const isIpd = r.patient_type === 'IPD';
+    const mapping = findRightMapping(undefined, r.pttype);
+    const debtorCode = isIpd ? (mapping?.debtor_ipd || '') : (mapping?.debtor_opd || '');
+    const revenueCode = isIpd ? (mapping?.revenue_ipd || '') : (mapping?.revenue_opd || '');
+    const debtorName = getOfficialDebtorAccountName(debtorCode) || (mapping?.finance_name || '');
+    const visitKey = `${r.patient_type}:${isIpd ? (r.an || '') : (r.vn || '')}`;
+    const settled = settledMap.get(visitKey);
+    const paidSum = settled ? settled.paidSum : 0;
+    const hasFinal = Boolean(settled && (settled.hasNonPartial || paidSum >= r.claimable_amount - 0.01));
+    const partialSettled = Boolean(settled && !hasFinal && paidSum > 0);
+    const remainingAmount = hasFinal
+      ? 0
+      : Number(Math.max(0, r.claimable_amount - paidSum).toFixed(2));
+
+    if (!hasFinal) {
+      unsettledCases += 1;
+      totalClaimable += remainingAmount;
+    }
+
+    const advisoryNote =
+      fund.maxPerCaseAmount && r.claimable_amount > fund.maxPerCaseAmount
+        ? `ยอดตั้งหนี้เกินเพดาน ${fund.maxPerCaseAmount.toLocaleString('th-TH')} บาท/ครั้ง/ปี`
+        : null;
+
+    return {
+      visit_key: visitKey,
+      patient_type: r.patient_type,
+      vn: r.vn,
+      an: r.an,
+      hn: r.hn,
+      cid: r.cid,
+      patient_name: r.patient_name,
+      service_date: r.service_date,
+      pttype: r.pttype,
+      pttype_name: r.pttype_name || mapping?.hosxp_name || '',
+      hipdata_code: mapping?.hipdata_code || '',
+      debtor_code: debtorCode,
+      debtor_name: debtorName,
+      revenue_code: revenueCode,
+      total_income: r.income,
+      patient_paid_amount: r.rcpt_money,
+      claimable_amount: r.claimable_amount,
+      mapping_known: Boolean(debtorCode && revenueCode),
+      already_settled: hasFinal,
+      partial_settled: partialSettled,
+      remaining_amount: remainingAmount,
+      settled_no: settled ? settled.settlementNos.join(', ') : null,
+      already_settled_amount: paidSum,
+      advisory_note: advisoryNote,
+    };
+  });
+
+  const unsettledPreviewItems = items
+    .filter((item) => !item.already_settled && item.mapping_known)
+    .map((item) => ({
+      debtor_code: item.debtor_code,
+      claimable_amount: item.remaining_amount,
+      paid_amount: item.remaining_amount,
+      diff_amount: 0,
+      settle_action: 'full',
+    }));
+  const { entries: journalEntries, isBalanced } = buildSettlementJournal(unsettledPreviewItems);
+
+  return {
+    fund,
+    matched_pttypes: toMappedPttypes(allFundMappings),
+    unmapped_notice: null,
+    total_cases: items.length,
+    unsettled_cases: unsettledCases,
+    total_claimable: Number(totalClaimable.toFixed(2)),
+    items,
+    journal_entries: journalEntries,
+    is_balanced: isBalanced,
+  };
+};
+
+export function validateNonNhsoSettlementPayload(payload: ExecuteNonNhsoSettlementPayload) {
+  const fund = getNonNhsoFundByKey(payload.fund_key);
+  if (!fund) {
+    throw new Error('กองทุนที่ระบุไม่ถูกต้อง');
+  }
+  const referenceDocNo = String(payload.reference_doc_no || '').trim();
+  if (!referenceDocNo || referenceDocNo.length > 128) {
+    throw new Error('กรุณาระบุเลขที่เอกสารอ้างอิง / ใบแจ้งหนี้ / Statement (ไม่เกิน 128 ตัวอักษร)');
+  }
+  const transferDate = String(payload.transfer_date || '').slice(0, 10);
+  if (!isValidIsoDate(transferDate)) {
+    throw new Error('วันที่โอนเงินไม่ถูกต้อง (รูปแบบ YYYY-MM-DD)');
+  }
+  const requests = Array.isArray(payload.items) ? payload.items : [];
+  if (!requests.length) {
+    throw new Error('กรุณาเลือกรายการที่ต้องการตัดลูกหนี้อย่างน้อย 1 รายการ');
+  }
+  if (requests.length > 2000) {
+    throw new Error('บันทึกได้ครั้งละไม่เกิน 2,000 รายการ');
+  }
+
+  const seenKeys = new Set<string>();
+  const normalizedItems = requests.map((item) => {
+    const patientType = String(item.patient_type || '').toUpperCase();
+    if (patientType !== 'OPD' && patientType !== 'IPD') {
+      throw new Error('ประเภทผู้ป่วยต้องเป็น OPD หรือ IPD');
+    }
+    const vn = item.vn ? String(item.vn).trim() : '';
+    const an = item.an ? String(item.an).trim() : '';
+    const visitId = patientType === 'IPD' ? an : vn;
+    if (!visitId) {
+      throw new Error(`ไม่พบเลขที่ ${patientType === 'IPD' ? 'AN' : 'VN'} ของรายการตัดลูกหนี้`);
+    }
+    const visitKey = `${patientType}:${visitId}`;
+    if (seenKeys.has(visitKey)) {
+      throw new Error(`พบรายการซ้ำในคำขอ (${visitKey})`);
+    }
+    seenKeys.add(visitKey);
+
+    const claimable = Number(item.claimable_amount);
+    const paid = Number(item.paid_amount);
+    if (!Number.isFinite(claimable) || claimable < 0 || !Number.isFinite(paid) || paid < 0) {
+      throw new Error('ยอดตั้งหนี้หรือยอดรับโอนจริงไม่ถูกต้อง');
+    }
+    const action = String(item.settle_action || 'full');
+    if (!['full', 'partial', 'writeoff_diff', 'bad_debt'].includes(action)) {
+      throw new Error('รูปแบบการตัดลูกหนี้ไม่ถูกต้อง');
+    }
+
+    return {
+      patient_type: patientType as 'OPD' | 'IPD',
+      vn: vn || null,
+      an: an || null,
+      visit_key: visitKey,
+      claimable_amount: Number(claimable.toFixed(2)),
+      paid_amount: Number(paid.toFixed(2)),
+      settle_action: action as 'full' | 'partial' | 'writeoff_diff' | 'bad_debt',
+      external_ref: item.external_ref ? String(item.external_ref).trim().slice(0, 128) : null,
+      notes: item.notes ? String(item.notes).trim().slice(0, 255) : null,
+    };
+  });
+
+  return { fund, referenceDocNo, transferDate, normalizedItems };
+}
+
+type NonNhsoSettlementDependencies = {
+  getRepstmConnection: typeof getRepstmConnection;
+  getHosxpConnection: typeof getUTFConnection;
+  ensureTables: typeof ensureRepstmTables;
+};
+
+export const executeNonNhsoSettlement = async (
+  payload: ExecuteNonNhsoSettlementPayload,
+  actor = '',
+  dependencies: NonNhsoSettlementDependencies = {
+    getRepstmConnection,
+    getHosxpConnection: getUTFConnection,
+    ensureTables: ensureRepstmTables,
+  }
+) => {
+  const { fund, referenceDocNo, transferDate, normalizedItems } = validateNonNhsoSettlementPayload(payload);
+  if (!actor.trim() || actor.length > 128) {
+    throw new Error('ไม่พบผู้บันทึกจากการเข้าสู่ระบบ');
+  }
+
+  // 1. Re-fetch authoritative visit amounts & pttype from HOSxP
+  const opdVns = normalizedItems.filter((i) => i.patient_type === 'OPD' && i.vn).map((i) => i.vn as string);
+  const ipdAns = normalizedItems.filter((i) => i.patient_type === 'IPD' && i.an).map((i) => i.an as string);
+
+  const hosxpByKey = new Map<
+    string,
+    {
+      patient_type: 'OPD' | 'IPD';
+      vn: string | null;
+      an: string | null;
+      hn: string;
+      cid: string | null;
+      patient_name: string;
+      service_date: string;
+      pttype: string;
+      pttype_name: string;
+      claimable_amount: number;
+    }
+  >();
+
+  const hosxpConnection = await dependencies.getHosxpConnection();
+  try {
+    if (opdVns.length > 0) {
+      const [opdRows] = await hosxpConnection.query(
+        `SELECT
+           o.vn,
+           o.hn,
+           p.cid,
+           TRIM(CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, ''))) AS patient_name,
+           DATE_FORMAT(o.vstdate, '%Y-%m-%d') AS service_date,
+           o.pttype,
+           COALESCE(pt.name, '') AS pttype_name,
+           COALESCE(v.income, 0) AS income,
+           COALESCE(v.rcpt_money, 0) AS rcpt_money
+         FROM ovst o
+         JOIN vn_stat v ON v.vn = o.vn
+         LEFT JOIN patient p ON p.hn = o.hn
+         LEFT JOIN pttype pt ON pt.pttype = o.pttype
+         WHERE o.vn IN (${opdVns.map(() => '?').join(',')})`,
+        opdVns
+      );
+      for (const r of (Array.isArray(opdRows) ? opdRows : []) as Record<string, unknown>[]) {
+        const vn = String(r.vn || '').trim();
+        const claimable = Number(Math.max(0, Number(r.income || 0) - Number(r.rcpt_money || 0)).toFixed(2));
+        hosxpByKey.set(`OPD:${vn}`, {
+          patient_type: 'OPD',
+          vn,
+          an: null,
+          hn: String(r.hn || '').trim(),
+          cid: r.cid ? String(r.cid).trim() : null,
+          patient_name: String(r.patient_name || '').trim(),
+          service_date: String(r.service_date || ''),
+          pttype: String(r.pttype || '').trim(),
+          pttype_name: String(r.pttype_name || '').trim(),
+          claimable_amount: claimable,
+        });
+      }
+    }
+
+    if (ipdAns.length > 0) {
+      const [ipdRows] = await hosxpConnection.query(
+        `SELECT
+           i.an,
+           i.vn,
+           i.hn,
+           p.cid,
+           TRIM(CONCAT(COALESCE(p.pname, ''), COALESCE(p.fname, ''), ' ', COALESCE(p.lname, ''))) AS patient_name,
+           DATE_FORMAT(COALESCE(i.dchdate, i.regdate), '%Y-%m-%d') AS service_date,
+           i.pttype,
+           COALESCE(pt.name, '') AS pttype_name,
+           COALESCE(a.income, 0) AS income,
+           COALESCE(a.rcpt_money, 0) AS rcpt_money
+         FROM ipt i
+         JOIN an_stat a ON a.an = i.an
+         LEFT JOIN patient p ON p.hn = i.hn
+         LEFT JOIN pttype pt ON pt.pttype = i.pttype
+         WHERE i.an IN (${ipdAns.map(() => '?').join(',')})`,
+        ipdAns
+      );
+      for (const r of (Array.isArray(ipdRows) ? ipdRows : []) as Record<string, unknown>[]) {
+        const an = String(r.an || '').trim();
+        const claimable = Number(Math.max(0, Number(r.income || 0) - Number(r.rcpt_money || 0)).toFixed(2));
+        hosxpByKey.set(`IPD:${an}`, {
+          patient_type: 'IPD',
+          vn: r.vn ? String(r.vn).trim() : null,
+          an,
+          hn: String(r.hn || '').trim(),
+          cid: r.cid ? String(r.cid).trim() : null,
+          patient_name: String(r.patient_name || '').trim(),
+          service_date: String(r.service_date || ''),
+          pttype: String(r.pttype || '').trim(),
+          pttype_name: String(r.pttype_name || '').trim(),
+          claimable_amount: claimable,
+        });
+      }
+    }
+  } finally {
+    hosxpConnection.release();
+  }
+
+  const precheckedSources = normalizedItems.map((reqItem) => {
+    const source = hosxpByKey.get(reqItem.visit_key);
+    if (!source) {
+      throw new Error(`ไม่พบข้อมูลรับบริการต้นทางใน HOSxP สำหรับ ${reqItem.visit_key}`);
+    }
+    const mapping = findRightMapping(undefined, source.pttype);
+    const debtorCode = source.patient_type === 'IPD' ? (mapping?.debtor_ipd || '') : (mapping?.debtor_opd || '');
+    const revenueCode = source.patient_type === 'IPD' ? (mapping?.revenue_ipd || '') : (mapping?.revenue_opd || '');
+    if (!debtorCode || !revenueCode) {
+      throw new Error(`ยังยืนยันบัญชีลูกหนี้และรายได้ไม่ได้สำหรับสิทธิ ${source.pttype} กรุณาตรวจ mapping สิทธิ์กับฝ่ายการเงิน`);
+    }
+    return { reqItem, source, mapping, debtorCode, revenueCode };
+  });
+
+  // 2. Lock, verify duplicates/partial installments, and insert into repstm database
+  await dependencies.ensureTables();
+  const connection = await dependencies.getRepstmConnection();
+  let inTransaction = false;
+  let locked = false;
+  const bankAccount = payload.bank_account || 'ธนาคารกรุงไทย (บัญชีเงินบำรุงโรงพยาบาล)';
+
+  try {
+    const [lockRows] = await connection.query("SELECT GET_LOCK('FDH_SETTLEMENT_WRITE', 15) AS acquired");
+    if (Number((lockRows as Array<{ acquired: number }>)[0]?.acquired) !== 1) {
+      throw new Error('มีการบันทึกตัดลูกหนี้อยู่ กรุณาลองใหม่');
+    }
+    locked = true;
+    await connection.beginTransaction();
+    inTransaction = true;
+
+    const priorConditions: string[] = [];
+    const priorParams: unknown[] = [];
+    if (opdVns.length > 0) {
+      priorConditions.push(`(i.patient_type = 'OPD' AND i.vn IN (${opdVns.map(() => '?').join(',')}))`);
+      priorParams.push(...opdVns);
+    }
+    if (ipdAns.length > 0) {
+      priorConditions.push(`(i.patient_type = 'IPD' AND i.an IN (${ipdAns.map(() => '?').join(',')}))`);
+      priorParams.push(...ipdAns);
+    }
+
+    const [priorRows] = await connection.query(
+      `SELECT b.id AS batch_id, b.settlement_no, DATE_FORMAT(b.transfer_date, '%Y-%m-%d') AS transfer_date,
+              b.payer_type, b.statement_no, b.bank_account, b.total_claimable, b.total_received, b.total_diff,
+              i.patient_type, i.vn, i.an, i.paid_amount, i.settle_action
+       FROM receivable_settlement_item i
+       JOIN receivable_settlement_batch b ON b.id = i.settlement_batch_id
+       WHERE (${priorConditions.join(' OR ')})
+         AND COALESCE(b.status, 'ACTIVE') != 'VOIDED'`,
+      priorParams
+    );
+
+    const prior = priorRows as Array<Record<string, unknown>>;
+    if (prior.length > 0) {
+      const priorByBatch = new Map<number, Array<Record<string, unknown>>>();
+      for (const row of prior) {
+        const bId = Number(row.batch_id);
+        const list = priorByBatch.get(bId) || [];
+        list.push(row);
+        priorByBatch.set(bId, list);
+      }
+
+      for (const [bId, bRows] of priorByBatch) {
+        const first = bRows[0];
+        const batchMatchesMeta =
+          first.transfer_date === transferDate &&
+          String(first.payer_type) === fund.key &&
+          String(first.statement_no || '') === referenceDocNo &&
+          String(first.bank_account || '') === bankAccount;
+        if (batchMatchesMeta && bRows.length === normalizedItems.length) {
+          const [allItems] = await connection.query(
+            'SELECT id FROM receivable_settlement_item WHERE settlement_batch_id = ?',
+            [bId]
+          );
+          if ((allItems as unknown[]).length === normalizedItems.length) {
+            await connection.rollback();
+            inTransaction = false;
+            return {
+              success: true,
+              duplicate: true,
+              batch_id: bId,
+              settlement_no: String(first.settlement_no),
+              item_count: normalizedItems.length,
+              total_claimable: Number(first.total_claimable),
+              total_received: Number(first.total_received),
+              total_diff: Number(first.total_diff),
+            };
+          }
+        }
+      }
+    }
+
+    const priorByVisit = new Map<string, Array<{ paid_amount: number; settle_action: string }>>();
+    for (const row of prior) {
+      const pType = String(row.patient_type || '').toUpperCase() === 'IPD' ? 'IPD' : 'OPD';
+      const visitId = pType === 'IPD' ? String(row.an || '').trim() : String(row.vn || '').trim();
+      if (!visitId) continue;
+      const key = `${pType}:${visitId}`;
+      const list = priorByVisit.get(key) || [];
+      list.push({
+        paid_amount: Number(row.paid_amount || 0),
+        settle_action: String(row.settle_action || 'full'),
+      });
+      priorByVisit.set(key, list);
+    }
+
+    const resolvedItems = precheckedSources.map(({ reqItem, source, mapping, debtorCode, revenueCode }) => {
+      const visitPriors = priorByVisit.get(reqItem.visit_key) || [];
+      if (visitPriors.some((p) => p.settle_action !== 'partial')) {
+        throw new Error('มีรายการที่ถูกตัดลูกหนี้แล้ว กรุณาโหลดใหม่');
+      }
+      const priorPaidSum = Number(visitPriors.reduce((s, p) => s + p.paid_amount, 0).toFixed(2));
+      const effectiveRemaining = Number(Math.max(0, source.claimable_amount - priorPaidSum).toFixed(2));
+      if (visitPriors.length > 0 && effectiveRemaining <= 0.005) {
+        throw new Error('มีรายการที่ถูกตัดลูกหนี้ครบตามยอดแล้ว กรุณาโหลดใหม่');
+      }
+      if (Math.abs(reqItem.claimable_amount - effectiveRemaining) > 0.01) {
+        throw new Error(`ยอดตั้งหนี้ต้นทางเปลี่ยนแปลง (${reqItem.visit_key}) กรุณาโหลดข้อมูลใหม่ก่อนบันทึก`);
+      }
+
+      const diffAmount =
+        reqItem.settle_action === 'partial'
+          ? 0
+          : Number((reqItem.paid_amount - effectiveRemaining).toFixed(2));
+
+      const combinedNotes = [
+        reqItem.external_ref ? `Ref:${reqItem.external_ref}` : '',
+        reqItem.notes || '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .slice(0, 255) || null;
+
+      return {
+        patient_type: source.patient_type,
+        vn: source.vn,
+        an: source.an,
+        hn: source.hn,
+        cid: source.cid,
+        patient_name: source.patient_name,
+        service_date: source.service_date,
+        pttype: source.pttype,
+        pttype_name: source.pttype_name || mapping?.hosxp_name || '',
+        hipdata_code: mapping?.hipdata_code || '',
+        debtor_code: debtorCode,
+        revenue_code: revenueCode,
+        claimable_amount: effectiveRemaining,
+        paid_amount: reqItem.paid_amount,
+        diff_amount: diffAmount,
+        settle_action: reqItem.settle_action,
+        error_code: reqItem.external_ref,
+        notes: combinedNotes,
+      };
+    });
+
+    const yymm = transferDate.slice(0, 7).replace('-', '');
+    const [lastRows] = await connection.query(
+      "SELECT MAX(CAST(SUBSTRING_INDEX(settlement_no, '-', -1) AS UNSIGNED)) AS last_no FROM receivable_settlement_batch WHERE settlement_no LIKE ?",
+      [`STL-${yymm}-%`]
+    );
+    const seq = (Number((lastRows as Array<{ last_no: number }>)[0]?.last_no || 0) + 1)
+      .toString()
+      .padStart(4, '0');
+    const settlementNo = `STL-${yymm}-${seq}`;
+
+    let totalClaimable = 0;
+    let totalReceived = 0;
+    let totalDiff = 0;
+    let totalDisallowance = 0;
+    let totalOverpay = 0;
+
+    for (const item of resolvedItems) {
+      totalClaimable += item.claimable_amount;
+      totalReceived += item.paid_amount;
+      totalDiff += item.diff_amount;
+      if (item.diff_amount < 0) totalDisallowance += Math.abs(item.diff_amount);
+      else if (item.diff_amount > 0) totalOverpay += item.diff_amount;
+    }
+
+    totalClaimable = Number(totalClaimable.toFixed(2));
+    totalReceived = Number(totalReceived.toFixed(2));
+    totalDiff = Number(totalDiff.toFixed(2));
+    totalDisallowance = Number(totalDisallowance.toFixed(2));
+    totalOverpay = Number(totalOverpay.toFixed(2));
+
+    const { entries: journalPayload } = buildSettlementJournal(resolvedItems);
+
+    const [batchResult] = await connection.query(
+      `INSERT INTO receivable_settlement_batch (
+         settlement_no, payer_type, statement_no, transfer_date, bank_account,
+         total_claimable, total_received, total_diff, total_disallowance, total_overpay,
+         item_count, created_by, notes, journal_payload
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        settlementNo,
+        fund.key,
+        referenceDocNo,
+        transferDate,
+        bankAccount,
+        totalClaimable,
+        totalReceived,
+        totalDiff,
+        totalDisallowance,
+        totalOverpay,
+        resolvedItems.length,
+        actor,
+        payload.notes || null,
+        JSON.stringify(journalPayload),
+      ]
+    );
+
+    const batchId = (batchResult as any).insertId;
+    const chunkSize = 500;
+    for (let i = 0; i < resolvedItems.length; i += chunkSize) {
+      const chunk = resolvedItems.slice(i, i + chunkSize);
+      const values = chunk.map((item) => [
+        batchId,
+        item.patient_type,
+        item.vn,
+        item.an,
+        item.hn,
+        item.cid,
+        item.patient_name,
+        item.service_date ? String(item.service_date).slice(0, 10) : null,
+        item.pttype,
+        item.pttype_name || null,
+        item.hipdata_code || null,
+        item.debtor_code,
+        item.revenue_code,
+        item.claimable_amount,
+        item.paid_amount,
+        item.diff_amount,
+        item.settle_action,
+        item.error_code || null,
+        null,
+        item.notes,
+      ]);
+
+      await connection.query(
+        `INSERT INTO receivable_settlement_item (
+           settlement_batch_id, patient_type, vn, an, hn, cid, patient_name,
+           service_date, pttype, pttype_name, hipdata_code, debtor_code, revenue_code,
+           claimable_amount, paid_amount, diff_amount, settle_action, error_code,
+           statement_record_id, notes
+         ) VALUES ?`,
+        [values]
+      );
+    }
+
+    await connection.commit();
+    inTransaction = false;
+    return {
+      success: true,
+      batch_id: batchId,
+      settlement_no: settlementNo,
+      item_count: resolvedItems.length,
+      total_claimable: totalClaimable,
+      total_received: totalReceived,
+      total_diff: totalDiff,
+    };
+  } catch (error) {
+    if (inTransaction) await connection.rollback();
+    throw error;
+  } finally {
+    let reusable = true;
+    try {
+      if (locked) await connection.query("SELECT RELEASE_LOCK('FDH_SETTLEMENT_WRITE')");
+    } catch {
+      reusable = false;
+      connection.destroy();
+    } finally {
+      if (reusable) connection.release();
+    }
+  }
+};
+
+type VoidSettlementDependencies = {
+  getRepstmConnection: typeof getRepstmConnection;
+  ensureTables: typeof ensureRepstmTables;
+};
+
+export const voidSettlementBatch = async (
+  batchId: number,
+  reason: string,
+  actor = '',
+  dependencies: VoidSettlementDependencies = {
+    getRepstmConnection,
+    ensureTables: ensureRepstmTables,
+  }
+) => {
+  if (!Number.isSafeInteger(batchId) || batchId <= 0) {
+    throw new Error('รหัสใบสำคัญไม่ถูกต้อง');
+  }
+  const cleanReason = String(reason || '').trim();
+  if (cleanReason.length < 3 || cleanReason.length > 255) {
+    throw new Error('กรุณาระบุเหตุผลการยกเลิกใบสำคัญ (3–255 ตัวอักษร)');
+  }
+  if (!actor.trim() || actor.length > 128) {
+    throw new Error('ไม่พบผู้บันทึกจากการเข้าสู่ระบบ');
+  }
+
+  await dependencies.ensureTables();
+  const connection = await dependencies.getRepstmConnection();
+  let inTransaction = false;
+  let locked = false;
+
+  try {
+    const [lockRows] = await connection.query("SELECT GET_LOCK('FDH_SETTLEMENT_WRITE', 15) AS acquired");
+    if (Number((lockRows as Array<{ acquired: number }>)[0]?.acquired) !== 1) {
+      throw new Error('มีการบันทึกตัดลูกหนี้อยู่ กรุณาลองใหม่');
+    }
+    locked = true;
+    await connection.beginTransaction();
+    inTransaction = true;
+
+    const [rows] = await connection.query(
+      `SELECT id, settlement_no, COALESCE(status, 'ACTIVE') AS status
+       FROM receivable_settlement_batch
+       WHERE id = ? FOR UPDATE`,
+      [batchId]
+    );
+    const batch = (Array.isArray(rows) ? rows : [])[0] as Record<string, unknown> | undefined;
+    if (!batch) {
+      throw new Error(`ไม่พบใบสำคัญตัดลูกหนี้รหัส ${batchId}`);
+    }
+    if (String(batch.status || 'ACTIVE').toUpperCase() === 'VOIDED') {
+      throw new Error(`ใบสำคัญ ${String(batch.settlement_no || batchId)} ถูกยกเลิกไปแล้ว`);
+    }
+
+    await connection.query(
+      `UPDATE receivable_settlement_batch
+       SET status = 'VOIDED', voided_by = ?, voided_at = NOW(), void_reason = ?
+       WHERE id = ?`,
+      [actor.trim(), cleanReason, batchId]
+    );
+
+    await connection.commit();
+    inTransaction = false;
+    return {
+      success: true,
+      batch_id: batchId,
+      settlement_no: String(batch.settlement_no || ''),
+      status: 'VOIDED' as const,
+      voided_by: actor.trim(),
+      void_reason: cleanReason,
+    };
+  } catch (error) {
+    if (inTransaction) await connection.rollback();
+    throw error;
+  } finally {
+    let reusable = true;
+    try {
+      if (locked) await connection.query("SELECT RELEASE_LOCK('FDH_SETTLEMENT_WRITE')");
+    } catch {
+      reusable = false;
+      connection.destroy();
+    } finally {
+      if (reusable) connection.release();
+    }
+  }
+};
+
+// ==========================================
+// Non-NHSO Aging & Remaining Balance Summary
+// ==========================================
+
+export type AgingBucketKey = '0_30' | '31_60' | '61_90' | '91_180' | 'over_180';
+
+export const classifyAgingBucket = (days: number): AgingBucketKey => {
+  if (days <= 30) return '0_30';
+  if (days <= 60) return '31_60';
+  if (days <= 90) return '61_90';
+  if (days <= 180) return '91_180';
+  return 'over_180';
+};
+
+export interface NonNhsoAgingRow {
+  key: string;
+  label: string;
+  icon?: string;
+  debtor_codes: string[];
+  total_cases: number;
+  open_cases: number;
+  settled_cases: number;
+  total_billed: number;
+  total_settled: number;
+  total_remaining: number;
+  bucket_0_30: number;
+  bucket_31_60: number;
+  bucket_61_90: number;
+  bucket_91_180: number;
+  bucket_over_180: number;
+}
+
+export interface NonNhsoAgingSummaryResult {
+  start_date: string;
+  end_date: string;
+  as_of_date: string;
+  totals: {
+    total_cases: number;
+    open_cases: number;
+    settled_cases: number;
+    total_billed: number;
+    total_settled: number;
+    total_remaining: number;
+    bucket_0_30: number;
+    bucket_31_60: number;
+    bucket_61_90: number;
+    bucket_91_180: number;
+    bucket_over_180: number;
+  };
+  by_fund: NonNhsoAgingRow[];
+  by_account: NonNhsoAgingRow[];
+}
+
+const createEmptyAgingRow = (
+  key: string,
+  label: string,
+  debtorCodes: string[],
+  icon?: string
+): NonNhsoAgingRow => ({
+  key,
+  label,
+  icon,
+  debtor_codes: debtorCodes,
+  total_cases: 0,
+  open_cases: 0,
+  settled_cases: 0,
+  total_billed: 0,
+  total_settled: 0,
+  total_remaining: 0,
+  bucket_0_30: 0,
+  bucket_31_60: 0,
+  bucket_61_90: 0,
+  bucket_91_180: 0,
+  bucket_over_180: 0,
+});
+
+const addToAgingRow = (
+  row: NonNhsoAgingRow,
+  billed: number,
+  settled: number,
+  remaining: number,
+  bucket: AgingBucketKey,
+  isOpen: boolean
+) => {
+  row.total_cases += 1;
+  if (isOpen) row.open_cases += 1;
+  else row.settled_cases += 1;
+  row.total_billed = Number((row.total_billed + billed).toFixed(2));
+  row.total_settled = Number((row.total_settled + settled).toFixed(2));
+  row.total_remaining = Number((row.total_remaining + remaining).toFixed(2));
+  if (remaining > 0) {
+    if (bucket === '0_30') row.bucket_0_30 = Number((row.bucket_0_30 + remaining).toFixed(2));
+    else if (bucket === '31_60') row.bucket_31_60 = Number((row.bucket_31_60 + remaining).toFixed(2));
+    else if (bucket === '61_90') row.bucket_61_90 = Number((row.bucket_61_90 + remaining).toFixed(2));
+    else if (bucket === '91_180') row.bucket_91_180 = Number((row.bucket_91_180 + remaining).toFixed(2));
+    else row.bucket_over_180 = Number((row.bucket_over_180 + remaining).toFixed(2));
+  }
+};
+
+export const getNonNhsoAgingSummary = async (params: {
+  startDate?: string;
+  endDate?: string;
+  asOfDate?: string;
+} = {}): Promise<NonNhsoAgingSummaryResult> => {
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const asOfDate = String(params.asOfDate || todayStr).slice(0, 10);
+  const endDate = String(params.endDate || asOfDate).slice(0, 10);
+  const defaultStart = new Date(Date.parse(asOfDate) - 365 * 86400 * 1000).toISOString().slice(0, 10);
+  const startDate = String(params.startDate || defaultStart).slice(0, 10);
+
+  if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate) || !isValidIsoDate(asOfDate)) {
+    throw new Error('ช่วงวันที่หรือวันที่คำนวณอายุหนี้ไม่ถูกต้อง (รูปแบบ YYYY-MM-DD)');
+  }
+
+  const pttypeToFund = new Map<string, NonNhsoFundDefinition>();
+  for (const fund of NON_NHSO_FUND_CATALOG) {
+    const mappings = resolveFundMappings(fund.key, RECEIVABLE_RIGHT_MAPPINGS);
+    for (const m of mappings) {
+      if (!pttypeToFund.has(m.hosxp_code)) {
+        pttypeToFund.set(m.hosxp_code, fund);
+      }
+    }
+  }
+
+  const fundMap = new Map<string, NonNhsoAgingRow>();
+  for (const fund of NON_NHSO_FUND_CATALOG) {
+    fundMap.set(fund.key, createEmptyAgingRow(fund.key, fund.name, fund.debtorCodes, fund.icon));
+  }
+  const accountMap = new Map<string, NonNhsoAgingRow>();
+
+  const totals = {
+    total_cases: 0,
+    open_cases: 0,
+    settled_cases: 0,
+    total_billed: 0,
+    total_settled: 0,
+    total_remaining: 0,
+    bucket_0_30: 0,
+    bucket_31_60: 0,
+    bucket_61_90: 0,
+    bucket_91_180: 0,
+    bucket_over_180: 0,
+  };
+
+  if (pttypeToFund.size === 0) {
+    return {
+      start_date: startDate,
+      end_date: endDate,
+      as_of_date: asOfDate,
+      totals,
+      by_fund: Array.from(fundMap.values()),
+      by_account: [],
+    };
+  }
+
+  const pttypeCodes = Array.from(pttypeToFund.keys());
+  const placeholders = pttypeCodes.map(() => '?').join(',');
+
+  const visits: Array<{
+    patient_type: 'OPD' | 'IPD';
+    vn: string | null;
+    an: string | null;
+    service_date: string;
+    pttype: string;
+    claimable: number;
+  }> = [];
+
+  const hosxpConnection = await getUTFConnection();
+  try {
+    const [opdRows] = await hosxpConnection.query(
+      `SELECT o.vn, DATE_FORMAT(o.vstdate, '%Y-%m-%d') AS service_date, o.pttype,
+              GREATEST(COALESCE(v.income, 0) - COALESCE(v.rcpt_money, 0), 0) AS claimable_amount
+       FROM ovst o
+       JOIN vn_stat v ON v.vn = o.vn
+       WHERE o.vstdate BETWEEN ? AND ?
+         AND o.pttype IN (${placeholders})
+         AND (COALESCE(v.income, 0) - COALESCE(v.rcpt_money, 0)) > 0`,
+      [startDate, endDate, ...pttypeCodes]
+    );
+    for (const r of (Array.isArray(opdRows) ? opdRows : []) as Record<string, unknown>[]) {
+      visits.push({
+        patient_type: 'OPD',
+        vn: r.vn ? String(r.vn).trim() : null,
+        an: null,
+        service_date: String(r.service_date || ''),
+        pttype: String(r.pttype || '').trim(),
+        claimable: Number(Number(r.claimable_amount || 0).toFixed(2)),
+      });
+    }
+
+    const [ipdRows] = await hosxpConnection.query(
+      `SELECT i.an, DATE_FORMAT(COALESCE(i.dchdate, i.regdate), '%Y-%m-%d') AS service_date, i.pttype,
+              GREATEST(COALESCE(a.income, 0) - COALESCE(a.rcpt_money, 0), 0) AS claimable_amount
+       FROM ipt i
+       JOIN an_stat a ON a.an = i.an
+       WHERE COALESCE(i.dchdate, i.regdate) BETWEEN ? AND ?
+         AND i.pttype IN (${placeholders})
+         AND (COALESCE(a.income, 0) - COALESCE(a.rcpt_money, 0)) > 0`,
+      [startDate, endDate, ...pttypeCodes]
+    );
+    for (const r of (Array.isArray(ipdRows) ? ipdRows : []) as Record<string, unknown>[]) {
+      visits.push({
+        patient_type: 'IPD',
+        vn: null,
+        an: r.an ? String(r.an).trim() : null,
+        service_date: String(r.service_date || ''),
+        pttype: String(r.pttype || '').trim(),
+        claimable: Number(Number(r.claimable_amount || 0).toFixed(2)),
+      });
+    }
+  } finally {
+    hosxpConnection.release();
+  }
+
+  const opdVns = visits.filter((v) => v.patient_type === 'OPD' && v.vn).map((v) => v.vn as string);
+  const ipdAns = visits.filter((v) => v.patient_type === 'IPD' && v.an).map((v) => v.an as string);
+
+  const settledMap = new Map<string, { paidSum: number; hasNonPartial: boolean }>();
+  if (opdVns.length > 0 || ipdAns.length > 0) {
+    const repstmConnection = await getRepstmConnection();
+    try {
+      await ensureRepstmTables();
+      const processChunks = async (type: 'OPD' | 'IPD', ids: string[]) => {
+        const col = type === 'IPD' ? 'i.an' : 'i.vn';
+        for (let idx = 0; idx < ids.length; idx += 1000) {
+          const chunk = ids.slice(idx, idx + 1000);
+          const [rows] = await repstmConnection.query(
+            `SELECT i.patient_type, i.vn, i.an, i.paid_amount, i.settle_action
+             FROM receivable_settlement_item i
+             JOIN receivable_settlement_batch b ON b.id = i.settlement_batch_id
+             WHERE i.patient_type = ? AND ${col} IN (${chunk.map(() => '?').join(',')})
+               AND COALESCE(b.status, 'ACTIVE') != 'VOIDED'`,
+            [type, ...chunk]
+          );
+          for (const s of (Array.isArray(rows) ? rows : []) as Record<string, unknown>[]) {
+            const visitId = type === 'IPD' ? String(s.an || '').trim() : String(s.vn || '').trim();
+            if (!visitId) continue;
+            const key = `${type}:${visitId}`;
+            const prev = settledMap.get(key) || { paidSum: 0, hasNonPartial: false };
+            prev.paidSum = Number((prev.paidSum + Number(s.paid_amount || 0)).toFixed(2));
+            if (String(s.settle_action || 'full') !== 'partial') prev.hasNonPartial = true;
+            settledMap.set(key, prev);
+          }
+        }
+      };
+      if (opdVns.length > 0) await processChunks('OPD', opdVns);
+      if (ipdAns.length > 0) await processChunks('IPD', ipdAns);
+    } finally {
+      repstmConnection.release();
+    }
+  }
+
+  const asOfMs = Date.parse(asOfDate);
+  for (const v of visits) {
+    const fund = pttypeToFund.get(v.pttype);
+    if (!fund) continue;
+
+    const isIpd = v.patient_type === 'IPD';
+    const mapping = findRightMapping(undefined, v.pttype);
+    const debtorCode = (isIpd ? mapping?.debtor_ipd : mapping?.debtor_opd) || 'UNMAPPED';
+    const debtorLabel = getOfficialDebtorAccountName(debtorCode) || (mapping?.finance_name || 'ยังไม่ระบุรหัสบัญชี');
+
+    const visitKey = `${v.patient_type}:${isIpd ? (v.an || '') : (v.vn || '')}`;
+    const settled = settledMap.get(visitKey);
+    const paidSum = settled ? settled.paidSum : 0;
+    const hasFinal = Boolean(settled && (settled.hasNonPartial || paidSum >= v.claimable - 0.01));
+    const settledAmt = hasFinal ? v.claimable : Number(Math.min(v.claimable, paidSum).toFixed(2));
+    const remainingAmt = hasFinal ? 0 : Number(Math.max(0, v.claimable - paidSum).toFixed(2));
+    const isOpen = remainingAmt > 0.005;
+
+    const serviceMs = Date.parse(v.service_date);
+    const ageDays = Number.isFinite(serviceMs) ? Math.max(0, Math.floor((asOfMs - serviceMs) / 86400000)) : 0;
+    const bucket = classifyAgingBucket(ageDays);
+
+    const fundRow = fundMap.get(fund.key)!;
+    addToAgingRow(fundRow, v.claimable, settledAmt, remainingAmt, bucket, isOpen);
+
+    let acctRow = accountMap.get(debtorCode);
+    if (!acctRow) {
+      acctRow = createEmptyAgingRow(debtorCode, `${debtorCode} — ${debtorLabel}`, [debtorCode]);
+      accountMap.set(debtorCode, acctRow);
+    }
+    addToAgingRow(acctRow, v.claimable, settledAmt, remainingAmt, bucket, isOpen);
+
+    totals.total_cases += 1;
+    if (isOpen) totals.open_cases += 1;
+    else totals.settled_cases += 1;
+    totals.total_billed = Number((totals.total_billed + v.claimable).toFixed(2));
+    totals.total_settled = Number((totals.total_settled + settledAmt).toFixed(2));
+    totals.total_remaining = Number((totals.total_remaining + remainingAmt).toFixed(2));
+    if (remainingAmt > 0) {
+      if (bucket === '0_30') totals.bucket_0_30 = Number((totals.bucket_0_30 + remainingAmt).toFixed(2));
+      else if (bucket === '31_60') totals.bucket_31_60 = Number((totals.bucket_31_60 + remainingAmt).toFixed(2));
+      else if (bucket === '61_90') totals.bucket_61_90 = Number((totals.bucket_61_90 + remainingAmt).toFixed(2));
+      else if (bucket === '91_180') totals.bucket_91_180 = Number((totals.bucket_91_180 + remainingAmt).toFixed(2));
+      else totals.bucket_over_180 = Number((totals.bucket_over_180 + remainingAmt).toFixed(2));
+    }
+  }
+
+  return {
+    start_date: startDate,
+    end_date: endDate,
+    as_of_date: asOfDate,
+    totals,
+    by_fund: Array.from(fundMap.values()),
+    by_account: Array.from(accountMap.values()).sort((a, b) => a.key.localeCompare(b.key)),
+  };
 };

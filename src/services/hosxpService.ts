@@ -1985,6 +1985,150 @@ export interface NonNhsoCandidateItem {
   advisory_note: string | null;
   doc_count?: number;
   doc_types?: string[];
+  rvp_claim?: RvpClaimSummary | null;
+}
+
+export type RvpBenefitType = 'INITIAL_30K' | 'EXCESS_FAULT' | 'DEAD_OR_DISABILITY' | 'OTHER';
+export type RvpClaimStatus = 'DRAFT' | 'SUBMITTED' | 'PARTIAL_SETTLED' | 'SETTLED' | 'CANCELLED';
+
+export interface RvpClaimSummary {
+  id: number;
+  claim_doc_no: string;
+  status: RvpClaimStatus;
+  claim_benefit_type: RvpBenefitType;
+  requested_amount: number;
+  approved_amount: number | null;
+  settled_amount: number;
+  accident_date: string | null;
+  vehicle_plate: string | null;
+  policy_no: string | null;
+  insurance_company: string | null;
+  rvp_claim_ref: string | null;
+  settlement_no: string | null;
+}
+
+export interface RvpClaimRequestRecord extends RvpClaimSummary {
+  patient_type: 'OPD' | 'IPD';
+  vn: string | null;
+  an: string | null;
+  hn: string;
+  cid: string | null;
+  patient_name: string;
+  vstdate: string | null;
+  dchdate: string | null;
+  pttype: string | null;
+  pttype_name: string | null;
+  debtor_account_code: string | null;
+  debtor_account_name: string | null;
+  accident_place: string | null;
+  total_hospital_charge: number;
+  paid_by_patient: number;
+  settlement_batch_id: number | null;
+  pdx: string | null;
+  pdx_name: string | null;
+  clinical_summary: string | null;
+  note: string | null;
+  created_by: string;
+  updated_by: string | null;
+  submitted_at: string | null;
+  created_at: string;
+  updated_at: string;
+  doc_count?: number;
+  doc_types?: string[];
+}
+
+export interface RvpClaimVisitContext {
+  hospital: {
+    hospital_code: string;
+    hospital_name: string;
+  };
+  visit: {
+    patient_type: 'OPD' | 'IPD';
+    vn: string | null;
+    an: string | null;
+    hn: string;
+    cid: string | null;
+    patient_name: string;
+    sex: string | null;
+    age_y: number | null;
+    birthday: string | null;
+    address_text: string | null;
+    phone: string | null;
+    vstdate: string | null;
+    vsttime: string | null;
+    dchdate: string | null;
+    pttype: string | null;
+    pttype_name: string | null;
+    debtor_account_code: string | null;
+    debtor_account_name: string | null;
+    pdx: string | null;
+    pdx_name: string | null;
+    total_hospital_charge: number;
+    paid_by_patient: number;
+    net_debt: number;
+  };
+  clinical: {
+    cc: string | null;
+    hpi: string | null;
+    diagnoses: Array<{ code: string; name: string; type: string; category: string }>;
+    procedures: Array<{ code: string; name: string; category: string }>;
+    warnings: string[];
+  };
+  income_groups: Array<{
+    income_name: string;
+    item_count: number;
+    amount: number;
+    discount: number;
+    net_amount: number;
+  }>;
+  items: Array<{
+    item_name: string;
+    income_name: string;
+    qty: number;
+    unit_price: number;
+    sum_price: number;
+    discount: number;
+    item_type: string;
+  }>;
+  existing_claim: RvpClaimRequestRecord | null;
+  attachments: SettlementAttachmentRecord[];
+  doc_checklist?: ClaimDocRequirement[];
+  settlement_summary: {
+    settled_amount: number;
+    settlement_batch_id: number | null;
+    settlement_no: string | null;
+  };
+}
+
+export interface RvpClaimSavePayload {
+  patient_type: 'OPD' | 'IPD';
+  vn?: string | null;
+  an?: string | null;
+  hn: string;
+  cid?: string | null;
+  patient_name: string;
+  vstdate?: string | null;
+  dchdate?: string | null;
+  pttype?: string | null;
+  pttype_name?: string | null;
+  debtor_account_code?: string | null;
+  debtor_account_name?: string | null;
+  accident_date?: string | null;
+  accident_place?: string | null;
+  vehicle_plate?: string | null;
+  policy_no?: string | null;
+  insurance_company?: string | null;
+  rvp_claim_ref?: string | null;
+  claim_benefit_type?: RvpBenefitType;
+  total_hospital_charge?: number;
+  paid_by_patient?: number;
+  requested_amount: number;
+  approved_amount?: number | null;
+  pdx?: string | null;
+  pdx_name?: string | null;
+  clinical_summary?: string | null;
+  note?: string | null;
+  status?: 'DRAFT' | 'SUBMITTED' | 'CANCELLED';
 }
 
 export interface NonNhsoCandidateResult {
@@ -2236,5 +2380,57 @@ export const openAttachmentWithAuth = async (
     window.open(blobUrl, '_blank', 'noopener,noreferrer');
   }
   window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+};
+
+export const fetchRvpClaimVisitContext = async (params: {
+  patient_type: 'OPD' | 'IPD';
+  vn?: string | null;
+  an?: string | null;
+}): Promise<RvpClaimVisitContext> => {
+  const query = new URLSearchParams({ patient_type: params.patient_type });
+  if (params.vn) query.set('vn', params.vn);
+  if (params.an) query.set('an', params.an);
+  const response = await fetch(`/api/receivables/settlement/rvp-claims/visit?${query.toString()}`);
+  const json = await response.json();
+  if (!response.ok || !json.success) {
+    throw new Error(json.error || 'ไม่สามารถดึงข้อมูลคำขอเบิก พ.ร.บ. ของผู้ป่วยได้');
+  }
+  return json.data;
+};
+
+export const saveRvpClaimRequest = async (
+  payload: RvpClaimSavePayload
+): Promise<RvpClaimRequestRecord> => {
+  const response = await fetch('/api/receivables/settlement/rvp-claims', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const json = await response.json();
+  if (!response.ok || !json.success) {
+    throw new Error(json.error || 'บันทึกแบบฟอร์มคำขอเบิก พ.ร.บ. ไม่สำเร็จ');
+  }
+  return json.data;
+};
+
+export const fetchRvpClaimList = async (filters?: {
+  status?: string;
+  start_date?: string;
+  end_date?: string;
+  keyword?: string;
+  limit?: number;
+}): Promise<RvpClaimRequestRecord[]> => {
+  const query = new URLSearchParams();
+  if (filters?.status) query.set('status', filters.status);
+  if (filters?.start_date) query.set('start_date', filters.start_date);
+  if (filters?.end_date) query.set('end_date', filters.end_date);
+  if (filters?.keyword) query.set('keyword', filters.keyword);
+  if (filters?.limit) query.set('limit', String(filters.limit));
+  const response = await fetch(`/api/receivables/settlement/rvp-claims?${query.toString()}`);
+  const json = await response.json();
+  if (!response.ok || !json.success) {
+    throw new Error(json.error || 'ไม่สามารถดึงรายการคำขอเบิก พ.ร.บ. ได้');
+  }
+  return json.data || [];
 };
 

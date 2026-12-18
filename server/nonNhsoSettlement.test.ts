@@ -29,6 +29,12 @@ import {
   type ExecuteNonNhsoSettlementPayload,
 } from './receivableSettlementService.js';
 import {
+  validateRvpClaimPayload,
+  saveRvpClaimRequest,
+  listRvpClaimRequests,
+  syncRvpClaimSettlementLink,
+} from './rvpClaimRequestService.js';
+import {
   extractRemittanceRowsFromMatrix,
   matchRemittanceRows,
   normalizeThaiOrIsoDate,
@@ -218,6 +224,7 @@ function nonNhsoHarness(failItems = false) {
       getRepstmConnection: async () => createRepstmConnection(),
       getHosxpConnection: async () => createHosxpConnection(),
       ensureTables: async () => {},
+      syncRvpClaims: async () => {},
     },
     trace,
     actor: () => actor,
@@ -435,6 +442,7 @@ test('executeNonNhsoSettlement supports multi-installment partial payments and b
 
   const deps = {
     ensureTables: async () => {},
+    syncRvpClaims: async () => {},
     getHosxpConnection: async () =>
       ({
         async query(sql: string) {
@@ -818,4 +826,316 @@ test('saveSettlementAttachment, getSettlementAttachmentFile, and deleteSettlemen
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true });
   }
+});
+
+test('validateRvpClaimPayload validates visit keys, amounts, benefit types, and maps RVP debtor account', () => {
+  assert.throws(
+    () =>
+      validateRvpClaimPayload({
+        patient_type: 'OPD',
+        vn: '',
+        hn: '0001234',
+        patient_name: 'นาย ทดสอบ',
+        requested_amount: 1000,
+      }),
+    /VN/
+  );
+
+  assert.throws(
+    () =>
+      validateRvpClaimPayload({
+        patient_type: 'IPD',
+        an: 'AN001',
+        hn: '0001234',
+        patient_name: 'นาย ทดสอบ',
+        requested_amount: 0,
+        status: 'SUBMITTED',
+      }),
+    /มากกว่า 0/
+  );
+
+  const valid = validateRvpClaimPayload({
+    patient_type: 'OPD',
+    vn: '691218001',
+    hn: '0001234',
+    patient_name: 'นาย สมชาย ตัวอย่าง',
+    vstdate: '2026-12-18',
+    pttype: '36',
+    accident_date: '2026-12-18',
+    vehicle_plate: 'กข 1234',
+    policy_no: 'POL-999',
+    insurance_company: 'บริษัท กลางคุ้มครองผู้ประสบภัยจากรถ จำกัด',
+    claim_benefit_type: 'INITIAL_30K',
+    total_hospital_charge: 18500,
+    paid_by_patient: 500,
+    requested_amount: 18000,
+    status: 'SUBMITTED',
+  });
+
+  assert.equal(valid.debtor_account_code, '1102050102.602');
+  assert.equal(valid.requested_amount, 18000);
+  assert.equal(valid.status, 'SUBMITTED');
+});
+
+test('saveRvpClaimRequest generates sequential claim_doc_no, upserts active visit claim, and syncs settlement link', async () => {
+  const claimRows: Array<Record<string, any>> = [];
+  let seqId = 0;
+
+  const mockConn = {
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async query(sql: string, params: unknown[] = []) {
+      if (sql.includes('SELECT *') && sql.includes('FROM receivable_rvp_claim_request') && sql.includes('patient_type = ?')) {
+        const pt = String(params[0]);
+        const idVal = String(params[1]);
+        const found = claimRows.filter(
+          (r) => r.patient_type === pt && (pt === 'IPD' ? r.an : r.vn) === idVal && r.status !== 'CANCELLED'
+        );
+        return [found];
+      }
+      if (sql.includes('FROM receivable_settlement_item i')) {
+        return [[{ settled_amount: 12000, latest_batch_id: 55 }]];
+      }
+      if (sql.includes('SELECT settlement_no FROM receivable_settlement_batch')) {
+        return [[{ settlement_no: 'STL-2612-0055' }]];
+      }
+      if (sql.includes('SELECT claim_doc_no')) {
+        const last = claimRows[claimRows.length - 1];
+        return [last ? [{ claim_doc_no: last.claim_doc_no }] : []];
+      }
+      if (sql.includes('INSERT INTO receivable_rvp_claim_request')) {
+        seqId += 1;
+        const row = {
+          id: seqId,
+          claim_doc_no: params[0],
+          patient_type: params[1],
+          vn: params[2],
+          an: params[3],
+          hn: params[4],
+          cid: params[5],
+          patient_name: params[6],
+          vstdate: params[7],
+          dchdate: params[8],
+          pttype: params[9],
+          pttype_name: params[10],
+          debtor_account_code: params[11],
+          debtor_account_name: params[12],
+          accident_date: params[13],
+          accident_place: params[14],
+          vehicle_plate: params[15],
+          policy_no: params[16],
+          insurance_company: params[17],
+          rvp_claim_ref: params[18],
+          claim_benefit_type: params[19],
+          total_hospital_charge: params[20],
+          paid_by_patient: params[21],
+          requested_amount: params[22],
+          approved_amount: params[23],
+          settled_amount: params[24],
+          settlement_batch_id: params[25],
+          settlement_no: params[26],
+          status: params[27],
+          pdx: params[28],
+          pdx_name: params[29],
+          clinical_summary: params[30],
+          note: params[31],
+          created_by: params[32],
+          updated_by: params[33],
+          submitted_at: '2026-12-18 10:00:00',
+          created_at: '2026-12-18 10:00:00',
+          updated_at: '2026-12-18 10:00:00',
+        };
+        claimRows.push(row);
+        return [{ insertId: seqId }];
+      }
+      if (sql.includes('UPDATE receivable_rvp_claim_request')) {
+        const id = Number(params[params.length - 1]);
+        const row = claimRows.find((r) => r.id === id);
+        if (row) {
+          row.requested_amount = params[18];
+          row.status = params[23];
+          row.note = params[27];
+        }
+        return [{}];
+      }
+      if (sql.includes('SELECT * FROM receivable_rvp_claim_request WHERE id = ?')) {
+        const id = Number(params[0]);
+        return [claimRows.filter((r) => r.id === id)];
+      }
+      throw new Error(`unexpected sql: ${sql}`);
+    },
+  } as unknown as PoolConnection;
+
+  const deps = {
+    getRepstmConnection: async () => mockConn,
+    ensureTables: async () => {},
+  };
+
+  const created = await saveRvpClaimRequest(
+    {
+      patient_type: 'OPD',
+      vn: '6912180099',
+      hn: '0009999',
+      patient_name: 'นาง ทดสอบ เบิกพรบ',
+      vstdate: '2026-12-18',
+      pttype: '36',
+      requested_amount: 15000,
+      status: 'SUBMITTED',
+    },
+    'FINANCE-TEST',
+    deps
+  );
+
+  assert.equal(created.claim_doc_no, 'RVP-202612-0001');
+  assert.equal(created.settled_amount, 12000);
+  assert.equal(created.settlement_no, 'STL-2612-0055');
+  assert.equal(created.status, 'PARTIAL_SETTLED');
+
+  // Update same visit lowers requested_amount to 12000 -> becomes SETTLED without duplicating row
+  const updated = await saveRvpClaimRequest(
+    {
+      patient_type: 'OPD',
+      vn: '6912180099',
+      hn: '0009999',
+      patient_name: 'นาง ทดสอบ เบิกพรบ',
+      vstdate: '2026-12-18',
+      pttype: '36',
+      requested_amount: 12000,
+      status: 'SUBMITTED',
+    },
+    'FINANCE-TEST',
+    deps
+  );
+
+  assert.equal(claimRows.length, 1);
+  assert.equal(updated.claim_doc_no, 'RVP-202612-0001');
+  assert.equal(updated.status, 'SETTLED');
+});
+
+test('syncRvpClaimSettlementLink updates claim status on settlement and reverts on void', async () => {
+  let activePaidSum = 10000;
+  let activeBatchId: number | null = 88;
+  let activeSettlementNo: string | null = 'STL-2612-0088';
+  const claimState = {
+    id: 5,
+    requested_amount: 20000,
+    settled_amount: 0,
+    settlement_batch_id: null as number | null,
+    settlement_no: null as string | null,
+    status: 'SUBMITTED',
+  };
+
+  const mockConn = {
+    async query(sql: string, params: unknown[] = []) {
+      if (sql.includes('FROM receivable_settlement_item i')) {
+        return [[{ settled_amount: activePaidSum, latest_batch_id: activeBatchId }]];
+      }
+      if (sql.includes('SELECT settlement_no FROM receivable_settlement_batch')) {
+        return [activeSettlementNo ? [{ settlement_no: activeSettlementNo }] : []];
+      }
+      if (sql.includes('SELECT id, requested_amount, status')) {
+        return [[claimState]];
+      }
+      if (sql.includes('UPDATE receivable_rvp_claim_request')) {
+        claimState.settled_amount = Number(params[0]);
+        claimState.settlement_batch_id = params[1] as number | null;
+        claimState.settlement_no = params[2] as string | null;
+        claimState.status = String(params[3]);
+        return [{}];
+      }
+      throw new Error(`unexpected sync sql: ${sql}`);
+    },
+  } as unknown as PoolConnection;
+
+  // Partial settlement -> PARTIAL_SETTLED
+  await syncRvpClaimSettlementLink(mockConn, [{ patient_type: 'OPD', vn: 'VN-SYNC-1' }]);
+  assert.equal(claimState.status, 'PARTIAL_SETTLED');
+  assert.equal(claimState.settled_amount, 10000);
+  assert.equal(claimState.settlement_no, 'STL-2612-0088');
+
+  // Full settlement -> SETTLED
+  activePaidSum = 20000;
+  await syncRvpClaimSettlementLink(mockConn, [{ patient_type: 'OPD', vn: 'VN-SYNC-1' }]);
+  assert.equal(claimState.status, 'SETTLED');
+  assert.equal(claimState.settled_amount, 20000);
+
+  // Batch voided -> activePaidSum drops to 0 -> reverts to SUBMITTED
+  activePaidSum = 0;
+  activeBatchId = null;
+  activeSettlementNo = null;
+  await syncRvpClaimSettlementLink(mockConn, [{ patient_type: 'OPD', vn: 'VN-SYNC-1' }]);
+  assert.equal(claimState.status, 'SUBMITTED');
+  assert.equal(claimState.settled_amount, 0);
+  assert.equal(claimState.settlement_no, null);
+});
+
+test('listRvpClaimRequests enriches records with visit attachment counts and doc_types', async () => {
+  const mockConn = {
+    release() {},
+    async query(sql: string) {
+      if (sql.includes('FROM receivable_rvp_claim_request')) {
+        return [[
+          {
+            id: 1,
+            claim_doc_no: 'RVP-202612-0001',
+            patient_type: 'OPD',
+            vn: '6912180001',
+            an: null,
+            hn: '0001001',
+            cid: '1100100111222',
+            patient_name: 'นาย ทดสอบ เอกสาร',
+            vstdate: '2026-12-18',
+            accident_date: '2026-12-18',
+            claim_benefit_type: 'INITIAL_30K',
+            total_hospital_charge: 12000,
+            paid_by_patient: 0,
+            requested_amount: 12000,
+            settled_amount: 0,
+            status: 'SUBMITTED',
+            created_by: 'FINANCE',
+          },
+          {
+            id: 2,
+            claim_doc_no: 'RVP-202612-0002',
+            patient_type: 'IPD',
+            vn: '6912180002',
+            an: '6900011',
+            hn: '0001002',
+            cid: '1100100111333',
+            patient_name: 'นาง ทดสอบ สอง',
+            vstdate: '2026-12-17',
+            accident_date: '2026-12-17',
+            claim_benefit_type: 'INITIAL_30K',
+            total_hospital_charge: 28000,
+            paid_by_patient: 0,
+            requested_amount: 28000,
+            settled_amount: 0,
+            status: 'DRAFT',
+            created_by: 'FINANCE',
+          },
+        ]];
+      }
+      if (sql.includes('FROM receivable_settlement_attachment')) {
+        return [[
+          { patient_type: 'OPD', vn: '6912180001', an: null, doc_type: 'ID_CARD' },
+          { patient_type: 'OPD', vn: '6912180001', an: null, doc_type: 'RVP_POLICY' },
+          { patient_type: 'OPD', vn: '6912180001', an: null, doc_type: 'ID_CARD' },
+        ]];
+      }
+      throw new Error(`unexpected listRvpClaimRequests sql: ${sql}`);
+    },
+  } as unknown as PoolConnection;
+
+  const list = await listRvpClaimRequests(
+    { keyword: 'ทดสอบ' },
+    { getRepstmConnection: async () => mockConn, ensureTables: async () => {} }
+  );
+
+  assert.equal(list.length, 2);
+  assert.equal(list[0].doc_count, 3);
+  assert.deepEqual(list[0].doc_types, ['ID_CARD', 'RVP_POLICY']);
+  assert.equal(list[1].doc_count, 0);
+  assert.deepEqual(list[1].doc_types, []);
 });

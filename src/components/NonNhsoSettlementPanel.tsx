@@ -9,12 +9,15 @@ import {
   type NonNhsoFundCatalogItem,
   type NonNhsoCandidateItem,
   type NonNhsoCandidateResult,
+  type RvpClaimRequestRecord,
+  type RvpClaimSummary,
   type SettlementAttachmentRecord,
 } from '../services/hosxpService';
 import {
   ClaimDocumentsModal,
   type ClaimDocumentsModalTarget,
 } from './ClaimDocumentsModal';
+import { RvpClaimFormModal } from './RvpClaimFormModal';
 import {
   extractRemittanceRowsFromMatrix,
   matchRemittanceRows,
@@ -125,6 +128,13 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
     Record<string, { count: number; types: string[] }>
   >({});
 
+  // Individual RVP (พ.ร.บ.) claim request modal & live state
+  const [rvpModalVisit, setRvpModalVisit] = useState<NonNhsoCandidateItem | null>(null);
+  const [rvpReturnVisit, setRvpReturnVisit] = useState<NonNhsoCandidateItem | null>(null);
+  const [rvpClaimsByVisit, setRvpClaimsByVisit] = useState<
+    Record<string, RvpClaimSummary | null>
+  >({});
+
   const selectedFund = useMemo(
     () => funds.find((f) => f.key === selectedFundKey) || funds[0] || null,
     [funds, selectedFundKey]
@@ -189,6 +199,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
       const nextRefs: Record<string, string> = {};
       const nextNotes: Record<string, string> = {};
       const nextDocMeta: Record<string, { count: number; types: string[] }> = {};
+      const nextRvpClaims: Record<string, RvpClaimSummary | null> = {};
 
       for (const item of data.items) {
         nextSelected[item.visit_key] = !item.already_settled && item.mapping_known;
@@ -196,12 +207,13 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
           item.already_settled ? item.already_settled_amount : getEffectiveClaimable(item)
         );
         nextActions[item.visit_key] = 'full';
-        nextRefs[item.visit_key] = '';
+        nextRefs[item.visit_key] = item.rvp_claim?.rvp_claim_ref || item.rvp_claim?.claim_doc_no || '';
         nextNotes[item.visit_key] = '';
         nextDocMeta[item.visit_key] = {
           count: item.doc_count || 0,
           types: item.doc_types || [],
         };
+        nextRvpClaims[item.visit_key] = item.rvp_claim || null;
       }
 
       setSelectedKeys(nextSelected);
@@ -211,6 +223,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
       setExternalRefs(nextRefs);
       setItemNotes(nextNotes);
       setVisitDocMeta(nextDocMeta);
+      setRvpClaimsByVisit(nextRvpClaims);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'ดึงลูกหนี้ค้างรับจาก HOSxP ไม่สำเร็จ');
     } finally {
@@ -675,6 +688,41 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
       }));
     },
     [docModalVisitKey]
+  );
+
+  const handleRvpClaimSaved = useCallback((saved: RvpClaimRequestRecord) => {
+    const visitKey = `${saved.patient_type}:${saved.patient_type === 'IPD' ? (saved.an || '') : (saved.vn || '')}`;
+    setRvpClaimsByVisit((prev) => ({ ...prev, [visitKey]: saved }));
+    setExternalRefs((prev) => {
+      if (prev[visitKey]) return prev;
+      return { ...prev, [visitKey]: saved.rvp_claim_ref || saved.claim_doc_no };
+    });
+  }, []);
+
+  const handleApplyRvpClaimToSettlement = useCallback(
+    (saved: RvpClaimRequestRecord) => {
+      const visitKey = `${saved.patient_type}:${saved.patient_type === 'IPD' ? (saved.an || '') : (saved.vn || '')}`;
+      setRvpClaimsByVisit((prev) => ({ ...prev, [visitKey]: saved }));
+      const targetItem = result?.items.find((it) => it.visit_key === visitKey);
+      if (targetItem && !targetItem.already_settled) {
+        const remaining = getEffectiveClaimable(targetItem);
+        const applyAmt = saved.approved_amount ?? saved.requested_amount;
+        if (applyAmt > 0) {
+          setPaidAmounts((prev) => ({ ...prev, [visitKey]: String(applyAmt) }));
+          setSettleActions((prev) => ({
+            ...prev,
+            [visitKey]: applyAmt < remaining - 0.01 ? 'partial' : 'full',
+          }));
+        }
+        setSelectedKeys((prev) => ({ ...prev, [visitKey]: true }));
+      }
+      setExternalRefs((prev) => ({
+        ...prev,
+        [visitKey]: saved.rvp_claim_ref || saved.claim_doc_no,
+      }));
+      setRvpModalVisit(null);
+    },
+    [result]
   );
 
   return (
@@ -1259,6 +1307,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                       <th style={{ textAlign: 'right' }}>ผลต่าง</th>
                       <th>การตัดหนี้</th>
                       <th>สาเหตุผลต่าง</th>
+                      {selectedFund?.key === 'ACT_RVP' && <th>แบบฟอร์ม พ.ร.บ.</th>}
                       <th>เอกสารขอเบิก</th>
                       <th>เลขอ้างอิง / หมายเหตุ</th>
                     </tr>
@@ -1457,6 +1506,50 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                               <span style={{ color: '#94a3b8', fontSize: '0.75rem' }}>-</span>
                             )}
                           </td>
+                          {selectedFund?.key === 'ACT_RVP' && (
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              {(() => {
+                                const claim =
+                                  rvpClaimsByVisit[item.visit_key] !== undefined
+                                    ? rvpClaimsByVisit[item.visit_key]
+                                    : item.rvp_claim || null;
+                                const statusLabel =
+                                  claim?.status === 'SETTLED'
+                                    ? 'ตัดหนี้ครบ'
+                                    : claim?.status === 'PARTIAL_SETTLED'
+                                      ? 'ตัดบางส่วน'
+                                      : claim?.status === 'SUBMITTED'
+                                        ? 'ส่งเบิกแล้ว'
+                                        : claim?.status === 'DRAFT'
+                                          ? 'ร่างเอกสาร'
+                                          : 'สร้างแบบฟอร์ม';
+                                const btnClass = claim
+                                  ? claim.status === 'SETTLED'
+                                    ? 'is-settled'
+                                    : claim.status === 'SUBMITTED' || claim.status === 'PARTIAL_SETTLED'
+                                      ? 'is-submitted'
+                                      : 'is-draft'
+                                  : '';
+                                return (
+                                  <button
+                                    type="button"
+                                    className={`rvp-claim-btn ${btnClass}`}
+                                    onClick={() => setRvpModalVisit(item)}
+                                    title={
+                                      claim
+                                        ? `เลขที่ ${claim.claim_doc_no} | ขอเบิก ${claim.requested_amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท`
+                                        : 'คลิกเพื่อสร้างแบบฟอร์มขอเบิก พ.ร.บ. รายบุคคลจากข้อมูล HOSxP'
+                                    }
+                                  >
+                                    <span>{claim ? '📋' : '➕'}</span>
+                                    <span>
+                                      {claim ? `${claim.claim_doc_no} (${statusLabel})` : 'สร้างแบบฟอร์ม พ.ร.บ.'}
+                                    </span>
+                                  </button>
+                                );
+                              })()}
+                            </td>
+                          )}
                           <td style={{ whiteSpace: 'nowrap' }}>
                             {(() => {
                               const meta = visitDocMeta[item.visit_key] || {
@@ -1530,8 +1623,27 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
         onClose={() => {
           setDocModalTarget(null);
           setDocModalVisitKey(null);
+          if (rvpReturnVisit) {
+            setRvpModalVisit(rvpReturnVisit);
+            setRvpReturnVisit(null);
+          }
         }}
         onChanged={handleVisitDocsChanged}
+      />
+
+      <RvpClaimFormModal
+        open={Boolean(rvpModalVisit)}
+        visit={rvpModalVisit}
+        onClose={() => setRvpModalVisit(null)}
+        onSaved={handleRvpClaimSaved}
+        onApplyToSettlement={handleApplyRvpClaimToSettlement}
+        onOpenClaimDocs={() => {
+          const current = rvpModalVisit;
+          if (!current) return;
+          setRvpReturnVisit(current);
+          setRvpModalVisit(null);
+          handleOpenVisitDocs(current);
+        }}
       />
     </div>
   );

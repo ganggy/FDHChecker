@@ -12,6 +12,11 @@ import {
 } from './nonNhsoFundCatalog.js';
 import businessRules from './config/business_rules.json';
 import { readHospitalIdentity } from './siteProfile.js';
+import {
+  syncRvpClaimSettlementLink,
+  type RvpBenefitType,
+  type RvpClaimStatus,
+} from './rvpClaimRequestService.js';
 import type { PoolConnection } from 'mysql2/promise';
 
 export interface SettlementStatementSummary {
@@ -774,6 +779,22 @@ export interface NonNhsoFundCatalogItem extends NonNhsoFundDefinition {
   doc_checklist: ClaimDocRequirement[];
 }
 
+export interface NonNhsoRvpClaimSummary {
+  id: number;
+  claim_doc_no: string;
+  status: RvpClaimStatus;
+  claim_benefit_type: RvpBenefitType;
+  requested_amount: number;
+  approved_amount: number | null;
+  settled_amount: number;
+  accident_date: string | null;
+  vehicle_plate: string | null;
+  policy_no: string | null;
+  insurance_company: string | null;
+  rvp_claim_ref: string | null;
+  settlement_no: string | null;
+}
+
 export interface NonNhsoCandidateItem {
   visit_key: string;
   patient_type: 'OPD' | 'IPD';
@@ -801,6 +822,7 @@ export interface NonNhsoCandidateItem {
   advisory_note: string | null;
   doc_count: number;
   doc_types: string[];
+  rvp_claim: NonNhsoRvpClaimSummary | null;
 }
 
 export interface NonNhsoCandidateResult {
@@ -1038,6 +1060,7 @@ export const getNonNhsoHosxpCandidates = async (params: {
 
   const settledMap = new Map<string, { settlementNos: string[]; paidSum: number; hasNonPartial: boolean }>();
   const visitDocMap = new Map<string, { count: number; types: Set<string> }>();
+  const rvpClaimMap = new Map<string, NonNhsoRvpClaimSummary>();
   if (opdVns.length > 0 || ipdAns.length > 0) {
     const repstmConnection = await getRepstmConnection();
     try {
@@ -1092,6 +1115,44 @@ export const getNonNhsoHosxpCandidates = async (params: {
         const docType = String(a.doc_type || '').trim();
         if (docType) prev.types.add(docType);
         visitDocMap.set(key, prev);
+      }
+
+      if (fund.key === 'ACT_RVP') {
+        const [rvpRows] = await repstmConnection.query(
+          `SELECT id, claim_doc_no, patient_type, vn, an, status, claim_benefit_type,
+                  requested_amount, approved_amount, settled_amount,
+                  DATE_FORMAT(accident_date, '%Y-%m-%d') AS accident_date,
+                  vehicle_plate, policy_no, insurance_company, rvp_claim_ref, settlement_no
+           FROM receivable_rvp_claim_request
+           WHERE status != 'CANCELLED' AND (${attachConditions.join(' OR ')})
+           ORDER BY id DESC`,
+          queryParams
+        );
+        for (const row of (Array.isArray(rvpRows) ? rvpRows : []) as Record<string, unknown>[]) {
+          const pType = String(row.patient_type || '').toUpperCase() === 'IPD' ? 'IPD' : 'OPD';
+          const visitId = pType === 'IPD' ? String(row.an || '').trim() : String(row.vn || '').trim();
+          if (!visitId) continue;
+          const key = `${pType}:${visitId}`;
+          if (rvpClaimMap.has(key)) continue;
+          rvpClaimMap.set(key, {
+            id: Number(row.id),
+            claim_doc_no: String(row.claim_doc_no || ''),
+            status: String(row.status || 'DRAFT') as RvpClaimStatus,
+            claim_benefit_type: String(row.claim_benefit_type || 'INITIAL_30K') as RvpBenefitType,
+            requested_amount: Number(Number(row.requested_amount || 0).toFixed(2)),
+            approved_amount:
+              row.approved_amount !== null && row.approved_amount !== undefined
+                ? Number(Number(row.approved_amount).toFixed(2))
+                : null,
+            settled_amount: Number(Number(row.settled_amount || 0).toFixed(2)),
+            accident_date: row.accident_date ? String(row.accident_date) : null,
+            vehicle_plate: row.vehicle_plate ? String(row.vehicle_plate) : null,
+            policy_no: row.policy_no ? String(row.policy_no) : null,
+            insurance_company: row.insurance_company ? String(row.insurance_company) : null,
+            rvp_claim_ref: row.rvp_claim_ref ? String(row.rvp_claim_ref) : null,
+            settlement_no: row.settlement_no ? String(row.settlement_no) : null,
+          });
+        }
       }
     } finally {
       repstmConnection.release();
@@ -1153,6 +1214,7 @@ export const getNonNhsoHosxpCandidates = async (params: {
       advisory_note: advisoryNote,
       doc_count: visitDocMap.get(visitKey)?.count || 0,
       doc_types: Array.from(visitDocMap.get(visitKey)?.types || []),
+      rvp_claim: rvpClaimMap.get(visitKey) || null,
     };
   });
 
@@ -1249,6 +1311,7 @@ type NonNhsoSettlementDependencies = {
   getRepstmConnection: typeof getRepstmConnection;
   getHosxpConnection: typeof getUTFConnection;
   ensureTables: typeof ensureRepstmTables;
+  syncRvpClaims?: typeof syncRvpClaimSettlementLink;
 };
 
 export const executeNonNhsoSettlement = async (
@@ -1614,6 +1677,18 @@ export const executeNonNhsoSettlement = async (
       );
     }
 
+    if (fund.key === 'ACT_RVP') {
+      const syncFn = dependencies.syncRvpClaims ?? syncRvpClaimSettlementLink;
+      await syncFn(
+        connection,
+        resolvedItems.map((item) => ({
+          patient_type: item.patient_type,
+          vn: item.vn,
+          an: item.an,
+        }))
+      );
+    }
+
     await connection.commit();
     inTransaction = false;
     return {
@@ -1644,6 +1719,7 @@ export const executeNonNhsoSettlement = async (
 type VoidSettlementDependencies = {
   getRepstmConnection: typeof getRepstmConnection;
   ensureTables: typeof ensureRepstmTables;
+  syncRvpClaims?: typeof syncRvpClaimSettlementLink;
 };
 
 export const voidSettlementBatch = async (
@@ -1681,7 +1757,7 @@ export const voidSettlementBatch = async (
     inTransaction = true;
 
     const [rows] = await connection.query(
-      `SELECT id, settlement_no, COALESCE(status, 'ACTIVE') AS status
+      `SELECT id, settlement_no, payer_type, COALESCE(status, 'ACTIVE') AS status
        FROM receivable_settlement_batch
        WHERE id = ? FOR UPDATE`,
       [batchId]
@@ -1700,6 +1776,24 @@ export const voidSettlementBatch = async (
        WHERE id = ?`,
       [actor.trim(), cleanReason, batchId]
     );
+
+    if (String(batch.payer_type || '').toUpperCase() === 'ACT_RVP') {
+      const [itemRows] = await connection.query(
+        `SELECT patient_type, vn, an
+         FROM receivable_settlement_item
+         WHERE settlement_batch_id = ?`,
+        [batchId]
+      );
+      const syncFn = dependencies.syncRvpClaims ?? syncRvpClaimSettlementLink;
+      await syncFn(
+        connection,
+        (Array.isArray(itemRows) ? itemRows : []).map((r: any) => ({
+          patient_type: (String(r.patient_type || '').toUpperCase() === 'IPD' ? 'IPD' : 'OPD') as 'OPD' | 'IPD',
+          vn: r.vn ? String(r.vn) : null,
+          an: r.an ? String(r.an) : null,
+        }))
+      );
+    }
 
     await connection.commit();
     inTransaction = false;

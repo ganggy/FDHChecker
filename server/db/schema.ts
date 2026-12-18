@@ -573,6 +573,54 @@ export const RECEIVABLE_SETTLEMENT_ATTACHMENT_TABLE_SQL = `
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 `;
 
+export const RECEIVABLE_RVP_CLAIM_REQUEST_TABLE_SQL = `
+  CREATE TABLE IF NOT EXISTS receivable_rvp_claim_request (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    claim_doc_no VARCHAR(64) NOT NULL,
+    patient_type ENUM('OPD', 'IPD') NOT NULL,
+    vn VARCHAR(32) NULL,
+    an VARCHAR(32) NULL,
+    hn VARCHAR(32) NOT NULL,
+    cid VARCHAR(32) NULL,
+    patient_name VARCHAR(255) NOT NULL,
+    vstdate DATE NULL,
+    dchdate DATE NULL,
+    pttype VARCHAR(16) NULL,
+    pttype_name VARCHAR(255) NULL,
+    debtor_account_code VARCHAR(32) NULL,
+    debtor_account_name VARCHAR(255) NULL,
+    accident_date DATE NULL,
+    accident_place VARCHAR(255) NULL,
+    vehicle_plate VARCHAR(64) NULL,
+    policy_no VARCHAR(100) NULL,
+    insurance_company VARCHAR(255) NULL,
+    rvp_claim_ref VARCHAR(120) NULL,
+    claim_benefit_type ENUM('INITIAL_30K', 'EXCESS_FAULT', 'DEAD_OR_DISABILITY', 'OTHER') NOT NULL DEFAULT 'INITIAL_30K',
+    total_hospital_charge DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    paid_by_patient DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    requested_amount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    approved_amount DECIMAL(14,2) NULL,
+    settled_amount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    settlement_batch_id BIGINT NULL,
+    settlement_no VARCHAR(64) NULL,
+    status ENUM('DRAFT', 'SUBMITTED', 'PARTIAL_SETTLED', 'SETTLED', 'CANCELLED') NOT NULL DEFAULT 'DRAFT',
+    pdx VARCHAR(32) NULL,
+    pdx_name VARCHAR(500) NULL,
+    clinical_summary TEXT NULL,
+    note TEXT NULL,
+    created_by VARCHAR(64) NOT NULL,
+    updated_by VARCHAR(64) NULL,
+    submitted_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_rvp_claim_doc_no (claim_doc_no),
+    INDEX idx_rvp_visit (patient_type, vn, an),
+    INDEX idx_rvp_hn (hn),
+    INDEX idx_rvp_status (status),
+    INDEX idx_rvp_settlement_batch (settlement_batch_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+`;
+
 export const MOPHCLAIM_SEND_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS mophclaim_send (
     vn VARCHAR(25) NOT NULL,
@@ -890,6 +938,7 @@ const ensureRepstmTablesUncached = async () => {
     await ensureSettlementBatchVoidColumns(connection);
     await connection.query(RECEIVABLE_SETTLEMENT_ITEM_TABLE_SQL);
     await connection.query(RECEIVABLE_SETTLEMENT_ATTACHMENT_TABLE_SQL);
+    await connection.query(RECEIVABLE_RVP_CLAIM_REQUEST_TABLE_SQL);
     await connection.query(MOPHCLAIM_SEND_TABLE_SQL);
     await ensureSmtBudgetTransferSchema(connection);
     await ensureHsubPaymentSchema(connection);

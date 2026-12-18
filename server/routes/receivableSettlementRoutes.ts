@@ -23,6 +23,11 @@ import {
   getSettlementAttachmentFile,
   deleteSettlementAttachment,
 } from '../settlementAttachmentService.js';
+import {
+  getRvpClaimVisitContext,
+  saveRvpClaimRequest,
+  listRvpClaimRequests,
+} from '../rvpClaimRequestService.js';
 
 export const receivableSettlementRouter = Router();
 
@@ -298,6 +303,59 @@ receivableSettlementRouter.delete('/attachments/:id', async (req, res) => {
     return res.status(400).json({
       success: false,
       error: error instanceof Error ? error.message : 'ลบเอกสารแนบไม่สำเร็จ',
+    });
+  }
+});
+
+// ==========================================
+// RVP (พ.ร.บ.) Individual Claim Request Endpoints
+// ==========================================
+
+// GET /api/receivables/settlement/rvp-claims
+receivableSettlementRouter.get('/rvp-claims', async (req, res) => {
+  try {
+    const status = req.query.status ? String(req.query.status) : null;
+    const start_date = req.query.start_date ? String(req.query.start_date) : null;
+    const end_date = req.query.end_date ? String(req.query.end_date) : null;
+    const keyword = req.query.keyword ? String(req.query.keyword) : null;
+    const limit = req.query.limit ? Number(req.query.limit) : 100;
+    const items = await listRvpClaimRequests({ status, start_date, end_date, keyword, limit });
+    return res.json({ success: true, data: items });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ไม่สามารถโหลดรายการคำขอเบิก พ.ร.บ. ได้',
+    });
+  }
+});
+
+// GET /api/receivables/settlement/rvp-claims/visit
+receivableSettlementRouter.get('/rvp-claims/visit', async (req, res) => {
+  try {
+    const patient_type = String(req.query.patient_type || 'OPD').toUpperCase() === 'IPD' ? 'IPD' : 'OPD';
+    const vn = req.query.vn ? String(req.query.vn) : null;
+    const an = req.query.an ? String(req.query.an) : null;
+    const context = await getRvpClaimVisitContext({ patient_type, vn, an });
+    return res.json({ success: true, data: context });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ไม่สามารถดึงข้อมูลผู้ป่วยสำหรับคำขอเบิก พ.ร.บ. ได้',
+    });
+  }
+});
+
+// POST /api/receivables/settlement/rvp-claims
+receivableSettlementRouter.post('/rvp-claims', async (req, res) => {
+  try {
+    const actor = (req as Request & { authUser?: { id: number; username: string } }).authUser;
+    if (!actor) return res.status(401).json({ success: false, error: 'กรุณาเข้าสู่ระบบ' });
+    const saved = await saveRvpClaimRequest(req.body, actor.username);
+    return res.json({ success: true, data: saved });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'บันทึกแบบฟอร์มขอเบิก พ.ร.บ. ไม่สำเร็จ',
     });
   }
 });

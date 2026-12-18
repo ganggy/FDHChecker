@@ -18,6 +18,7 @@ import {
 } from '../services/hosxpService';
 import { NonNhsoSettlementPanel } from '../components/NonNhsoSettlementPanel';
 import { NonNhsoAgingPanel } from '../components/NonNhsoAgingPanel';
+import { RvpClaimRegistryPanel } from '../components/RvpClaimRegistryPanel';
 import {
   ClaimDocumentsModal,
   type ClaimDocumentsModalTarget,
@@ -37,8 +38,11 @@ const formatMoney = (val: unknown) => {
 };
 
 export const ReceivableSettlementPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'settle' | 'non_nhso' | 'aging' | 'history'>('settle');
+  const [activeTab, setActiveTab] = useState<'settle' | 'non_nhso' | 'rvp_registry' | 'aging' | 'history'>('settle');
   const [selectedAgingFundKey, setSelectedAgingFundKey] = useState<string>('ACT_RVP');
+  const handlePanelError = useCallback((msg: string) => {
+    setErrorMsg(msg);
+  }, []);
   const [voidingId, setVoidingId] = useState<number | null>(null);
   const [batchDocTarget, setBatchDocTarget] = useState<ClaimDocumentsModalTarget | null>(null);
   const [batchDocBatchId, setBatchDocBatchId] = useState<number | null>(null);
@@ -554,6 +558,12 @@ export const ReceivableSettlementPage: React.FC = () => {
           onClick={() => setActiveTab('non_nhso')}
         >
           <span>🏦</span> ตัดลูกหนี้กองทุนอื่น (พ.ร.บ. / สปส. / เอกชน / อื่นๆ)
+        </button>
+        <button
+          className={`settlement-tab-btn ${activeTab === 'rvp_registry' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('rvp_registry')}
+        >
+          <span>🚑</span> ทะเบียนคุมเบิก พ.ร.บ.
         </button>
         <button
           className={`settlement-tab-btn ${activeTab === 'aging' ? 'is-active' : ''}`}
@@ -1075,13 +1085,22 @@ export const ReceivableSettlementPage: React.FC = () => {
           initialFundKey={selectedAgingFundKey}
           onFundKeyChange={setSelectedAgingFundKey}
           varianceReasons={VARIANCE_REASONS}
-          onError={(msg) => setErrorMsg(msg)}
+          onError={handlePanelError}
           onSuccessSettlement={(settlementNo, batchId) => {
             setErrorMsg('');
             setSuccessMsg(`บันทึกตัดรับรู้ลูกหนี้กองทุนอื่นเรียบร้อยแล้ว เลขที่ใบสำคัญ: ${settlementNo}`);
             if (batchId) {
               handleViewVoucher(batchId);
             }
+          }}
+        />
+      ) : activeTab === 'rvp_registry' ? (
+        <RvpClaimRegistryPanel
+          rvpFund={nonNhsoFunds.find((f) => f.key === 'ACT_RVP') || null}
+          onError={handlePanelError}
+          onNavigateToSettle={() => {
+            setSelectedAgingFundKey('ACT_RVP');
+            setActiveTab('non_nhso');
           }}
         />
       ) : activeTab === 'aging' ? (

@@ -985,7 +985,383 @@
   box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
 }
 
+/* RVP Individual Claim Form & Button Styles */
+.rvp-claim-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0.3rem 0.58rem;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.12s ease;
+}
+
+.rvp-claim-btn:hover {
+  background: #eff6ff;
+  border-color: #3b82f6;
+  color: #1d4ed8;
+}
+
+.rvp-claim-btn.is-draft {
+  background: #fefce8;
+  border-color: #fde047;
+  color: #a16207;
+}
+
+.rvp-claim-btn.is-submitted {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.rvp-claim-btn.is-settled {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #15803d;
+}
+
+.rvp-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.rvp-status-pill.is-draft {
+  background: #fef9c3;
+  color: #a16207;
+}
+
+.rvp-status-pill.is-submitted {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.rvp-status-pill.is-partial {
+  background: #ffedd5;
+  color: #c2410c;
+}
+
+.rvp-status-pill.is-settled {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.rvp-form-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rvp-summary-banner {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.rvp-summary-banner > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rvp-summary-label {
+  font-size: 0.74rem;
+  color: #64748b;
+}
+
+.rvp-section-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.rvp-section-card h4 {
+  margin: 0 0 10px;
+  font-size: 0.9rem;
+  color: #0f172a;
+}
+
+.rvp-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.rvp-form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: #334155;
+  font-weight: 500;
+}
+
+.rvp-form-grid input,
+.rvp-form-grid select,
+.rvp-form-grid textarea {
+  padding: 0.42rem 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-family: inherit;
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.rvp-dx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  font-size: 0.74rem;
+  color: #334155;
+}
+
+.rvp-print-sheet {
+  background: #ffffff;
+  color: #0f172a;
+  padding: 6px 4px;
+}
+
+.rvp-print-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 2px solid #0f172a;
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+
+.rvp-print-title {
+  text-align: center;
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin-bottom: 12px;
+  padding: 6px 0;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+}
+
+.rvp-warning-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.rvp-doc-complete-banner {
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  color: #15803d;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.rvp-print-toolbar {
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.rvp-page-break {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 2px dashed #cbd5e1;
+}
+
+.rvp-poa-body {
+  font-size: 0.9rem;
+  line-height: 1.85;
+  color: #0f172a;
+  margin: 14px 0 24px;
+}
+
+.rvp-poa-body p {
+  margin: 0 0 12px;
+  text-indent: 2.2em;
+}
+
+.rvp-poa-sig-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px 36px;
+  margin-top: 28px;
+  text-align: center;
+  font-size: 0.84rem;
+}
+
+.rvp-poa-sig-grid .sig-line {
+  height: 36px;
+}
+
+.rvp-poa-sig-grid p {
+  margin: 4px 0 2px;
+}
+
+.rvp-poa-sig-grid span {
+  color: #475569;
+  font-size: 0.78rem;
+}
+
+.rvp-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.rvp-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.rvp-kpi-card strong {
+  font-size: 1.15rem;
+  color: #0f172a;
+}
+
+.rvp-kpi-card small {
+  font-size: 0.73rem;
+  color: #64748b;
+}
+
+.rvp-kpi-label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.rvp-kpi-card.is-draft {
+  background: #fefce8;
+  border-color: #fde047;
+}
+
+.rvp-kpi-card.is-submitted {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.rvp-kpi-card.is-settled {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.rvp-kpi-card.is-alert {
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+.rvp-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.rvp-filter-bar label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.rvp-deadline-pill {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.rvp-deadline-pill.is-ok {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.rvp-deadline-pill.is-warn {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.rvp-deadline-pill.is-expired {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+@media (max-width: 1024px) {
+  .rvp-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .rvp-summary-banner {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rvp-form-grid {
+    grid-template-columns: 1fr;
+  }
+  .rvp-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media print {
+  .rvp-page-break {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+    page-break-before: always;
+    break-before: page;
+  }
+  .voucher-modal-footer {
+    display: none !important;
+  }
   body * {
     visibility: hidden;
   }

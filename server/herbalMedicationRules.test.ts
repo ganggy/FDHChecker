@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evaluateHerbalMedicationMatch } from '../src/utils/herbalMedicationRules.js';
+import { evaluateHerbalMedicationMatch, getHerbalPreSubmitIssue } from '../src/utils/herbalMedicationRules.js';
 
 test('accepts herbal medicines that match a normalized diagnosis code', () => {
   const result = evaluateHerbalMedicationMatch(['M17.9, U57'], 'ครีมไพล, เถาวัลย์เปรียง');
@@ -65,4 +65,25 @@ test('recommends hemorrhoid diagnoses for phet sangkhat instead of constipation'
       diagnosisCodes: ['K640', 'K641', 'K642', 'U680'],
     }],
   });
+});
+
+test('pre-submit herbal warning follows the same rules as the herbal fund page', () => {
+  const issue = (diagnoses: string, herbs: string, right = 'UCS') => getHerbalPreSubmitIssue(right, [diagnoses], herbs);
+
+  // รหัสที่ตารางรองรับต้องไม่ถูกเตือน แม้มีจุดหรือเป็นโรครอง
+  assert.equal(issue('E119, K64.0', 'เพชรสังฆาต'), '');
+  assert.equal(issue('B353', 'ทองพันชั่ง'), '');
+  // รหัสของยาตัวอื่นใช้แทนกันไม่ได้
+  assert.match(issue('J00', 'ขมิ้นชัน'), /ขมิ้นชัน.*R101/);
+  const mixed = issue('J00', 'ฟ้าทะลายโจร, ขมิ้นชัน');
+  assert.match(mixed, /ขมิ้นชัน/);
+  assert.doesNotMatch(mixed, /ฟ้าทะลายโจร/);
+  // ชื่อยาที่ไม่รู้จัก เตือนเฉพาะเมื่อไม่มีรหัสที่เกี่ยวข้อง
+  assert.match(issue('E119', 'ยาชื่อการค้าทดสอบ'), /ไม่อยู่ในตารางจับคู่/);
+  assert.equal(issue('U599', 'ยาชื่อการค้าทดสอบ'), '');
+  // นอกสิทธิของกองทุนสมุนไพร และ visit ที่ไม่มียา
+  assert.equal(issue('J00', 'ขมิ้นชัน', 'OFC'), '');
+  assert.equal(issue('J00', ''), '');
+  // หน้าจอตัดข้อความด้วย ": "
+  assert.doesNotMatch(mixed, /: /);
 });

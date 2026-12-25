@@ -219,3 +219,23 @@ export function describeHerbalDiagnosisOptions(diagnosisValues: unknown[], herbI
         .filter(Boolean)
         .join('; ');
 }
+
+/** สิทธิที่หน้ากองทุนสมุนไพรนับเป็นผู้มีสิทธิเบิก */
+export const isHerbalFundRight = (hipdataText: string) => ['UCS', 'UC', 'WEL', 'UNK']
+    .some((code) => hipdataText.toUpperCase().includes(code));
+
+/** ข้อความเตือนก่อนส่งออก ใช้กฎชุดเดียวกับหน้ากองทุนสมุนไพร คืนค่าว่างเมื่อไม่ต้องเตือน */
+export function getHerbalPreSubmitIssue(hipdataText: string, diagnosisValues: unknown[], herbItemsValue: unknown): string {
+    if (!isHerbalFundRight(hipdataText)) return '';
+    const assessment = evaluateHerbalMedicationMatch(diagnosisValues, herbItemsValue);
+    if (assessment.status === 'invalid') {
+        return `ยาสมุนไพร (${assessment.wrongMedicines.join(', ')}) ยังไม่มีรหัสวินิจฉัยตามข้อบ่งใช้ ให้แพทย์/เวชระเบียนตรวจ — ${describeHerbalDiagnosisOptions(diagnosisValues, herbItemsValue)}`;
+    }
+    // ยาที่ชื่อไม่อยู่ในตารางตัดสินไม่ได้ว่าผิด จึงเตือนเฉพาะเมื่อ visit ไม่มีรหัสที่เกี่ยวกับยาสมุนไพรเลย
+    const hasHerbalDiagnosis = assessment.matchedSymptoms.length > 0
+        || assessment.diagnosisCodes.some((code) => /^U[5-7]/.test(code));
+    if (assessment.status === 'review' && !hasHerbalDiagnosis) {
+        return `มียาสมุนไพรที่ชื่อไม่อยู่ในตารางจับคู่ (${assessment.unknownItems.join(', ')}) และไม่พบรหัสวินิจฉัยที่เกี่ยวข้อง ให้แพทย์/เวชระเบียนตรวจ`;
+    }
+    return '';
+}

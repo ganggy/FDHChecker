@@ -13,7 +13,7 @@ import { buildFdhClaimProgress, hasFdhSubmissionData } from '../utils/fdhClaimPr
 import { reviewPalliativeCareVisit } from '../utils/palliativeCareReview';
 import { evaluateFamilyPlanningEvidence, FAMILY_PLANNING_SERVICE_RULES } from '../utils/familyPlanningRules';
 import { filterSpecificFundRows } from '../utils/specificFundRules';
-import { evaluateHerbalMedicationMatch, HERBAL_MEDICATION_RULES } from '../utils/herbalMedicationRules';
+import { evaluateHerbalMedicationMatch, isHerbalFundRight, HERBAL_MEDICATION_RULES } from '../utils/herbalMedicationRules';
 import { fetchAppSettings } from '../services/hosxpService';
 import {
     ANC_DENTAL_CLEAN_PROCEDURE_CODES,
@@ -1078,7 +1078,7 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
         }
 
         if (fundId === 'herb') {
-            if (!(isUcsLike || hipdataText.includes('WEL'))) return buildStatusResult([], [], undefined, false);
+            if (!isHerbalFundRight(hipdataText)) return buildStatusResult([], [], undefined, false);
             const hasHerb = Number(item?.herb_total_price || 0) > 0 || toFlag(item?.has_herb);
             if (hasHerb) subfunds.push('🌿 สมุนไพร');
             if (!hasHerb) return buildStatusResult(subfunds, ['รายการสมุนไพร/ยอดราคา']);

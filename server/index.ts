@@ -9,7 +9,7 @@ import { findThaiMedSameDayConflict, suggestCombinedThaiMedCode, THAI_MED_CATALO
 import { readStmZeroRows, readStmZeroSource, resolveRepSheetZeroItems, unresolveRepSheetZeroItems, autoSyncResolveRepSheetZero } from './repositories/stmZero.repository.js';
 import { canPrepareZeroResend, ZERO_ACTION_LABELS } from '../src/utils/stmZeroAudit.js';
 import { detectRepSheetZeroFix, applyRepSheetZeroFix, batchApplyRepSheetZeroFix } from './repSheetZeroAutoFix.js';
-import { describeHerbalDiagnosisOptions } from '../src/utils/herbalMedicationRules.js';
+import { getHerbalPreSubmitIssue } from '../src/utils/herbalMedicationRules.js';
 import {
   startNhsoAutoCloseScheduler,
   stopNhsoAutoCloseScheduler,
@@ -3275,10 +3275,11 @@ app.all('/api/hosxp/eligible-visits', async (req, res) => {
         if (status === 'ready') status = 'pending';
       }
 
-      if (isTruthyFlag(item.has_herb) && !isTruthyFlag(item.has_herb_diag)) {
-        const herbDesc = item.herb_names ? ` (${item.herb_names})` : '';
-        const options = describeHerbalDiagnosisOptions([item.main_diag], item.herb_names);
-        issues.push(`ER-HERB-MISSING-DX: มีการสั่งยาสมุนไพร${herbDesc} แต่ขาดรหัสวินิจฉัยตามข้อบ่งใช้ ให้แพทย์/เวชระเบียนตรวจ${options ? ` — ${options}` : ''}`);
+      const herbIssue = isTruthyFlag(item.has_herb)
+        ? getHerbalPreSubmitIssue(`${item.hipdata_code || ''} ${item.fund || ''}`, [item.herb_diag_codes, item.main_diag], item.herb_names)
+        : '';
+      if (herbIssue) {
+        issues.push(`ER-HERB-MISSING-DX: ${herbIssue}`);
         if (status === 'ready') status = 'pending';
       }
 

@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { formatLocalDateInput } from '../utils/dateUtils';
+import { DateRangePicker, Field, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
+import { usePager } from '../hooks/usePager';
+import { formatThaiShortDate } from '../utils/thaiDate';
 import * as XLSX from 'xlsx';
 
 type IpdPreAuditFinding = {
@@ -663,353 +666,180 @@ export const IPDPage: React.FC = () => {
         return note ? `${days} วัน (${note})` : `${days} วัน`;
     };
 
+    const pager = usePager(filteredData, [startDate, endDate, statusFilter, preAuditFilter, losFilter, wardFilter, search].join('|'));
+
     return (
-        <div className="page-container" style={{ display: 'flex', flexDirection: 'column' }}>
-            <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-                <div>
-                    <h1 className="page-title">🛏️ รายการผู้ป่วยใน (IPD Monitoring)</h1>
-                    <p className="page-subtitle">แสดงรายการผู้ป่วยใน พร้อมตัวชี้วัดสำคัญ (DRG, RW, วันนอน) เพื่อการตรวจสอบการเบิกจ่าย</p>
-                    <button className="btn btn-primary" type="button" style={{ marginTop: 10 }} onClick={() => window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'ipdClaimMonitor' } }))}>
-                        📡 เปิด Monitor FDH / REP / STM
-                    </button>
-                    <button className="btn btn-secondary" type="button" style={{ marginTop: 10, marginLeft: 8 }} onClick={() => setShowPreAuditRules(true)}>
-                        🛡️ ดูเงื่อนไข Pre-audit ที่ใช้
-                    </button>
+        <div className="page-container wp">
+            <WorkHead title="รายการผู้ป่วยใน (IPD)" subtitle="ติดตามชาร์ต DRG วันนอน และสถานะเบิก กดที่แถวเพื่อดูชาร์ต">
+                <button className="wp-button" type="button" onClick={() => setShowPreAuditRules(true)}>เงื่อนไข Pre-audit</button>
+                <button className="wp-button" type="button" onClick={() => window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'ipdClaimMonitor' } }))}>มอนิเตอร์ FDH / REP / STM</button>
+                <button className="wp-button" type="button" onClick={exportToCSV} disabled={loading || filteredData.length === 0}>CSV</button>
+                <button className="wp-button" type="button" onClick={exportToExcel} disabled={loading || filteredData.length === 0}>Excel</button>
+            </WorkHead>
+
+            <div className="wp-panel">
+                <div className="wp-toolbar">
+                    <DateRangePicker startDate={startDate} endDate={endDate} onChange={(range) => { setStartDate(range.startDate); setEndDate(range.endDate); }} />
+                    <div className="wp-actions">
+                        <button className="wp-button is-primary" type="button" onClick={() => void fetchIPDData()} disabled={loading}>{loading ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูลใหม่'}</button>
+                        <button className="wp-button" type="button" onClick={() => void fetchIPDData({ forceAuthen: true })} disabled={loading || authenSyncing}>{authenSyncing ? 'กำลังตรวจ Authen...' : 'ตรวจ Authen ใหม่'}</button>
+                    </div>
                 </div>
-
-                {/* Dashboard Summary Cards */}
-                <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    <div className="card" style={{ padding: '12px 20px', textAlign: 'center', background: 'var(--surface-2)', minWidth: 150 }}>
-                        <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>ผู้ป่วยพักรักษาตัว (Admitting)</div>
-                        <div style={{ fontSize: 24, fontWeight: '700', color: 'var(--primary)' }}>{admittedCount} <span style={{ fontSize: 14 }}>ราย</span></div>
-                    </div>
-                    <div className="card" style={{ padding: '12px 20px', textAlign: 'center', background: 'var(--surface-2)', minWidth: 150 }}>
-                        <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>จำหน่ายแล้ว (Discharged)</div>
-                        <div style={{ fontSize: 24, fontWeight: '700', color: 'var(--text-primary)' }}>{dischargedCount} <span style={{ fontSize: 14 }}>ราย</span></div>
-                    </div>
-                    <div className="card" style={{ padding: '12px 20px', textAlign: 'center', background: 'rgba(239, 68, 68, 0.05)', border: '1px solid rgba(239, 68, 68, 0.2)', minWidth: 150 }}>
-                        <div style={{ fontSize: 13, color: 'var(--danger)', fontWeight: 600 }}>รอสรุป / รอตรวจสอบ</div>
-                        <div style={{ fontSize: 24, fontWeight: '700', color: 'var(--danger)' }}>{pendingChartCount} <span style={{ fontSize: 14 }}>แฟ้ม</span></div>
-                    </div>
-                    <div className="card" style={{ padding: '12px 20px', textAlign: 'center', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', minWidth: 150 }}>
-                        <div style={{ fontSize: 13, color: 'var(--success)', fontWeight: 600 }}>ตรวจสอบเรียบร้อยแล้ว</div>
-                        <div style={{ fontSize: 24, fontWeight: '700', color: 'var(--success)' }}>{auditedCount} <span style={{ fontSize: 14 }}>แฟ้ม</span></div>
-                    </div>
-                    <div className="card" style={{ padding: '12px 20px', textAlign: 'center', background: 'rgba(14, 165, 233, 0.1)', border: '1px solid rgba(14, 165, 233, 0.26)', minWidth: 150 }}>
-                        <div style={{ fontSize: 13, color: 'var(--primary)', fontWeight: 600 }}>มีสถานะจาก FDH</div>
-                        <div style={{ fontSize: 24, fontWeight: '700', color: 'var(--primary)' }}>{fdhSubmittedCount} <span style={{ fontSize: 14 }}>ราย</span></div>
-                    </div>
-                    <div className="card" style={{ padding: '12px 16px', textAlign: 'center', background: 'rgba(6, 182, 212, 0.08)', border: '1px solid rgba(6, 182, 212, 0.28)', minWidth: 185 }}>
-                        <div style={{ fontSize: 13, color: '#0e7490', fontWeight: 700 }}>Authen สำหรับ FDH IPD</div>
-                        <div style={{ display: 'flex', justifyContent: 'center', gap: 14, marginTop: 5 }}>
-                            <span style={{ color: 'var(--success)', fontWeight: 800 }}>พบ {authenFoundCount}</span>
-                            <span style={{ color: authenMissingCount ? 'var(--danger)' : 'var(--success)', fontWeight: 800 }}>ขาด {authenMissingCount}</span>
-                        </div>
-                    </div>
-                    <div className="card" style={{ padding: '12px 16px', textAlign: 'center', background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.28)', minWidth: 190 }}>
-                        <div style={{ fontSize: 13, color: 'var(--warning)', fontWeight: 700 }}>IPD Pre-audit ใหม่</div>
-                        <div style={{ display: 'flex', justifyContent: 'center', gap: 14, marginTop: 5 }}>
-                            <button type="button" onClick={() => setPreAuditFilter(preAuditFilter === 'risk' ? 'all' : 'risk')} style={{ border: 0, background: 'transparent', color: 'var(--danger)', cursor: 'pointer', fontWeight: 800 }}>เสี่ยง {preAuditRiskCount}</button>
-                            <button type="button" onClick={() => setPreAuditFilter(preAuditFilter === 'review' ? 'all' : 'review')} style={{ border: 0, background: 'transparent', color: 'var(--warning)', cursor: 'pointer', fontWeight: 800 }}>ทบทวน {preAuditReviewCount}</button>
-                        </div>
-                    </div>
-                    <button
-                        type="button"
-                        className="card"
-                        onClick={() => setLosFilter(losFilter === 'over' ? 'all' : 'over')}
-                        style={{ padding: '12px 16px', textAlign: 'center', background: 'rgba(239, 68, 68, 0.07)', border: '1px solid rgba(239, 68, 68, 0.25)', minWidth: 185, cursor: 'pointer', color: 'inherit' }}
-                    >
-                        <div style={{ fontSize: 13, color: 'var(--danger)', fontWeight: 700 }}>LOS เกินเป้าหมาย</div>
-                        <div style={{ marginTop: 5, fontWeight: 800, color: 'var(--danger)' }}>{losOverCount} ราย</div>
-                        <div style={{ marginTop: 3, fontSize: 10, color: 'var(--text-secondary)' }}>มีกฎครอบคลุม {losRuleCount}/{data.length}</div>
-                    </button>
-                </div>
-            </div>
-
-            <div className="card" style={{ marginBottom: 16 }}>
-                <div className="card-body" style={{ display: 'flex', gap: 16, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                    <div className="form-group" style={{ marginBottom: 0, flex: 1, minWidth: 200 }}>
-                        <label className="form-label">🔍 ค้นหา (AN, HN, ชื่อผู้ป่วย)</label>
-                        <input type="text" className="form-control" placeholder="พิมพ์เพื่อค้นหา..." value={search} onChange={e => setSearch(e.target.value)} />
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: 0, width: 150 }}>
-                        <label className="form-label">📅 เริ่มวันที่ (Admit/D/C)</label>
-                        <input
-                            type="date"
-                            className="form-control"
-                            value={startDate}
-                            onChange={(e) => setStartDate(e.target.value)}
-                        />
-                    </div>
-                    <div className="form-group" style={{ marginBottom: 0, width: 150 }}>
-                        <label className="form-label">📅 ถึงวันที่</label>
-                        <input
-                            type="date"
-                            className="form-control"
-                            value={endDate}
-                            onChange={(e) => setEndDate(e.target.value)}
-                        />
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: 0, width: 200 }}>
-                        <label className="form-label">ตึกผู้ป่วย (Ward)</label>
-                        <select className="form-control" value={wardFilter} onChange={e => setWardFilter(e.target.value)}>
+                <div className="wp-filters">
+                    <Field label="ค้นหา AN / HN / ชื่อ">
+                        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+                    </Field>
+                    <Field label="ตึกผู้ป่วย">
+                        <select value={wardFilter} onChange={(event) => setWardFilter(event.target.value)}>
                             <option value="all">ทั้งหมด</option>
-                            {uniqueWards.map(w => (
-                                <option key={w as string} value={w as string}>{w as string}</option>
-                            ))}
+                            {uniqueWards.map((ward) => <option key={ward as string} value={ward as string}>{ward as string}</option>)}
                         </select>
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: 0, width: 200 }}>
-                        <label className="form-label">สถานะ</label>
-                        <select className="form-control" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+                    </Field>
+                    <Field label="สถานะผู้ป่วย">
+                        <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
                             <option value="all">ทั้งหมด</option>
-                            <option value="admitted">กำลังรักษา (Admitted)</option>
-                            <option value="discharged">จำหน่ายแล้ว (Discharged)</option>
+                            <option value="admitted">กำลังรักษา</option>
+                            <option value="discharged">จำหน่ายแล้ว</option>
                         </select>
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: 0, width: 200 }}>
-                        <label className="form-label">IPD Pre-audit</label>
-                        <select className="form-control" value={preAuditFilter} onChange={e => setPreAuditFilter(e.target.value as typeof preAuditFilter)}>
+                    </Field>
+                    <Field label="IPD Pre-audit">
+                        <select value={preAuditFilter} onChange={(event) => setPreAuditFilter(event.target.value as typeof preAuditFilter)}>
                             <option value="all">ทุกผลตรวจ</option>
                             <option value="risk">พบความเสี่ยง</option>
                             <option value="review">ต้องทบทวนเวชระเบียน</option>
                             <option value="clear">ผ่านกฎอัตโนมัติ</option>
                         </select>
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: 0, width: 190 }}>
-                        <label className="form-label">LOS ตามรหัสโรค</label>
-                        <select className="form-control" value={losFilter} onChange={e => setLosFilter(e.target.value as typeof losFilter)}>
+                    </Field>
+                    <Field label="LOS ตามรหัสโรค">
+                        <select value={losFilter} onChange={(event) => setLosFilter(event.target.value as typeof losFilter)}>
                             <option value="all">ทุกสถานะ LOS</option>
                             <option value="over">เกินเป้าหมาย</option>
                             <option value="within">อยู่ในเป้าหมาย</option>
                             <option value="no_rule">ยังไม่มีกฎ</option>
                         </select>
-                    </div>
-
-                    <button className="btn btn-primary" onClick={() => void fetchIPDData()} disabled={loading}>
-                        {loading ? '⏳ กำลังโหลด...' : '🔄 กรองข้อมูล'}
-                    </button>
-                    <button className="btn btn-secondary" onClick={() => void fetchIPDData({ forceAuthen: true })} disabled={loading || authenSyncing}>
-                        {authenSyncing ? '⏳ กำลังตรวจ Authen...' : '🪪 ตรวจ Authen API ใหม่'}
-                    </button>
-                    <button className="btn" style={{ background: 'var(--surface-3)', color: 'var(--text-primary)' }} onClick={exportToCSV} disabled={loading || filteredData.length === 0}>
-                        ⬇️ ออกรายงาน (CSV)
-                    </button>
-                    <button className="btn btn-warning" onClick={exportToExcel} disabled={loading || filteredData.length === 0}>
-                        📊 ออกรายงาน (Excel)
-                    </button>
+                    </Field>
                 </div>
             </div>
+
             {(authenSyncing || authenSyncNotice) && (
-                <div className={`alert ${authenSyncNotice?.type === 'warning' ? 'alert-warning' : 'alert-info'}`} style={{ marginBottom: 16 }}>
-                    <span>{authenSyncing ? '⏳' : authenSyncNotice?.type === 'warning' ? '⚠️' : '✅'}</span>
-                    <span>{authenSyncing ? 'กำลังตรวจสอบและนำเข้า Authen Code สำหรับผู้ป่วยในที่จะส่ง FDH จาก NHSO API...' : authenSyncNotice?.text}</span>
-                </div>
+                <Notice tone={authenSyncNotice?.type === 'warning' ? 'warning' : 'info'} title={authenSyncing ? 'กำลังตรวจสอบและนำเข้า Authen Code สำหรับผู้ป่วยในที่จะส่ง FDH จาก NHSO API...' : authenSyncNotice?.text} />
             )}
-            {error && (
-                <div className="alert alert-danger" style={{ marginBottom: 16 }}>
-                    <span>⚠️</span> <span>{error}</span>
+            {error && <Notice tone="danger" title="ดึงข้อมูลไม่สำเร็จ" detail={error} />}
+
+            <div className="wp-panel">
+                <div className="wp-tabs">
+                    <div><span>กำลังรักษา</span><strong>{admittedCount.toLocaleString()}</strong></div>
+                    <div><span>จำหน่ายแล้ว</span><strong>{dischargedCount.toLocaleString()}</strong></div>
+                    <div className="is-warning"><span>รอสรุปชาร์ต</span><strong>{pendingChartCount.toLocaleString()}</strong></div>
+                    <div><span>ตรวจชาร์ตแล้ว</span><strong>{auditedCount.toLocaleString()}</strong></div>
+                    <div><span>มีสถานะ FDH</span><strong>{fdhSubmittedCount.toLocaleString()}</strong></div>
+                    <button type="button" className="is-danger" aria-pressed={preAuditFilter === 'risk'} onClick={() => setPreAuditFilter(preAuditFilter === 'risk' ? 'all' : 'risk')}><span>Pre-audit เสี่ยง</span><strong>{preAuditRiskCount.toLocaleString()}</strong></button>
+                    <button type="button" className="is-warning" aria-pressed={preAuditFilter === 'review'} onClick={() => setPreAuditFilter(preAuditFilter === 'review' ? 'all' : 'review')}><span>ต้องทบทวน</span><strong>{preAuditReviewCount.toLocaleString()}</strong></button>
+                    <button type="button" className="is-danger" aria-pressed={losFilter === 'over'} onClick={() => setLosFilter(losFilter === 'over' ? 'all' : 'over')}><span>LOS เกินเป้า</span><strong>{losOverCount.toLocaleString()}</strong></button>
                 </div>
-            )}            <div className="card" style={{ overflow: 'visible' }}>
-                <div style={{ overflowX: 'auto' }}>
-                    <table className="data-table ipd-status-table" style={{ minWidth: 1810 }}>
-                        <thead>
-                            <tr>
-                                <th style={{ width: 40, textAlign: 'center' }}>#</th>
-                                <th style={{ width: 100 }}>AN / HN</th>
-                                <th style={{ minWidth: 160 }}>ชื่อผู้ป่วย / สิทธิการรักษา</th>
-                                <th style={{ width: 170, textAlign: 'center', background: 'rgba(6, 182, 212, 0.06)' }}>Authen Code<br /><span style={{ fontSize: 11, fontWeight: 'normal' }}>สำหรับส่ง FDH</span></th>
-                                <th style={{ width: 120 }}>ตึกผู้ป่วย (Ward)</th>
-                                <th style={{ width: 110, textAlign: 'center' }}>วันที่ Admit <br /><span style={{ fontSize: 11, fontWeight: 'normal' }}>และจำนวนวันนอน (LOS)</span></th>
-                                <th style={{ width: 160, background: 'rgba(37, 99, 235, 0.05)' }}>ข้อมูลทางคลินิก (รหัสโรค/หัตถการ)</th>
-                                <th style={{ width: 130, textAlign: 'center', background: 'rgba(16, 185, 129, 0.05)' }}>ระบบเบิกจ่าย<br /><span style={{ fontSize: 11, fontWeight: 'normal' }}>(RW / ค่าใช้จ่าย)</span></th>
-                                <th style={{ width: 160, textAlign: 'center', background: 'rgba(14, 165, 233, 0.06)' }}>สถานะ FDH<br /><span style={{ fontSize: 11, fontWeight: 'normal' }}>รายตัว</span></th>
-                                <th style={{ width: 130, textAlign: 'center', background: 'rgba(14, 165, 233, 0.06)' }}>วันถึง FDH<br /><span style={{ fontSize: 11, fontWeight: 'normal' }}>หลัง D/C</span></th>
-                                <th style={{ width: 150, textAlign: 'center' }}>สถานะผู้ป่วย / ชาร์ต</th>
-                                <th style={{ width: 180, textAlign: 'center', background: 'rgba(245, 158, 11, 0.05)' }}>ตรวจจับความเสี่ยง<br /><span style={{ fontSize: 11, fontWeight: 'normal' }}>(Auto Pre-Audit)</span></th>
-                                <th style={{ width: 90, textAlign: 'center' }}>จัดการ</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {loading ? (
+                <div className="wp-listbar">
+                    <div>แสดง <strong>{filteredData.length.toLocaleString()}</strong> จาก <strong>{data.length.toLocaleString()}</strong> ราย</div>
+                    <div className="wp-facts">
+                        <span>มี Authen <strong>{authenFoundCount.toLocaleString()}</strong></span>
+                        <span>ขาด Authen <strong>{authenMissingCount.toLocaleString()}</strong></span>
+                        <span>มีกฎ LOS <strong>{losRuleCount.toLocaleString()}/{data.length.toLocaleString()}</strong></span>
+                    </div>
+                </div>
+                {loading ? (
+                    <div className="loading-container"><div className="spinner" /><span>กำลังดึงข้อมูลจากระบบ HOSxP...</span></div>
+                ) : filteredData.length === 0 ? (
+                    <div className="wp-empty">ไม่พบข้อมูลผู้ป่วยใน ตามเงื่อนไขที่ระบุ</div>
+                ) : (
+                    <div className="wp-table-wrap">
+                        <table className="wp-table">
+                            <thead>
                                 <tr>
-                                    <td colSpan={13} style={{ textAlign: 'center', padding: '40px 0' }}>
-                                        <div className="spinner" style={{ margin: '0 auto 10px' }} />
-                                        กำลังดึงข้อมูลจากระบบ HOSxP...
-                                    </td>
-                                </tr>                            ) : filteredData.length > 0 ? (
-                                filteredData.map((item, index) => (
-                                    <tr 
-                                        key={item.an || index} 
-                                        className="clickable-row"
-                                        onClick={() => setSelectedAN(item.an)}
-                                        style={{ cursor: 'pointer', transition: 'background-color 0.2s ease' }}
-                                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(37, 99, 235, 0.08)'}
-                                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
-                                    >
-                                        <td style={{ textAlign: 'center', color: 'var(--text-muted)' }}>{index + 1}</td>
-                                        <td>
-                                            <div style={{ fontWeight: 600, color: 'var(--primary)' }}>{item.an}</div>
-                                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>HN: {item.hn}</div>
-                                        </td>
-                                        <td>
-                                            <div style={{ fontWeight: 600 }}>{item.patientName}</div>
-                                            <div style={{ fontSize: 11, color: 'var(--teal)' }}>{item.pttype || item.hipdata_code}</div>
-                                        </td>
-                                        <td style={{ textAlign: 'center', background: 'rgba(6, 182, 212, 0.03)' }}>
-                                            {item.authen_code ? (
-                                                <div>
-                                                    <span className="badge badge-success">พบแล้ว</span>
-                                                    <div style={{ marginTop: 4, fontWeight: 800, color: '#0e7490' }}>{item.authen_code}</div>
-                                                    <div style={{ marginTop: 2, fontSize: 10, color: 'var(--text-muted)' }}>{item.authen_datetime || item.authen_source || ''}</div>
-                                                </div>
-                                            ) : (
-                                                <span className={`badge ${['UCS', 'LGO', 'WEL'].includes(String(item.hipdata_code || '').trim().toUpperCase()) ? 'badge-danger' : 'badge-secondary'}`}>
-                                                    {['UCS', 'LGO', 'WEL'].includes(String(item.hipdata_code || '').trim().toUpperCase()) ? 'ยังไม่พบ' : 'ไม่อยู่ในสิทธิ์ที่ตรวจ'}
-                                                </span>
-                                            )}
-                                        </td>
-                                        <td>
-                                            <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)' }}>{item.ward || '-'}</span>
-                                        </td>
-                                        <td style={{ textAlign: 'center' }}>
-                                            <div>{item.admDate}</div>
-                                            <div style={{ fontSize: 12, marginTop: 4 }}>
-                                                <span className={`badge ${item.los_status === 'over' ? 'badge-danger' : item.los_status === 'within' ? 'badge-success' : 'badge-secondary'}`}>LOS: {item.los || 0} วัน</span>
-                                            </div>
-                                            {item.los_target != null ? (
-                                                <div style={{ marginTop: 5, fontSize: 10, color: item.los_status === 'over' ? 'var(--danger)' : 'var(--success)', fontWeight: 700 }} title={item.los_rule_note || ''}>
-                                                    เป้า {item.los_target} วัน · {Number(item.los_variance) > 0 ? `เกิน ${item.los_variance}` : `เหลือ ${Math.abs(Number(item.los_variance))}`} วัน
-                                                    <div style={{ color: 'var(--text-muted)', fontWeight: 500 }}>กฎ {item.los_rule_code}{item.los_rule_match_type === 'prefix' ? '*' : ''}</div>
-                                                </div>
-                                            ) : <div style={{ marginTop: 5, fontSize: 10, color: 'var(--text-muted)' }}>ยังไม่มีกฎ LOS</div>}
-                                        </td>
-                                        <td style={{ background: 'rgba(37, 99, 235, 0.02)', maxWidth: 160 }}>
-                                            <div style={{ fontSize: 13, marginBottom: 4, whiteSpace: 'normal', wordBreak: 'break-word' }}>
-                                                <span style={{ color: 'var(--text-secondary)' }}>PDx: </span>
-                                                <strong style={{ color: item.pdx ? 'var(--danger)' : 'var(--text-muted)' }}>{item.pdx || 'ยังไม่ระบุ'}</strong>
-                                            </div>
-                                            <div style={{ fontSize: 12, whiteSpace: 'normal', wordBreak: 'break-all' }}>
-                                                <span style={{ color: 'var(--text-secondary)' }}>OR: </span>
-                                                <span style={{ color: item.or_codes ? 'var(--primary)' : 'var(--text-muted)' }}>{item.or_codes || '-'}</span>
-                                            </div>
-                                        </td>
-                                        <td style={{ textAlign: 'center', background: 'rgba(16, 185, 129, 0.02)' }}>
-                                            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--teal)', marginBottom: 4 }}>
-                                                RW: {item.rw ? Number(item.rw).toFixed(4) : '-'}
-                                                {item.drg && <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>{item.drg}</div>}
-                                            </div>
-                                            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                                                {Number(item.totalPrice || 0).toLocaleString()} ฿
-                                            </div>
-                                        </td>
-                                        <td style={{ textAlign: 'center', background: 'rgba(14, 165, 233, 0.03)' }}>
-                                            <div className={`ipd-fdh-status ipd-fdh-status--${getFdhStatusTone(item)}`}>
-                                                <strong>{getFdhStatusLabel(item)}</strong>
-                                                <small>{item.fdh_reservation_datetime || item.fdh_updated_at || 'ยังไม่มีวันส่ง'}</small>
-                                                {item.fdh_error_code ? <small>ERR {item.fdh_error_code}</small> : null}
+                                    <th>#</th>
+                                    <th>AN / HN</th>
+                                    <th>ผู้ป่วย / สิทธิ</th>
+                                    <th>Admit / วันนอน</th>
+                                    <th>PDx / หัตถการ</th>
+                                    <th>RW / ค่าใช้จ่าย</th>
+                                    <th>Authen Code</th>
+                                    <th>สถานะ FDH</th>
+                                    <th>ผู้ป่วย / ชาร์ต</th>
+                                    <th>Pre-audit</th>
+                                    <th aria-label="จัดการ" />
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {pager.pageRows.map((item, index) => {
+                                    const needsAuthen = ['UCS', 'LGO', 'WEL'].includes(String(item.hipdata_code || '').trim().toUpperCase());
+                                    const fdhTone = getFdhStatusTone(item);
+                                    return (
+                                        <tr key={item.an || index} className="is-clickable" onClick={() => setSelectedAN(item.an)}>
+                                            <td data-label="ลำดับ"><span className="wp-number">{pager.offset + index + 1}</span></td>
+                                            <td data-label="AN / HN" className="is-nowrap"><span className="wp-code">{item.an}</span><small>HN {item.hn}</small></td>
+                                            <td data-label="ผู้ป่วย / สิทธิ" className="is-name"><span>{item.patientName}</span><small>{item.pttype || item.hipdata_code} · {item.ward || '-'}</small></td>
+                                            <td data-label="Admit / วันนอน" className="is-nowrap">
+                                                <span>{formatThaiShortDate(item.admDate)}</span>
+                                                <small className={item.los_status === 'over' ? 'is-danger' : ''}>
+                                                    นอน {item.los || 0} วัน{item.los_target != null && ` · เป้า ${item.los_target}`}{item.los_status === 'over' && ` · เกิน ${item.los_variance}`}
+                                                </small>
+                                                <small title={item.los_rule_note || ''}>{item.los_target != null ? `กฎ ${item.los_rule_code}${item.los_rule_match_type === 'prefix' ? '*' : ''}` : 'ยังไม่มีกฎ LOS'}</small>
+                                            </td>
+                                            <td data-label="PDx / หัตถการ">
+                                                {item.pdx ? <span className="wp-code">{item.pdx}</span> : <span className="wp-no">ยังไม่ระบุ</span>}
+                                                <small>OR {item.or_codes || '-'}</small>
+                                            </td>
+                                            <td data-label="RW / ค่าใช้จ่าย" className="is-nowrap">
+                                                <span className="wp-code">{item.rw ? Number(item.rw).toFixed(4) : '-'}</span>
+                                                {item.drg && <small>DRG {item.drg}</small>}
+                                                <small>{Number(item.totalPrice || 0).toLocaleString()} บาท</small>
+                                            </td>
+                                            <td data-label="Authen Code">
+                                                {item.authen_code
+                                                    ? <><span className="wp-code">{item.authen_code}</span><small>{item.authen_datetime || item.authen_source || ''}</small></>
+                                                    : needsAuthen ? <Pill tone="danger">ยังไม่พบ</Pill> : <span className="wp-number">ไม่ต้องตรวจ</span>}
+                                            </td>
+                                            <td data-label="สถานะ FDH" className="is-status">
+                                                <Pill tone={fdhTone === 'muted' ? 'neutral' : fdhTone}>{getFdhStatusLabel(item)}</Pill>
+                                                {(item.fdh_reservation_datetime || item.fdh_updated_at) && <small>{item.fdh_reservation_datetime || item.fdh_updated_at}</small>}
+                                                <small>{item.fdh_days_from_discharge == null ? '' : `${item.fdh_days_from_discharge} วันหลัง D/C · `}{item.fdh_days_note || (item.status === 'Admitted' ? 'ยังไม่จำหน่าย' : 'ยังไม่พบวันส่ง')}</small>
+                                                {item.fdh_error_code ? <small className="is-danger">ERR {item.fdh_error_code}</small> : null}
                                                 {item.fdh_stm_period ? <small>STM {item.fdh_stm_period}</small> : null}
-                                                {item.fdh_act_amt ? <small>{Number(item.fdh_act_amt).toLocaleString()} ฿</small> : null}
-                                            </div>
-                                        </td>
-                                        <td style={{ textAlign: 'center', background: 'rgba(14, 165, 233, 0.03)' }}>
-                                            <div style={{ fontWeight: 800, color: item.fdh_days_note === 'ส่ง FDH แล้ว' ? 'var(--success)' : 'var(--warning)' }}>
-                                                {item.fdh_days_from_discharge == null ? '-' : `${item.fdh_days_from_discharge} วัน`}
-                                            </div>
-                                            <div style={{ fontSize: 10, color: 'var(--text-secondary)', marginTop: 4 }}>
-                                                {item.fdh_days_note || (item.status === 'Admitted' ? 'ยังไม่จำหน่าย' : 'ยังไม่พบวันส่ง')}
-                                            </div>
-                                        </td>
-                                        <td style={{ textAlign: 'center' }}>
-                                            <div style={{ marginBottom: 4 }}>
-                                                {item.status === 'Admitted'
-                                                    ? <span className="badge badge-primary">กำลังรักษา (Admitted)</span>
-                                                    : <span className="badge badge-success">จำหน่ายแล้ว (D/C)</span>
-                                                }
-                                            </div>
-                                            <div style={{ fontSize: 11 }}>
+                                                {item.fdh_act_amt ? <small>{Number(item.fdh_act_amt).toLocaleString()} บาท</small> : null}
+                                            </td>
+                                            <td data-label="ผู้ป่วย / ชาร์ต" className="is-nowrap">
+                                                <span>{item.status === 'Admitted' ? 'กำลังรักษา' : 'จำหน่ายแล้ว'}</span>
                                                 {item.audit_status === 'AUDITED'
-                                                    ? <span style={{ color: 'var(--success)', fontWeight: 'bold' }}>✅ ตรวจสอบแล้ว<br /><span style={{ fontSize: 9, color: 'var(--text-muted)', fontWeight: 'normal' }}>{item.audit_date ? new Date(item.audit_date).toLocaleDateString('th-TH') : ''}</span></span>
-                                                    : item.chartStatus === 'สรุปชาร์ตแล้ว'
-                                                        ? <span style={{ color: 'var(--primary)' }}>สรุปชาร์ตแล้ว</span>
-                                                        : item.chartStatus === 'รอแพทย์สรุปชาร์ต'
-                                                            ? <span style={{ color: 'var(--danger)' }}>⏳ รอแพทย์สรุปชาร์ต</span>
-                                                            : <span style={{ color: 'var(--text-muted)' }}>- {item.chartStatus} -</span>
-                                                }
-                                            </div>
-                                        </td>
-                                        <td style={{ textAlign: 'left', background: 'rgba(245, 158, 11, 0.02)' }}>
-                                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
-                                                <span className={`badge ${item.pre_audit?.status === 'risk' ? 'badge-danger' : item.pre_audit?.status === 'review' ? 'badge-warning' : 'badge-success'}`} style={{ alignSelf: 'flex-start' }}>
-                                                    {item.pre_audit?.status === 'risk' ? `🔴 พบความเสี่ยง ${item.pre_audit?.riskCount || 0}` : item.pre_audit?.status === 'review' ? `🟠 ทบทวน Chart ${item.pre_audit?.reviewCount || 0}` : '🟢 ผ่านกฎอัตโนมัติ'}
-                                                </span>
-                                                {item.pre_audit?.findings?.slice(0, 2).map((finding: any) => (
-                                                    <span key={finding.code} style={{ color: finding.severity === 'risk' ? 'var(--danger)' : 'var(--warning)', fontWeight: 600 }}>
-                                                        {finding.code}: {finding.title}
-                                                    </span>
-                                                ))}
+                                                    ? <small className="is-success">ตรวจสอบแล้ว {item.audit_date ? new Date(item.audit_date).toLocaleDateString('th-TH') : ''}</small>
+                                                    : <small className={item.chartStatus === 'รอแพทย์สรุปชาร์ต' ? 'is-danger' : ''}>{item.chartStatus}</small>}
+                                            </td>
+                                            <td data-label="Pre-audit" className="is-wide">
+                                                <Pill tone={item.pre_audit?.status === 'risk' ? 'danger' : item.pre_audit?.status === 'review' ? 'warning' : 'success'}>
+                                                    {item.pre_audit?.status === 'risk' ? `เสี่ยง ${item.pre_audit?.riskCount || 0}` : item.pre_audit?.status === 'review' ? `ทบทวน ${item.pre_audit?.reviewCount || 0}` : 'ผ่านอัตโนมัติ'}
+                                                </Pill>
                                                 {item.pre_audit?.findings?.length > 0 && (
-                                                    <details onClick={(event) => event.stopPropagation()} style={{ marginTop: 2 }}>
-                                                        <summary style={{ cursor: 'pointer', color: 'var(--primary)', fontWeight: 600 }}>
-                                                            ดูรายละเอียดทั้งหมด ({item.pre_audit.findingCount})
-                                                        </summary>
-                                                        <div style={{ display: 'grid', gap: 7, marginTop: 7, minWidth: 260 }}>
-                                                            {item.pre_audit.findings.map((finding: any) => (
-                                                                <div key={finding.code} style={{ padding: 7, borderRadius: 6, background: finding.severity === 'risk' ? 'rgba(239, 68, 68, 0.08)' : 'rgba(245, 158, 11, 0.08)' }}>
-                                                                    <strong>{finding.code} · {finding.title}</strong>
-                                                                    <div style={{ marginTop: 3, color: 'var(--text-secondary)', lineHeight: 1.45 }}>{finding.message}</div>
-                                                                </div>
+                                                    <details onClick={(event) => event.stopPropagation()}>
+                                                        <summary>{item.pre_audit.findings.slice(0, 2).map((finding: any) => `${finding.code} ${finding.title}`).join(', ')}{item.pre_audit.findings.length > 2 && ` +${item.pre_audit.findings.length - 2}`}</summary>
+                                                        <div>
+                                                            {item.pre_audit.findings.map((finding: any, findingIndex: number) => (
+                                                                <span key={`${finding.code}-${findingIndex}`}><strong className={finding.severity === 'risk' ? 'wp-no' : ''}>{finding.code} · {finding.title}</strong><br />{finding.message}</span>
                                                             ))}
                                                         </div>
                                                     </details>
                                                 )}
-                                                {item.or_codes && item.or_codes !== '-' && (!item.rw || Number(item.rw) === 0) && (
-                                                    <span style={{ color: 'var(--warning)', fontWeight: 600 }}>🟠 OR but RW=0</span>
-                                                )}
-                                                {item.los_status === 'over' && (
-                                                    <span style={{ color: 'var(--danger)', fontWeight: 600 }}>🔴 LOS เกินเป้าหมาย {item.los_variance} วัน</span>
-                                                )}
-                                                {item.los_status === 'over' && (!item.rw || Number(item.rw) < 0.8) && (
-                                                    <span style={{ color: 'var(--warning)', fontWeight: 600 }}>🟠 LOS เกินเป้า / RW ต่ำ</span>
-                                                )}
-                                            </div>
-                                        </td>                                        <td style={{ textAlign: 'center' }}>
-                                            <button
-                                                className="btn btn-sm"
-                                                style={{ padding: '4px 8px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4, background: 'rgba(37, 99, 235, 0.1)', color: 'var(--primary)', border: 'none', borderRadius: 4, cursor: 'pointer', transition: 'all 0.2s ease' }}
-                                                onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(37, 99, 235, 0.2)'; e.currentTarget.style.transform = 'scale(1.05)'; }}
-                                                onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(37, 99, 235, 0.1)'; e.currentTarget.style.transform = 'scale(1)'; }}
-                                                onClick={(e) => { e.stopPropagation(); setSelectedAN(item.an); }}
-                                            >
-                                                <span>🔍</span>
-                                            </button>
-                                        </td>
-                                    </tr>
-                                ))
-                            ) : (
-                                <tr>
-                                    <td colSpan={13} style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)' }}>
-                                        ไม่พบข้อมูลผู้ป่วยใน ตามเงื่อนไขที่ระบุ
-                                    </td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
+                                                {item.or_codes && item.or_codes !== '-' && (!item.rw || Number(item.rw) === 0) && <small className="is-warning">มีหัตถการแต่ RW = 0</small>}
+                                                {item.los_status === 'over' && (!item.rw || Number(item.rw) < 0.8) && <small className="is-warning">LOS เกินเป้า / RW ต่ำ</small>}
+                                            </td>
+                                            <td data-label="">
+                                                <button type="button" className="wp-button is-small" aria-label={`ดูชาร์ต AN ${item.an}`} onClick={(event) => { event.stopPropagation(); setSelectedAN(item.an); }}>ดู</button>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+                {!loading && <Pager {...pager} />}
             </div>
-
-            <details className="card ipd-audit-guide" style={{ marginTop: 24 }}>
-                <summary>🛡️ ส่วนขยาย: เงื่อนไขที่ระบบ IPD Pre-audit ใช้ตรวจ</summary>
-                <div style={{ padding: 14 }}>
-                    <p style={{ margin: '0 0 12px', color: 'var(--text-secondary)', fontSize: 13 }}>เปิดดูสรุปกฎทั้งหมด หรือกดปุ่มด้านล่างเพื่อแสดงแบบป๊อปอัป</p>
-                    <button className="btn btn-primary" type="button" onClick={() => setShowPreAuditRules(true)}>เปิดป๊อปอัปเงื่อนไขทั้งหมด</button>
-                </div>
-            </details>
 
             {showPreAuditRules && (
                 <div className="modal-overlay" onClick={() => setShowPreAuditRules(false)}>

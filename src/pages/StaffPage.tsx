@@ -5,6 +5,8 @@ import { CheckTable } from '../components/CheckTable';
 import { DetailModal } from '../components/DetailModal';
 import { IssuesPanel } from '../components/IssuesPanel';
 import { FundSummaryBar } from '../components/FundSummaryBar';
+import { CountTabs, DateRangePicker, Field, Notice, Pager, WorkHead } from '../components/WorkPage';
+import { usePager } from '../hooks/usePager';
 import * as XLSX from 'xlsx';
 import { evaluateBillingLogic } from '../utils/billingUtils';
 import { formatLocalDateInput, formatLocalDateStamp } from '../utils/dateUtils';
@@ -65,10 +67,11 @@ export const StaffPage: React.FC = () => {
     endDate: endDate || undefined,
   });
 
-  // สร้าง fund tabs จากข้อมูลจริงที่ดึงมาได้
+  // ตัวเลือกสิทธิ์จากข้อมูลจริงที่ดึงมาได้
   const availableFunds = React.useMemo(() => {
-    const fundSet = new Set(data.map(item => item.fund).filter(Boolean));
-    return Array.from(fundSet).sort();
+    const counts = new Map<string, number>();
+    data.forEach(({ fund }) => { if (fund) counts.set(fund, (counts.get(fund) || 0) + 1); });
+    return Array.from(counts, ([fund, count]) => ({ fund, count })).sort((a, b) => a.fund.localeCompare(b.fund, 'th'));
   }, [data]);
 
   // กรองข้อมูล client-side
@@ -79,12 +82,6 @@ export const StaffPage: React.FC = () => {
       item.hn.includes(search) ||
       item.patientName.toLowerCase().includes(search.toLowerCase())
     );
-  }
-
-  if (statusFilter === 'complete') {
-    filtered = filtered.filter(item => item.status === 'ready');
-  } else if (statusFilter === 'incomplete') {
-    filtered = filtered.filter(item => item.status === 'pending');
   }
 
   if (uucFilter !== 'all') {
@@ -101,6 +98,15 @@ export const StaffPage: React.FC = () => {
     });
   }
 
+  // จำนวนบนแท็บสถานะต้องนับก่อนกรองสถานะ ไม่เช่นนั้นแท็บที่ไม่ได้เลือกจะเป็น 0
+  const anyStatus = opdAuditFilter === 'all' ? filtered : filtered.filter(item => item.opd_pre_audit?.status === opdAuditFilter);
+
+  if (statusFilter === 'complete') {
+    filtered = filtered.filter(item => item.status === 'ready');
+  } else if (statusFilter === 'incomplete') {
+    filtered = filtered.filter(item => item.status === 'pending');
+  }
+
   const opdAuditCounts = filtered.reduce((counts, item) => {
     const status = item.opd_pre_audit?.status;
     if (status) counts[status] += 1;
@@ -111,15 +117,12 @@ export const StaffPage: React.FC = () => {
     filtered = filtered.filter(item => item.opd_pre_audit?.status === opdAuditFilter);
   }
 
-  // เปลี่ยนวันที่ → reset fund selection ถ้า fund นั้นไม่มีในวันใหม่
-  const handleDateChange = (field: 'start' | 'end', value: string) => {
-    if (field === 'start') setStartDate(value);
-    else setEndDate(value);
-    setSelectedFund(''); // reset fund selection เพื่อแสดงข้อมูลทั้งหมดก่อน
+  // เปลี่ยนวันที่ → ล้างสิทธิ์ที่เลือก เพราะวันใหม่อาจไม่มีสิทธิ์นั้น
+  const handleRangeChange = (range: { startDate: string; endDate: string }) => {
+    setStartDate(range.startDate);
+    setEndDate(range.endDate);
+    setSelectedFund('');
   };
-
-  const completeCount = filtered.filter(r => r.status === 'ready').length;
-  const incompleteCount = filtered.filter(r => r.status === 'pending').length;
 
   const billableValue = filtered.filter(r => (r as any).isBillable).reduce((sum, r) => sum + r.price, 0);
   const nonBillableValue = filtered.filter(r => !(r as any).isBillable).reduce((sum, r) => sum + r.price, 0);
@@ -215,260 +218,120 @@ export const StaffPage: React.FC = () => {
     XLSX.writeFile(workbook, `fund-check-${formatLocalDateStamp()}.xlsx`);
   };
 
+  const pager = usePager(filtered, [startDate, endDate, selectedFund, search, statusFilter, uucFilter, specialFilter, opdAuditFilter].join('|'));
+
   return (
-    <div className="page-container" style={{ display: 'flex', flexDirection: 'column' }}>
-      {/* Page Header */}
-      <div className="page-header">
-        <h1 className="page-title">📋 ตรวจสอบข้อมูลเบิกจ่าย</h1>
-        <p className="page-subtitle">ตรวจสอบและแก้ไขข้อมูลการเบิกจ่ายแต่ละรายการ</p>
-      </div>
+    <div className="page-container wp">
+      <WorkHead title="รายการผู้ป่วยนอก (OPD)" subtitle="ตรวจความครบถ้วนของข้อมูลก่อนส่งเบิก กดที่แถวเพื่อดูรายละเอียด">
+        <button type="button" className="wp-button" onClick={handleExportCSV} disabled={loading}>CSV</button>
+        <button type="button" className="wp-button" onClick={handleExportExcel} disabled={loading}>Excel</button>
+      </WorkHead>
 
       {dashboardContextItems.length > 0 && (
-        <div className="dashboard-context-banner">
-          <div className="dashboard-context-icon">📌</div>
-          <div className="dashboard-context-content">
-            <div className="dashboard-context-kicker">Dashboard Context</div>
-            <div className="dashboard-context-title">รายการนี้ถูกเปิดมาจาก Executive Dashboard</div>
-            <div className="dashboard-context-chips">
-              {dashboardContextItems.map((item) => (
-                <span key={item} className="dashboard-context-chip">{item}</span>
-              ))}
-            </div>
-          </div>
-          <button className="btn btn-secondary" onClick={() => setDashboardContextItems([])}>
-            ซ่อนป้ายนี้
-          </button>
-        </div>
-      )}
-
-      {/* Fund Summary Bar - รายกองทุน (ด้านบน) */}
-      {!loading && data.length > 0 && (
-        <FundSummaryBar
-          data={data}
-          selectedFund={selectedFund}
-          onSelectFund={setSelectedFund}
+        <Notice
+          title="เปิดมาจากแดชบอร์ดผู้บริหาร"
+          detail={dashboardContextItems.join(' · ')}
+          actions={<button type="button" className="wp-button is-small" onClick={() => setDashboardContextItems([])}>ซ่อน</button>}
         />
       )}
 
-      {/* Date Filter - เลือกช่วงวันก่อน */}
-      <div className="card" style={{ marginBottom: 16 }}>
-        <div className="card-body" style={{ paddingTop: 14, paddingBottom: 14 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, alignItems: 'end' }}>
-            <div className="form-group">
-              <label className="form-label">🔍 ค้นหา HN / ชื่อ</label>
-              <input
-                type="text"
-                placeholder="ค้นหา..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                className="form-control"
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">สถานะข้อมูล</label>
-              <select
-                className="form-control"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as any)}
-              >
-                <option value="all">ทั้งหมด</option>
-                <option value="complete">🟢 พร้อมส่งเบิก</option>
-                <option value="incomplete">🟡 ข้อมูลรอแก้ไข</option>
-              </select>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">ประเภทกองทุน (UUC)</label>
-              <select
-                className="form-control"
-                value={uucFilter}
-                onChange={(e) => setUucFilter(e.target.value as any)}
-              >
-                <option value="all">ทั้งหมด</option>
-                <option value="UUC1">✅ UUC1 (เบิกได้)</option>
-                <option value="UUC2">❌ UUC2 (ไม่เบิก)</option>
-              </select>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">สิทธิ์พิเศษ</label>
-              <select
-                className="form-control"
-                value={specialFilter}
-                onChange={(e) => setSpecialFilter(e.target.value as any)}
-              >
-                <option value="all">ทั้งหมด</option>
-                <option value="special_only">⚠️ ตรวจสอบสิทธิ์พิเศษ</option>
-              </select>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">OPD Pre-audit</label>
-              <select
-                className="form-control"
-                value={opdAuditFilter}
-                onChange={(e) => setOpdAuditFilter(e.target.value as typeof opdAuditFilter)}
-              >
-                <option value="all">ทั้งหมด</option>
-                <option value="blocking">🔴 ห้ามส่ง</option>
-                <option value="review">🟡 ควรตรวจ</option>
-                <option value="clear">🟢 ผ่านกฎ OPD</option>
-              </select>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">📅 วันที่เริ่ม</label>
-              <input
-                type="date"
-                value={startDate}
-                onChange={e => handleDateChange('start', e.target.value)}
-                className="form-control"
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">📅 วันที่สิ้นสุด</label>
-              <input
-                type="date"
-                value={endDate}
-                onChange={e => handleDateChange('end', e.target.value)}
-                className="form-control"
-              />
-            </div>
-
-            <button className="btn btn-primary" type="button" onClick={refresh} disabled={loading}>
-              {loading ? 'กำลังประมวลผล...' : '🔄 ดึงข้อมูลใหม่'}
+      <div className="wp-panel">
+        <div className="wp-toolbar">
+          <DateRangePicker startDate={startDate} endDate={endDate} onChange={handleRangeChange} />
+          <div className="wp-actions">
+            <button type="button" className="wp-button is-primary" onClick={refresh} disabled={loading}>
+              {loading ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูลใหม่'}
             </button>
           </div>
         </div>
+        <div className="wp-filters">
+          <Field label="ค้นหา HN / ชื่อ">
+            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+          </Field>
+          <Field label="สิทธิ์">
+            <select value={selectedFund} onChange={(event) => setSelectedFund(event.target.value)}>
+              <option value="">ทุกสิทธิ์ ({(totalFromDB > 0 ? totalFromDB : data.length).toLocaleString()})</option>
+              {availableFunds.map(({ fund, count }) => <option key={fund} value={fund}>{fund} ({count.toLocaleString()})</option>)}
+            </select>
+          </Field>
+          <Field label="ประเภทกองทุน (UUC)">
+            <select value={uucFilter} onChange={(event) => setUucFilter(event.target.value as typeof uucFilter)}>
+              <option value="all">ทั้งหมด</option>
+              <option value="UUC1">UUC1 (เบิกได้)</option>
+              <option value="UUC2">UUC2 (ไม่เบิก)</option>
+            </select>
+          </Field>
+          <Field label="สิทธิ์พิเศษ">
+            <select value={specialFilter} onChange={(event) => setSpecialFilter(event.target.value as typeof specialFilter)}>
+              <option value="all">ทั้งหมด</option>
+              <option value="special_only">ตรวจสอบสิทธิ์พิเศษ</option>
+            </select>
+          </Field>
+          <Field label="OPD Pre-audit">
+            <select value={opdAuditFilter} onChange={(event) => setOpdAuditFilter(event.target.value as typeof opdAuditFilter)}>
+              <option value="all">ทั้งหมด</option>
+              <option value="blocking">ห้ามส่ง ({opdAuditCounts.blocking.toLocaleString()})</option>
+              <option value="review">ควรตรวจ ({opdAuditCounts.review.toLocaleString()})</option>
+              <option value="clear">ผ่านกฎ OPD ({opdAuditCounts.clear.toLocaleString()})</option>
+            </select>
+          </Field>
+        </div>
       </div>
 
-      {/* Fund Tabs — ดึงจากข้อมูลจริง */}
-      <div style={{ marginBottom: 16 }}>
+      {error && !loading && <Notice tone="danger" title="ดึงข้อมูลไม่สำเร็จ" detail={error} />}
+
+      {!loading && data.length > 0 && (
+        <FundSummaryBar data={data} selectedFund={selectedFund} onSelectFund={setSelectedFund} />
+      )}
+
+      {!loading && <IssuesPanel items={filtered} />}
+
+      <div className="wp-panel">
         {loading ? (
-          <div style={{ height: 44, background: 'var(--surface-2)', borderRadius: 'var(--radius-lg)', display: 'flex', alignItems: 'center', padding: '0 12px' }}>
-            <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>กำลังโหลดข้อมูลกองทุน...</span>
+          <div className="loading-container">
+            <div className="spinner" />
+            <span>กำลังโหลดข้อมูลและประมวลผล OPD Pre-audit...</span>
           </div>
         ) : (
-          <div className="fund-tabs">            <button
-              className={`fund-tab ${selectedFund === '' ? 'active' : ''}`}
-              onClick={() => setSelectedFund('')}
-            >
-              🏥 ทุกสิทธิ์
-              <span style={{
-                marginLeft: 6, fontSize: 11, fontWeight: 600,
-                background: selectedFund === '' ? 'var(--primary)' : 'var(--border)',
-                color: selectedFund === '' ? 'white' : 'var(--text-secondary)',
-                padding: '1px 6px', borderRadius: 'var(--radius-full)'
-              }}>
-                {totalFromDB > 0 ? totalFromDB : data.length}
-              </span>
-            </button>
-
-            {availableFunds.map(fund => {
-              const count = data.filter(item => item.fund === fund).length;
-              return (
-                <button
-                  key={fund}
-                  className={`fund-tab ${selectedFund === fund ? 'active' : ''}`}
-                  onClick={() => setSelectedFund(fund)}
-                >
-                  {fund}
-                  <span style={{
-                    marginLeft: 6, fontSize: 11, fontWeight: 600,
-                    background: selectedFund === fund ? 'var(--primary)' : 'var(--border)',
-                    color: selectedFund === fund ? 'white' : 'var(--text-secondary)',
-                    padding: '1px 6px', borderRadius: 'var(--radius-full)'
-                  }}>
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          <>
+            <CountTabs
+              label="สถานะข้อมูล"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              items={[
+                { key: 'all', label: 'ทั้งหมด', count: anyStatus.length },
+                { key: 'complete', label: 'พร้อมส่งเบิก', count: anyStatus.filter((item) => item.status === 'ready').length },
+                { key: 'incomplete', label: 'รอแก้ไข', count: anyStatus.filter((item) => item.status === 'pending').length, tone: 'warning' },
+              ]}
+            />
+            <div className="wp-listbar">
+              <div>
+                แสดง <strong>{filtered.length.toLocaleString()}</strong> จาก <strong>{data.length.toLocaleString()}</strong> รายการ
+                {totalFromDB > data.length && ` (ฐานข้อมูลมี ${totalFromDB.toLocaleString()})`}
+              </div>
+              <div className="wp-facts">
+                <span>OPD ห้ามส่ง <strong>{opdAuditCounts.blocking.toLocaleString()}</strong></span>
+                <span>ควรตรวจ <strong>{opdAuditCounts.review.toLocaleString()}</strong></span>
+                <span>ผ่าน <strong>{opdAuditCounts.clear.toLocaleString()}</strong></span>
+                <span>ประสงค์เบิก <strong>{billableValue.toLocaleString()}</strong> บาท</span>
+                <span>ไม่ประสงค์เบิก <strong>{nonBillableValue.toLocaleString()}</strong> บาท</span>
+                <span>รวม <strong>{totalValue.toLocaleString()}</strong> บาท</span>
+              </div>
+            </div>
+            {filtered.length > 0 ? (
+              <>
+                <CheckTable items={pager.pageRows} startIndex={pager.offset} onRowClick={setSelectedRecord} />
+                <Pager {...pager} />
+              </>
+            ) : (
+              <div className="wp-empty">
+                {data.length === 0 ? 'ไม่มีข้อมูลในช่วงวันที่นี้ ลองเลือกวันที่อื่น' : 'ไม่พบรายการ ลองปรับตัวกรองใหม่'}
+              </div>
+            )}
+          </>
         )}
       </div>
 
-      {/* Loading */}
-      {loading && (
-        <div className="loading-container">
-          <div className="spinner" />
-          <span>กำลังโหลดข้อมูลและประมวลผล OPD Pre-audit...</span>
-        </div>
-      )}
-
-      {/* Error */}
-      {error && !loading && (
-        <div className="alert alert-danger" style={{ marginBottom: 16 }}>
-          <span>⚠️</span>
-          <span>{error}</span>
-        </div>
-      )}
-
-      {!loading && (
-        <>
-          {/* Issues Panel */}
-          <IssuesPanel items={filtered} />          {/* Summary Stats + Export */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', gap: 10, flex: 1, flexWrap: 'wrap' }}>
-              <div className="badge badge-primary">
-                📋 แสดง {filtered.length} / {data.length} รายการ
-                {totalFromDB > data.length && (
-                  <span style={{ opacity: 0.7, marginLeft: 4 }}>(ฐานข้อมูล: {totalFromDB})</span>
-                )}
-                {selectedFund && <span style={{ opacity: 0.7 }}> · สิทธิ์: {selectedFund}</span>}
-              </div>
-              <div className="badge badge-success">✅ สมบูรณ์ {completeCount}</div>
-              <div className="badge badge-danger">⚠️ ไม่สมบูรณ์ {incompleteCount}</div>
-              <div className="badge badge-danger">⛔ OPD ห้ามส่ง {opdAuditCounts.blocking}</div>
-              <div className="badge badge-warning">🔎 OPD ควรตรวจ {opdAuditCounts.review}</div>
-              <div className="badge badge-success">🛡️ OPD ผ่าน {opdAuditCounts.clear}</div>
-              <div className="badge" style={{ background: 'var(--success-light)', color: 'var(--success)', border: '1px solid #bbf7d0' }}>
-                💰 ประสงค์เบิก {billableValue.toLocaleString()} บาท
-              </div>
-              <div className="badge" style={{ background: 'var(--amber-light)', color: 'var(--amber)', border: '1px solid #fde68a' }}>
-                🪙 ไม่ประสงค์เบิก {nonBillableValue.toLocaleString()} บาท
-              </div>
-              <div className="badge" style={{ background: 'var(--teal-light)', color: 'var(--teal)', border: '1px solid #99f6e4' }}>
-                🛒 รวม {totalValue.toLocaleString()} บาท
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn btn-success" onClick={handleExportCSV}>
-                📥 CSV
-              </button>
-              <button className="btn btn-warning" onClick={handleExportExcel}>
-                📊 Excel
-              </button>
-            </div>
-          </div>          {/* Table */}
-          {filtered.length > 0 ? (            <div className="card" style={{ overflow: 'visible' }}>
-              <div style={{ overflowX: 'auto' }}>
-                <CheckTable items={filtered} onRowClick={setSelectedRecord} />
-              </div>
-            </div>
-          ) : (
-            <div style={{
-              textAlign: 'center', padding: '48px 24px',
-              background: 'var(--surface)', borderRadius: 'var(--radius-xl)',
-              border: '2px dashed var(--border)',
-            }}>
-              <div style={{ fontSize: 40, marginBottom: 12 }}>🔍</div>
-              <div style={{ fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>ไม่พบรายการ</div>
-              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                {data.length === 0
-                  ? 'ไม่มีข้อมูลในช่วงวันที่นี้ ลองเลือกวันที่อื่น'
-                  : 'ลองปรับตัวกรองใหม่'
-                }
-              </div>
-            </div>
-          )}
-        </>
-      )}
-
-      {/* Detail Modal */}
       <DetailModal record={selectedRecord} onClose={() => setSelectedRecord(null)} />
     </div>
   );

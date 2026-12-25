@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { CountTabs, DateRangePicker, Field, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
+import { usePager } from '../hooks/usePager';
+import { formatThaiShortDate } from '../utils/thaiDate';
 import { FundEligibilityRules } from '../components/FundEligibilityRules';
 import * as XLSX from 'xlsx';
 import { evaluateBillingLogic } from '../utils/billingUtils';
@@ -152,6 +155,7 @@ export const FDHCheckerPage: React.FC = () => {
     const todayStr = formatLocalDateInput();
     const [startDate, setStartDate] = useState(todayStr);
     const [endDate, setEndDate] = useState(todayStr);
+    const [loadedRange, setLoadedRange] = useState<{ startDate: string; endDate: string } | null>(null);
     const [autoSplitBatches, setAutoSplitBatches] = useState(true);
 
     const syncFdhIpdAuthen = async (rangeStart: string, rangeEnd: string, force = false) => {
@@ -216,6 +220,7 @@ export const FDHCheckerPage: React.FC = () => {
             const result = await response.json();
             if (result.success) {
                 setData(result.data);
+                setLoadedRange({ startDate: rangeStart, endDate: rangeEnd });
                 if (hasTargets) {
                     setSelectedVns(targetList);
                 }
@@ -867,958 +872,519 @@ export const FDHCheckerPage: React.FC = () => {
         setPreviewValidation(null);
     };
 
-
+    const pager = usePager(filtered, [startDate, endDate, statusFilter, waitingApproveOnly, fdhStatusFilter, selectedPttypes.join(','), searchTerm, importedGroupFilter, incomingTargetVns.length, exportFund].join('|'));
+    const isStaleRange = Boolean(loadedRange) && (loadedRange?.startDate !== startDate || loadedRange?.endDate !== endDate);
+    const batchCount = exportVisitCount > 500 && autoSplitBatches ? Math.ceil(exportVisitCount / 500) : 1;
 
     return (
-        <div className="page-container fdh-checker-page">
-            <div className="page-header">
-                <h1 className="page-title">📤 ส่งออกผู้ป่วยนอก (OPD 16 แฟ้ม)</h1>
-                <p className="page-subtitle">คัดเลือกด้วย VN ตรวจความพร้อม/Preflight และส่ง FDH แยกจากรายการ IPD</p>
-            </div>
+        <div className="page-container wp">
+            <WorkHead title="ส่งออกผู้ป่วยนอก (OPD 16 แฟ้ม)" subtitle="เลือก VN ที่พร้อมส่ง ตรวจข้อมูล แล้วดาวน์โหลดหรือส่ง FDH">
+                <button type="button" className="wp-button" onClick={handleExportCSV} disabled={loading || Boolean(error)}>CSV</button>
+                <button type="button" className="wp-button" onClick={handleExportExcel} disabled={loading || Boolean(error)}>Excel</button>
+            </WorkHead>
 
             {dashboardContextItems.length > 0 && (
-                <div className="dashboard-context-banner">
-                    <div className="dashboard-context-icon">📌</div>
-                    <div className="dashboard-context-content">
-                        <div className="dashboard-context-kicker">ตัวกรองจากแดชบอร์ดผู้บริหาร</div>
-                        <div className="dashboard-context-title">ชุดข้อมูลนี้ถูกเปิดมาจาก Executive Dashboard</div>
-                        <div className="dashboard-context-chips">
-                            {dashboardContextItems.map((item) => (
-                                <span key={item} className="dashboard-context-chip">{item}</span>
-                            ))}
-                        </div>
-                    </div>
-                    <button className="btn btn-secondary" onClick={() => setDashboardContextItems([])}>
-                        ซ่อนป้ายนี้
-                    </button>
-                </div>
+                <Notice
+                    title="เปิดมาจากหน้าอื่นหรือไฟล์นำเข้า"
+                    detail={dashboardContextItems.join(' · ')}
+                    actions={<button type="button" className="wp-button is-small" onClick={() => setDashboardContextItems([])}>ซ่อน</button>}
+                />
             )}
-
-            <details className="card" style={{ marginBottom: 16 }}>
-                <summary style={{ cursor: 'pointer', padding: '14px 16px', fontWeight: 700 }}>
-                    📋 ดูเงื่อนไขกองทุนและเกณฑ์ตรวจสอบ OPD
-                </summary>
-                <div style={{ padding: '0 16px 16px' }}>
-                    <FundEligibilityRules />
-                </div>
-            </details>
-
-            {(waitingApproveRows.length > 0 || waitingApproveOnly) && (
-                <div className="alert alert-warning" role="status" style={{ marginBottom: 16, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-                    <div style={{ flex: 1, minWidth: 260 }}>
-                        <strong>OFC รอ Approve code {waitingApproveRows.length} รายการ</strong>
-                        <div>รายการที่ยังไม่ส่งหรือส่งไม่ผ่านยังอยู่ในคิวของช่วงวันที่และสิทธิ์ที่เลือก ระบบส่งออกเฉพาะรายการพร้อมส่งที่มีรหัสแล้ว</div>
-                    </div>
-                    <button className="btn btn-secondary" type="button" onClick={() => { setWaitingApproveOnly(!waitingApproveOnly); setFdhStatusFilter('all'); setSearchTerm(''); setSelectedVns([]); }}>{waitingApproveOnly ? 'กลับดูรายการทั้งหมด' : 'ดูรายการรอ Approve'}</button>
-                    <button className="btn btn-secondary" type="button" onClick={downloadWaitingApprove}>ดาวน์โหลดรายการรอ</button>
-                    <button className="btn btn-primary" type="button" onClick={() => window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'ktbApproveCode' } }))}>นำเข้า Approve code</button>
-                </div>
-            )}
-            <div
-                className={`card fdh-filter-card${isPttypeDropdownOpen ? ' fdh-filter-card--dropdown-open' : ''}`}
-                style={{
-                    marginBottom: 16,
-                    position: 'relative',
-                    zIndex: isPttypeDropdownOpen ? 1200 : 2,
-                }}
-            >
-                <div className="fdh-filter-heading">
-                    <div>
-                        <div className="fdh-filter-title">ตั้งค่าชุดส่งออกและตัวกรอง</div>
-                        <div className="fdh-filter-subtitle">เลือกชุดข้อมูลก่อน แล้วจึงกรองรายการที่ต้องการตรวจหรือส่งออก</div>
-                    </div>
-                    <button
-                        type="button"
-                        className="btn btn-secondary fdh-filter-clear"
-                        onClick={clearListFilters}
-                        disabled={!waitingApproveOnly && exportFund === ALL_SPECIAL_FUNDS && selectedPttypes.length === 0 && statusFilter === 'all' && fdhStatusFilter === 'all' && !searchTerm}
-                    >
-                        ล้างตัวกรอง
-                    </button>
-                </div>
-
-                <div className="fdh-filter-body">
-                    <section className="fdh-filter-section">
-                        <div className="fdh-filter-section-label">
-                            <span className="fdh-filter-step">1</span>
-                            <span>กำหนดชุดส่งออก</span>
-                        </div>
-                        <div className="fdh-filter-grid fdh-filter-grid--export">
-                        <div className="form-group">
-                            <label className="form-label">มาตรฐานส่งออก</label>
-                            <select
-                                className="form-control fdh-filter-select"
-                                value={exportProfile}
-                                onChange={(event) => {
-                                    setExportProfile(event.target.value as FdhExportProfile);
-                                    setPreviewValidation(null);
-                                }}
-                            >
-                                <option value="standard">FDH 16 แฟ้มทั่วไป</option>
-                                <option value="fwf-migrants">FWF Migrants (แรงงานต่างด้าว)</option>
-                            </select>
-                        </div>
-                        <div className="form-group fdh-filter-fund">
-                            <label className="form-label">🏷️ กองทุนที่จะส่งออก</label>
-                            <select
-                                className="form-control fdh-filter-select"
-                                value={exportFund}
-                                onChange={(event) => {
-                                    setExportFund(event.target.value);
-                                    setSelectedVns([]);
-                                    setPreviewValidation(null);
-                                }}
-                            >
-                                <option value={ALL_SPECIAL_FUNDS}>ทุกกองทุน / ทุก Visit ({data.length})</option>
-                                {specialFundOptions.map((fund) => (
-                                    <option key={fund.name} value={fund.name}>
-                                        {fund.name} (พร้อมส่ง {fund.ready} / รอแก้ {fund.pending})
-                                    </option>
-                                ))}
-                            </select>
-                            <div className="fdh-filter-help">
-                                ตาราง ตรวจสอบก่อนส่ง และ ZIP จะใช้กองทุนเดียวกัน
-                                {!confirmResend && visibleAlreadySentCount > 0 ? ` • ไม่รวม ${visibleAlreadySentCount} รายการที่มีสถานะ FDH แล้ว` : ''}
-                            </div>
-                        </div>
-                        <div className="form-group fdh-header-option">
-                            <label className="form-label">รูปแบบไฟล์ TXT</label>
-                            <label className="fdh-checkbox-card">
-                                <input
-                                    type="checkbox"
-                                    checked={exportWithHeader}
-                                    onChange={(event) => setExportWithHeader(event.target.checked)}
-                                />
-                                <span>
-                                    <strong>มีหัวคอลัมน์</strong>
-                                    <small>ใส่ชื่อฟิลด์ในแถวแรก</small>
-                                </span>
-                            </label>
-                        </div>
-                        </div>
-                    </section>
-
-                    <section
-                        className="fdh-filter-section"
-                        style={{
-                            position: 'relative',
-                            zIndex: isPttypeDropdownOpen ? 1250 : 2,
-                        }}
-                    >
-                        <div className="fdh-filter-section-label">
-                            <span className="fdh-filter-step">2</span>
-                            <span>กรองรายการในตาราง</span>
-                        </div>
-                        <div className="fdh-filter-grid fdh-filter-grid--list">
-                        <div className="form-group">
-                            <label className="form-label">🔍 สถานะความพร้อม</label>
-                            <select
-                                className="form-control fdh-filter-select"
-                                value={statusFilter}
-                                onChange={(e) => { setWaitingApproveOnly(false); setStatusFilter(e.target.value as any); }}
-                            >
-                                <option value="all">ทั้งหมด ({scopedData.length})</option>
-                                <option value="ready">🟢 ข้อมูลพร้อมส่ง ({readyCount})</option>
-                                <option value="pending">🟡 ข้อมูลรอแก้ไข ({pendingCount})</option>
-                            </select>
-                        </div>
-
-                        <div className={`form-group fdh-filter-pttype-group${isPttypeDropdownOpen ? ' fdh-filter-pttype-group--open' : ''}`} ref={pttypeDropdownRef}>
-                            <label className="form-label">🏷️ สิทธิการรักษา (Checklist)</label>
-                            <button
-                                type="button"
-                                className={`form-control fdh-filter-select fdh-checklist-trigger${selectedPttypes.length > 0 ? ' fdh-checklist-trigger--active' : ''}`}
-                                onClick={() => setIsPttypeDropdownOpen((prev) => !prev)}
-                                aria-expanded={isPttypeDropdownOpen}
-                            >
-                                <span className="fdh-checklist-trigger-text">
-                                    {selectedPttypes.length === 0
-                                        ? `ทุกสิทธิการรักษา (${pttypeOptions.length} สิทธิ์)`
-                                        : selectedPttypes.length === 1
-                                            ? selectedPttypes[0]
-                                            : `เลือก ${selectedPttypes.length} สิทธิการรักษา`
-                                    }
-                                </span>
-                                <span className="fdh-checklist-chevron">{isPttypeDropdownOpen ? '▴' : '▾'}</span>
-                            </button>
-
-                            {isPttypeDropdownOpen && (
-                                <div className="fdh-checklist-popover" role="dialog" aria-label="เลือกสิทธิการรักษา">
-                                    <div className="fdh-checklist-header">
-                                        <div className="fdh-checklist-header-title">
-                                            <strong>เลือกสิทธิการรักษา</strong>
-                                            <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 6 }}>
-                                                ({selectedPttypes.length > 0 ? `เลือก ${selectedPttypes.length}/${pttypeOptions.length} สิทธิ์` : 'ทุกสิทธิ์'})
-                                            </span>
-                                        </div>
-                                        <div className="fdh-checklist-actions">
-                                            {selectedPttypes.length > 0 && (
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-secondary fdh-checklist-btn-xs"
-                                                    onClick={handleClearPttypes}
-                                                >
-                                                    ล้างเลือก
-                                                </button>
-                                            )}
-                                            <button
-                                                type="button"
-                                                className="btn btn-secondary fdh-checklist-btn-xs"
-                                                onClick={handleSelectAllPttypes}
-                                            >
-                                                ทุกสิทธิ์
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {pttypeOptions.length > 5 && (
-                                        <div className="fdh-checklist-search">
-                                            <input
-                                                type="text"
-                                                className="form-control fdh-checklist-search-input"
-                                                placeholder="🔍 ค้นหารหัส หรือชื่อสิทธิ์..."
-                                                value={pttypeSearchQuery}
-                                                onChange={(e) => setPttypeSearchQuery(e.target.value)}
-                                            />
-                                        </div>
-                                    )}
-
-                                    <div className="fdh-checklist-list">
-                                        <label className={`fdh-checklist-item${selectedPttypes.length === 0 ? ' fdh-checklist-item--selected' : ''}`}>
-                                            <input
-                                                type="checkbox"
-                                                checked={selectedPttypes.length === 0}
-                                                onChange={() => handleClearPttypes()}
-                                            />
-                                            <div className="fdh-checklist-item-body">
-                                                <div className="fdh-checklist-item-name">
-                                                    <strong>ทุกสิทธิการรักษา (ทั้งหมด)</strong>
-                                                </div>
-                                                <div className="fdh-checklist-item-meta">
-                                                    <span className="badge badge-primary">{fundFilteredData.length} visit</span>
-                                                </div>
-                                            </div>
-                                        </label>
-
-                                        <div className="fdh-checklist-divider" />
-
-                                        {displayedPttypeOptions.map((opt) => {
-                                            const isChecked = selectedPttypes.includes(opt.key);
-                                            return (
-                                                <label
-                                                    key={opt.key}
-                                                    className={`fdh-checklist-item${isChecked ? ' fdh-checklist-item--selected' : ''}`}
-                                                >
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={isChecked}
-                                                        onChange={() => handleTogglePttype(opt.key)}
-                                                    />
-                                                    <div className="fdh-checklist-item-body">
-                                                        <div className="fdh-checklist-item-name">{opt.key}</div>
-                                                        <div className="fdh-checklist-item-meta">
-                                                            <span className="badge badge-primary">{opt.total} visit</span>
-                                                            <span className="badge badge-success">พร้อม {opt.ready}</span>
-                                                            {opt.pending > 0 && (
-                                                                <span className="badge badge-warning">รอแก้ {opt.pending}</span>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                </label>
-                                            );
-                                        })}
-
-                                        {displayedPttypeOptions.length === 0 && (
-                                            <div className="fdh-checklist-empty">
-                                                ไม่พบสิทธิการรักษาที่ตรงกับคำค้น
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div className="fdh-checklist-footer">
-                                        <button
-                                            type="button"
-                                            className="btn btn-primary fdh-checklist-done-btn"
-                                            onClick={() => setIsPttypeDropdownOpen(false)}
-                                        >
-                                            ✓ เรียบร้อย ({selectedPttypes.length > 0 ? `เลือก ${selectedPttypes.length} สิทธิ์` : 'ทุกสิทธิ์'})
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
-
-                            <div className="fdh-filter-help">
-                                {selectedPttypes.length === 0 ? (
-                                    <span>ทุกสิทธิการรักษา ({pttypeOptions.length} สิทธิ์)</span>
-                                ) : (
-                                    <span style={{ color: '#1d4ed8', fontWeight: 600 }}>
-                                        ✓ เลือก {selectedPttypes.length} สิทธิ์
-                                        <button
-                                            type="button"
-                                            style={{
-                                                background: 'none',
-                                                border: 'none',
-                                                color: '#ef4444',
-                                                cursor: 'pointer',
-                                                marginLeft: 6,
-                                                padding: 0,
-                                                fontSize: 10,
-                                                textDecoration: 'underline'
-                                            }}
-                                            onClick={handleClearPttypes}
-                                        >
-                                            (ล้าง)
-                                        </button>
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-
-                        <div className="form-group">
-                            <label className="form-label">📡 สถานะการส่ง FDH</label>
-                            <select
-                                className="form-control fdh-filter-select"
-                                value={fdhStatusFilter}
-                                onChange={(event) => {
-                                    const nextFilter = event.target.value as FdhStatusFilter;
-                                    setFdhStatusFilter(nextFilter);
-                                    setSelectedVns([]);
-                                    setPreviewValidation(null);
-                                    if (nextFilter === 'failed') {
-                                        setConfirmResend(true);
-                                        setStatusFilter('ready');
-                                    } else if (nextFilter === 'not-submitted') {
-                                        setConfirmResend(false);
-                                    }
-                                }}
-                            >
-                                <option value="all">ทุกสถานะ FDH ({scopedData.length})</option>
-                                <option value="not-submitted">ยังไม่ส่ง / ไม่พบใน FDH ({notSubmittedFdhCount})</option>
-                                <option value="failed">🔴 ประมวลผลไม่ผ่าน — ส่งซ้ำ ({failedFdhCount})</option>
-                                <option value="submitted">เคยส่ง / มีสถานะ FDH ({submittedFdhCount})</option>
-                            </select>
-                            <div className={`fdh-filter-help${fdhStatusFilter === 'failed' ? ' fdh-filter-help--danger' : ''}`}>
-                                {fdhStatusFilter === 'failed'
-                                    ? 'เปิด “ยืนยันส่งซ้ำ” แล้ว • เลือกได้เฉพาะรายการไม่ผ่านที่ข้อมูลพร้อมส่ง'
-                                    : 'ใช้กรองรายการตามผลตอบกลับล่าสุดจาก FDH'}
-                            </div>
-                        </div>
-
-                        <div className="form-group fdh-filter-search">
-                            <label className="form-label">🔎 ค้นหาในตาราง</label>
-                            <div className="fdh-search-control">
-                                <input
-                                    type="text"
-                                    className="form-control"
-                                    value={searchTerm}
-                                    onChange={(e) => setSearchTerm(e.target.value)}
-                                    placeholder="ค้นหา VN, HN, ชื่อ, สิทธิ์, DIAG, สถานะ"
-                                />
-                                {searchTerm && (
-                                    <button
-                                        type="button"
-                                        className="btn btn-secondary"
-                                        onClick={() => setSearchTerm('')}
-                                    >
-                                        ล้าง
-                                    </button>
-                                )}
-                            </div>
-                            <div className="fdh-filter-help">
-                                แสดง {filtered.length} รายการ จากทั้งหมด {scopedData.length} รายการ
-                                {searchTerm ? ` • พร้อมส่ง ${visibleReadyCount} • รอแก้ ${visiblePendingCount}` : ''}
-                            </div>
-                        </div>
-                        </div>
-                    </section>
-
-                    <section
-                        className="fdh-filter-section fdh-filter-section--last"
-                        style={{
-                            position: 'relative',
-                            zIndex: 1,
-                        }}
-                    >
-                        <div className="fdh-filter-section-label">
-                            <span className="fdh-filter-step">3</span>
-                            <span>เลือกช่วงบริการและดึงข้อมูล</span>
-                        </div>
-                        <div className="fdh-filter-grid fdh-filter-grid--dates">
-                        <div className="form-group">
-                            <label className="form-label">📅 วันที่เริ่ม</label>
-                            <input
-                                type="date"
-                                className="form-control"
-                                value={startDate}
-                                onChange={(e) => setStartDate(e.target.value)}
-                            />
-                        </div>
-
-                        <div className="form-group">
-                            <label className="form-label">📅 วันที่สิ้นสุด</label>
-                            <input
-                                type="date"
-                                className="form-control"
-                                value={endDate}
-                                onChange={(e) => setEndDate(e.target.value)}
-                            />
-                        </div>
-
-                        <button
-                            className="btn btn-primary"
-                            onClick={() => fetchEligibleData()}
-                            disabled={loading || exporting || ipdAuthenSyncing}
-                            style={{ height: 'fit-content' }}
-                        >
-                            🔄 ดึงข้อมูลใหม่
-                        </button>
-                        <button
-                            className="btn btn-secondary"
-                            onClick={() => fetchEligibleData({ forceIpdAuthen: true })}
-                            disabled={loading || exporting || ipdAuthenSyncing}
-                            style={{ height: 'fit-content' }}
-                        >
-                            {ipdAuthenSyncing ? '⏳ กำลังตรวจ Authen IPD...' : '🪪 ตรวจ Authen IPD ใหม่'}
-                        </button>
-                        <label
-                            className="btn btn-secondary"
-                            style={{
-                                height: 'fit-content',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                                cursor: 'pointer',
-                                margin: 0,
-                                background: '#f8fafc',
-                                border: '1px solid #cbd5e1',
-                                color: '#0f172a',
-                                fontWeight: 600,
-                            }}
-                            title="นำเข้าไฟล์ Excel จากหน้า Data Sheet 0 หรือไฟล์รายการ VN เพื่อเลือกส่งออกเฉพาะรายที่มีใน Excel"
-                        >
-                            📥 นำเข้า Excel เพื่อส่งออก
-                            <input
-                                type="file"
-                                accept=".xlsx,.xls,.csv"
-                                style={{ display: 'none' }}
-                                onChange={(e) => void handleExcelImportVns(e)}
-                            />
-                        </label>
-                    </div>
-                    </section>
-                </div>
-            </div>
 
             {incomingTargetVns.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: '8px', padding: '12px 16px', marginBottom: 16, color: '#1e40af', fontSize: '13px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                        <div>
-                            <strong style={{ fontSize: '14px' }}>🎯 กำลังล็อกแสดงผลเฉพาะ {incomingTargetVns.length} วิสิตที่เลือกส่งต่อมา</strong>
-                            <div style={{ fontSize: '12px', color: '#3b82f6', marginTop: 2 }}>
-                                ระบบเลือกและล็อกรายการเหล่านี้ไว้ให้แล้วเพื่อป้องกันไม่ให้วิสิตอื่นที่ไม่เกี่ยวข้องถูกส่งออกไปด้วย
-                            </div>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                            {hasImportedEclaimMeta && (
-                                <label
-                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: forceUuc2 ? '#fef2f2' : '#fff', border: `1px solid ${forceUuc2 ? '#fca5a5' : '#cbd5e1'}`, color: forceUuc2 ? '#b91c1c' : '#0f172a', borderRadius: 6, padding: '6px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-                                    title="บังคับส่งทุกรายการที่เลือกเป็น UUC = 2 (ไม่ประสงค์เบิก)"
-                                >
-                                    <input
-                                        type="checkbox"
-                                        checked={forceUuc2}
-                                        onChange={(e) => setForceUuc2(e.target.checked)}
-                                    />
-                                    <span>🚫 บังคับส่งเป็น UUC2 (ไม่ประสงค์เบิก)</span>
-                                </label>
-                            )}
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setIncomingTargetVns([]);
-                                    setImportedMetaByVn({});
-                                    setImportedGroupFilter('ALL');
-                                    setForceUuc2(false);
-                                    fetchEligibleData({ targetVns: [] });
-                                }}
-                                style={{ background: '#fff', border: '1px solid #bfdbfe', borderRadius: '6px', padding: '6px 12px', fontSize: '12px', color: '#1e40af', cursor: 'pointer', fontWeight: 600 }}
-                            >
-                                ✕ ปลดล็อก (แสดงทั้งหมด)
-                            </button>
-                        </div>
-                    </div>
-
+                <Notice
+                    title={`แสดงเฉพาะ ${incomingTargetVns.length} วิสิตที่เลือกส่งต่อมา`}
+                    detail="ล็อกไว้เพื่อไม่ให้วิสิตอื่นถูกส่งออกไปด้วย"
+                    actions={
+                        <button
+                            type="button"
+                            className="wp-button is-small"
+                            onClick={() => {
+                                setIncomingTargetVns([]);
+                                setImportedMetaByVn({});
+                                setImportedGroupFilter('ALL');
+                                setForceUuc2(false);
+                                fetchEligibleData({ targetVns: [] });
+                            }}
+                        >
+                            ปลดล็อก (แสดงทั้งหมด)
+                        </button>
+                    }
+                >
                     {hasImportedEclaimMeta && importedGroups.length > 0 && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', paddingTop: 6, borderTop: '1px solid #bfdbfe' }}>
-                            <span style={{ fontSize: 12, fontWeight: 700, color: '#1e3a8a', marginRight: 4 }}>
-                                📌 กรองกลุ่มติด C / DENY จากไฟล์:
-                            </span>
-                            <button
-                                type="button"
-                                onClick={() => setImportedGroupFilter('ALL')}
-                                style={{
-                                    padding: '3px 9px',
-                                    borderRadius: 999,
-                                    fontSize: 11.5,
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                    border: '1px solid #93c5fd',
-                                    background: importedGroupFilter === 'ALL' ? '#1d4ed8' : '#ffffff',
-                                    color: importedGroupFilter === 'ALL' ? '#ffffff' : '#1e3a8a',
-                                }}
-                            >
-                                ทั้งหมด ({importedRowsList.length})
-                            </button>
+                        <div className="wp-chips" role="group" aria-label="กรองกลุ่มติด C / DENY จากไฟล์">
+                            <button type="button" aria-pressed={importedGroupFilter === 'ALL'} onClick={() => setImportedGroupFilter('ALL')}>ทั้งหมด ({importedRowsList.length})</button>
                             {importedGroups.map((grp) => {
-                                const isActive = importedGroupFilter === grp.key;
-                                const isDenyGroup = grp.key.startsWith('DENY');
                                 const codes = grp.key.replace(/^DENY:/, '').split(/[,;/\s]+/).map((s) => s.trim()).filter(Boolean);
                                 const tooltip = codes.map((c) => repErrorCatalog[c] ? `${c}: ${repErrorCatalog[c].description}` : '').filter(Boolean).join(' | ');
                                 return (
-                                    <button
-                                        key={grp.key}
-                                        type="button"
-                                        title={tooltip || grp.label}
-                                        onClick={() => setImportedGroupFilter(grp.key)}
-                                        style={{
-                                            padding: '3px 9px',
-                                            borderRadius: 999,
-                                            fontSize: 11.5,
-                                            fontWeight: 700,
-                                            cursor: 'pointer',
-                                            border: `1px solid ${isDenyGroup ? '#fca5a5' : '#fcd34d'}`,
-                                            background: isActive ? (isDenyGroup ? '#b91c1c' : '#b45309') : (isDenyGroup ? '#fef2f2' : '#fffbeb'),
-                                            color: isActive ? '#ffffff' : (isDenyGroup ? '#b91c1c' : '#92400e'),
-                                        }}
-                                    >
+                                    <button key={grp.key} type="button" title={tooltip || grp.label} aria-pressed={importedGroupFilter === grp.key} onClick={() => setImportedGroupFilter(grp.key)}>
                                         {grp.label} ({grp.count})
                                     </button>
                                 );
                             })}
                         </div>
                     )}
-                </div>
+                </Notice>
             )}
 
-            {(ipdAuthenSyncing || ipdAuthenNotice) && (
-                <div className={`alert ${ipdAuthenNotice?.type === 'warning' ? 'alert-warning' : 'alert-info'}`} style={{ marginBottom: 16 }}>
-                    <span>{ipdAuthenSyncing ? '⏳' : ipdAuthenNotice?.type === 'warning' ? '⚠️' : '✅'}</span>
-                    <span>{ipdAuthenSyncing ? 'กำลังตรวจสอบและนำเข้า Authen Code ของผู้ป่วยในก่อนส่ง FDH...' : ipdAuthenNotice?.text}</span>
-                </div>
+            {(waitingApproveRows.length > 0 || waitingApproveOnly) && (
+                <Notice
+                    tone="warning"
+                    title={`OFC รอ Approve code ${waitingApproveRows.length} รายการ`}
+                    detail="ยังไม่ถูกส่งออกจนกว่าจะนำเข้าและบันทึกรหัส"
+                    actions={<>
+                        <button className="wp-button is-small" type="button" onClick={() => { setWaitingApproveOnly(!waitingApproveOnly); setFdhStatusFilter('all'); setSearchTerm(''); setSelectedVns([]); }}>{waitingApproveOnly ? 'กลับดูรายการทั้งหมด' : 'ดูรายการรอ Approve'}</button>
+                        <button className="wp-button is-small" type="button" onClick={downloadWaitingApprove}>ดาวน์โหลดรายการรอ</button>
+                        <button className="wp-button is-small" type="button" onClick={() => window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'ktbApproveCode' } }))}>นำเข้า Approve code</button>
+                    </>}
+                />
             )}
 
-            {fixAlert && (
-                <div className={`alert ${fixAlert.type === 'success' ? 'alert-success' : 'alert-danger'}`} style={{ marginBottom: 16 }}>
-                    <span>{fixAlert.type === 'success' ? '✅' : '⚠️'}</span>
-                    <span>{fixAlert.message}</span>
+            <div className="wp-panel">
+                <div className="wp-toolbar">
+                    <DateRangePicker startDate={startDate} endDate={endDate} onChange={(range) => { setStartDate(range.startDate); setEndDate(range.endDate); }} />
+                    <div className="wp-actions">
+                        <button type="button" className="wp-button is-primary" onClick={() => fetchEligibleData()} disabled={loading || exporting || ipdAuthenSyncing}>{loading ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูล'}</button>
+                        <button type="button" className="wp-button" onClick={() => fetchEligibleData({ forceIpdAuthen: true })} disabled={loading || exporting || ipdAuthenSyncing}>{ipdAuthenSyncing ? 'กำลังตรวจ Authen IPD...' : 'ตรวจ Authen IPD ใหม่'}</button>
+                        <label className="wp-button" title="นำเข้าไฟล์ Excel จากหน้า Data Sheet 0 หรือไฟล์รายการ VN เพื่อเลือกส่งออกเฉพาะรายที่มีใน Excel">
+                            นำเข้า Excel
+                            <input type="file" accept=".xlsx,.xls,.csv" onChange={(e) => void handleExcelImportVns(e)} />
+                        </label>
+                    </div>
                 </div>
-            )}
 
-            {!loading && !error && (
-                <div className="card fdh-preflight-guard-card" style={{ marginBottom: 16, background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 12, padding: '16px 20px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, borderBottom: '1px solid #e2e8f0', paddingBottom: 12, marginBottom: 14 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <span style={{ fontSize: 24 }}>🛡️</span>
-                            <div>
-                                <strong style={{ fontSize: 16, color: '#0f172a' }}>ตรวจความพร้อมก่อนส่งออก (Pre-flight Guard)</strong>
-                                <div style={{ fontSize: 12, color: '#64748b' }}>
-                                    ตรวจสอบความถูกต้องล่วงหน้าตามมาตรฐาน MOPH FDH 16 แฟ้ม ป้องกันการถูกปฏิเสธทั้ง Batch
+                <div className="wp-filters">
+                    <Field label="ค้นหา VN / HN / ชื่อ / Diag">
+                        <input type="search" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+                    </Field>
+
+                    <Field label="กองทุนที่จะส่งออก">
+                        <select
+                            value={exportFund}
+                            onChange={(event) => {
+                                setExportFund(event.target.value);
+                                setSelectedVns([]);
+                                setPreviewValidation(null);
+                            }}
+                        >
+                            <option value={ALL_SPECIAL_FUNDS}>ทุกกองทุน / ทุก Visit ({data.length})</option>
+                            {specialFundOptions.map((fund) => (
+                                <option key={fund.name} value={fund.name}>
+                                    {fund.name} (พร้อมส่ง {fund.ready} / รอแก้ {fund.pending})
+                                </option>
+                            ))}
+                        </select>
+                    </Field>
+
+                    <div className={`wp-field fdh-filter-pttype-group${isPttypeDropdownOpen ? ' fdh-filter-pttype-group--open' : ''}`} ref={pttypeDropdownRef}>
+                        <span>สิทธิการรักษา</span>
+                        <button type="button" className="wp-select" onClick={() => setIsPttypeDropdownOpen((prev) => !prev)} aria-expanded={isPttypeDropdownOpen}>
+                            <span>
+                                {selectedPttypes.length === 0
+                                    ? `ทุกสิทธิ (${pttypeOptions.length} สิทธิ์)`
+                                    : selectedPttypes.length === 1
+                                        ? selectedPttypes[0]
+                                        : `เลือก ${selectedPttypes.length} สิทธิการรักษา`}
+                            </span>
+                            <span aria-hidden="true">{isPttypeDropdownOpen ? '▴' : '▾'}</span>
+                        </button>
+
+                        {isPttypeDropdownOpen && (
+                            <div className="fdh-checklist-popover" role="dialog" aria-label="เลือกสิทธิการรักษา">
+                                <div className="fdh-checklist-header">
+                                    <div className="fdh-checklist-header-title">
+                                        <strong>เลือกสิทธิการรักษา</strong>
+                                        <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 6 }}>
+                                            ({selectedPttypes.length > 0 ? `เลือก ${selectedPttypes.length}/${pttypeOptions.length} สิทธิ์` : 'ทุกสิทธิ์'})
+                                        </span>
+                                    </div>
+                                    <div className="fdh-checklist-actions">
+                                        {selectedPttypes.length > 0 && (
+                                            <button
+                                                type="button"
+                                                className="btn btn-secondary fdh-checklist-btn-xs"
+                                                onClick={handleClearPttypes}
+                                            >
+                                                ล้างเลือก
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            className="btn btn-secondary fdh-checklist-btn-xs"
+                                            onClick={handleSelectAllPttypes}
+                                        >
+                                            ทุกสิทธิ์
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {pttypeOptions.length > 5 && (
+                                    <div className="fdh-checklist-search">
+                                        <input
+                                            type="text"
+                                            className="form-control fdh-checklist-search-input"
+                                            placeholder="🔍 ค้นหารหัส หรือชื่อสิทธิ์..."
+                                            value={pttypeSearchQuery}
+                                            onChange={(e) => setPttypeSearchQuery(e.target.value)}
+                                        />
+                                    </div>
+                                )}
+
+                                <div className="fdh-checklist-list">
+                                    <label className={`fdh-checklist-item${selectedPttypes.length === 0 ? ' fdh-checklist-item--selected' : ''}`}>
+                                        <input
+                                            type="checkbox"
+                                            checked={selectedPttypes.length === 0}
+                                            onChange={() => handleClearPttypes()}
+                                        />
+                                        <div className="fdh-checklist-item-body">
+                                            <div className="fdh-checklist-item-name">
+                                                <strong>ทุกสิทธิการรักษา (ทั้งหมด)</strong>
+                                            </div>
+                                            <div className="fdh-checklist-item-meta">
+                                                <span className="badge badge-primary">{fundFilteredData.length} visit</span>
+                                            </div>
+                                        </div>
+                                    </label>
+
+                                    <div className="fdh-checklist-divider" />
+
+                                    {displayedPttypeOptions.map((opt) => {
+                                        const isChecked = selectedPttypes.includes(opt.key);
+                                        return (
+                                            <label
+                                                key={opt.key}
+                                                className={`fdh-checklist-item${isChecked ? ' fdh-checklist-item--selected' : ''}`}
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    checked={isChecked}
+                                                    onChange={() => handleTogglePttype(opt.key)}
+                                                />
+                                                <div className="fdh-checklist-item-body">
+                                                    <div className="fdh-checklist-item-name">{opt.key}</div>
+                                                    <div className="fdh-checklist-item-meta">
+                                                        <span className="badge badge-primary">{opt.total} visit</span>
+                                                        <span className="badge badge-success">พร้อม {opt.ready}</span>
+                                                        {opt.pending > 0 && (
+                                                            <span className="badge badge-warning">รอแก้ {opt.pending}</span>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            </label>
+                                        );
+                                    })}
+
+                                    {displayedPttypeOptions.length === 0 && (
+                                        <div className="fdh-checklist-empty">
+                                            ไม่พบสิทธิการรักษาที่ตรงกับคำค้น
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="fdh-checklist-footer">
+                                    <button
+                                        type="button"
+                                        className="btn btn-primary fdh-checklist-done-btn"
+                                        onClick={() => setIsPttypeDropdownOpen(false)}
+                                    >
+                                        ✓ เรียบร้อย ({selectedPttypes.length > 0 ? `เลือก ${selectedPttypes.length} สิทธิ์` : 'ทุกสิทธิ์'})
+                                    </button>
                                 </div>
                             </div>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <button
-                                type="button"
-                                className="btn btn-secondary"
-                                onClick={handlePreviewData}
-                                disabled={isLoadingPreview || exportVisitCount === 0}
-                                style={{ fontSize: 13, padding: '6px 14px' }}
-                            >
-                                {isLoadingPreview ? '⏳ กำลังตรวจ...' : '🔎 เจาะลึก 16 แฟ้ม (Preflight Inspector)'}
-                            </button>
-                            {autoFixableCount > 0 && (
-                                <button
-                                    type="button"
-                                    className="btn btn-primary"
-                                    onClick={handleBatchAutoFix}
-                                    disabled={batchFixing || fixingVn !== null}
-                                    style={{ fontSize: 13, padding: '6px 14px', background: 'linear-gradient(135deg, #4f46e5, #7c3aed)', border: 'none', color: '#fff', fontWeight: 600 }}
-                                >
-                                    {batchFixing ? '⏳ กำลังแก้ไข...' : `⚡ Auto-Fix อัตโนมัติ (${autoFixableCount} รายการ)`}
-                                </button>
-                            )}
-                        </div>
+                        )}
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-                        <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 8, padding: '10px 14px' }}>
-                            <div style={{ fontSize: 12, color: '#047857', fontWeight: 600 }}>🟢 พร้อมส่งสมบูรณ์ (Zero-Error)</div>
-                            <div style={{ fontSize: 22, fontWeight: 700, color: '#065f46', marginTop: 4 }}>
-                                {readyCount.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 400 }}>วิสิต</span>
-                            </div>
-                            <div style={{ fontSize: 11, color: '#059669', marginTop: 2 }}>ผ่านเกณฑ์โครงสร้างและสิทธิกองทุนแล้ว</div>
-                        </div>
+                    <Field label="สถานะการส่ง FDH">
+                        <select
+                            value={fdhStatusFilter}
+                            onChange={(event) => {
+                                const nextFilter = event.target.value as FdhStatusFilter;
+                                setFdhStatusFilter(nextFilter);
+                                setSelectedVns([]);
+                                setPreviewValidation(null);
+                                if (nextFilter === 'failed') {
+                                    setConfirmResend(true);
+                                    setStatusFilter('ready');
+                                } else if (nextFilter === 'not-submitted') {
+                                    setConfirmResend(false);
+                                }
+                            }}
+                        >
+                            <option value="all">ทุกสถานะ ({scopedData.length})</option>
+                            <option value="not-submitted">ยังไม่ส่ง / ไม่พบใน FDH ({notSubmittedFdhCount})</option>
+                            <option value="failed">ประมวลผลไม่ผ่าน — ส่งซ้ำ ({failedFdhCount})</option>
+                            <option value="submitted">เคยส่ง / มีสถานะ FDH ({submittedFdhCount})</option>
+                        </select>
+                    </Field>
 
-                        <div style={{ background: pendingCount > 0 ? '#fff7ed' : '#f8fafc', border: `1px solid ${pendingCount > 0 ? '#fed7aa' : '#e2e8f0'}`, borderRadius: 8, padding: '10px 14px' }}>
-                            <div style={{ fontSize: 12, color: pendingCount > 0 ? '#c2410c' : '#64748b', fontWeight: 600 }}>🔴 รอแก้ไข / ติดเงื่อนไข (Blocking)</div>
-                            <div style={{ fontSize: 22, fontWeight: 700, color: pendingCount > 0 ? '#9a3412' : '#475569', marginTop: 4 }}>
-                                {pendingCount.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 400 }}>วิสิต</span>
-                            </div>
-                            <div style={{ fontSize: 11, color: '#b45309', marginTop: 2 }}>
-                                {waitingApproveRows.length > 0 ? `รอ Approve ${waitingApproveRows.length} • ` : ''}
-                                {autoFixableCount > 0 ? `แก้ Auto ได้ ${autoFixableCount} รายการ` : 'ต้องปรับข้อมูลใน HOSxP'}
-                            </div>
-                        </div>
-
-                        <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '10px 14px' }}>
-                            <div style={{ fontSize: 12, color: '#1d4ed8', fontWeight: 600 }}>📦 การแบ่งชุดส่งออก (Batch Guard)</div>
-                            <div style={{ fontSize: 22, fontWeight: 700, color: '#1e40af', marginTop: 4 }}>
-                                {exportVisitCount > 500 && autoSplitBatches ? `${Math.ceil(exportVisitCount / 500)} ชุด (Batches)` : '1 ชุด'}
-                                <span style={{ fontSize: 13, fontWeight: 400, marginLeft: 6 }}>
-                                    ({exportVisitCount.toLocaleString()} วิสิต)
-                                </span>
-                            </div>
-                            <div style={{ fontSize: 11, color: '#2563eb', marginTop: 2 }}>
-                                {exportVisitCount > 500 && autoSplitBatches
-                                    ? 'แบ่งไฟล์ละ ≤ 500 วิสิต (< 50MB) อัตโนมัติ'
-                                    : 'ขนาดไฟล์ปกติ ไม่เกินขีดจำกัด 50 MB'}
-                            </div>
-                        </div>
-                    </div>
+                    <Field label="มาตรฐานส่งออก">
+                        <select
+                            value={exportProfile}
+                            onChange={(event) => {
+                                setExportProfile(event.target.value as FdhExportProfile);
+                                setPreviewValidation(null);
+                            }}
+                        >
+                            <option value="standard">FDH 16 แฟ้มทั่วไป</option>
+                            <option value="fwf-migrants">FWF Migrants (แรงงานต่างด้าว)</option>
+                        </select>
+                    </Field>
                 </div>
+
+                <details className="wp-details">
+                    <summary>เงื่อนไขกองทุนและเกณฑ์ตรวจสอบ OPD</summary>
+                    <div><FundEligibilityRules /></div>
+                </details>
+            </div>
+
+            {isStaleRange && !loading && (
+                <Notice
+                    tone="warning"
+                    title="เปลี่ยนวันที่แล้ว แต่ยังไม่ได้ดึงข้อมูล"
+                    detail={`รายการด้านล่างยังเป็นของ ${formatThaiShortDate(loadedRange?.startDate)} ถึง ${formatThaiShortDate(loadedRange?.endDate)}`}
+                />
             )}
+            {fdhStatusFilter === 'failed' && (
+                <Notice title="เปิด “ยืนยันส่งซ้ำ” ให้แล้ว" detail="เลือกได้เฉพาะรายการไม่ผ่านที่ข้อมูลพร้อมส่ง" />
+            )}
+            {(ipdAuthenSyncing || ipdAuthenNotice) && (
+                <Notice tone={ipdAuthenNotice?.type === 'warning' ? 'warning' : 'info'} title={ipdAuthenSyncing ? 'กำลังตรวจสอบและนำเข้า Authen Code ของผู้ป่วยในก่อนส่ง FDH...' : ipdAuthenNotice?.text} />
+            )}
+            {fixAlert && <Notice tone={fixAlert.type === 'success' ? 'success' : 'danger'} title={fixAlert.message} />}
+            {error && <Notice tone="danger" title="ดึงข้อมูลไม่สำเร็จ" detail={error} />}
 
             {loading && (
-                <div className="loading-container">
-                    <div className="spinner" />
-                    <span>กำลังตรวจสอบสถานะการเบิกจ่าย...</span>
-                </div>
-            )}
-
-            {error && (
-                <div className="alert alert-danger" style={{ marginBottom: 16 }}>
-                    <span>⚠️</span> <span>{error}</span>
+                <div className="wp-panel">
+                    <div className="loading-container">
+                        <div className="spinner" />
+                        <span>กำลังตรวจสอบสถานะการเบิกจ่าย...</span>
+                    </div>
                 </div>
             )}
 
             {!loading && !error && (
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
-                    <span className="badge badge-primary">OPD Visit {scopedData.length}</span>
-                    <span className="badge badge-success">พร้อมส่ง {readyCount}</span>
-                    <span className="badge badge-warning">รอแก้ไข {pendingCount}</span>
-                    <span className="badge badge-info">ยังไม่ส่ง {notSubmittedFdhCount}</span>
-                    <span className="badge badge-danger">ส่งไม่ผ่าน {failedFdhCount}</span>
-                    <span className="badge">เคยส่งแล้ว {submittedFdhCount}</span>
-                    <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-                        <button className="btn btn-success" type="button" onClick={handleExportCSV}>📥 CSV</button>
-                        <button className="btn btn-warning" type="button" onClick={handleExportExcel}>📊 Excel</button>
-                    </span>
-                </div>
-            )}
-
-            {!loading && !error && (
-                <div className="card overflow-hidden fdh-visit-table-card">
-                    <div ref={visitTableScrollRef} className="fdh-visit-table-scroll">
-                        <table className="table fdh-visit-table">
+                <div className="wp-panel">
+                    <CountTabs
+                        label="ความพร้อม"
+                        value={statusFilter}
+                        onChange={(next) => { setWaitingApproveOnly(false); setStatusFilter(next); }}
+                        items={[
+                            { key: 'all', label: 'ทั้งหมด', count: scopedData.length },
+                            { key: 'ready', label: 'พร้อมส่ง', count: readyCount },
+                            { key: 'pending', label: 'รอแก้ไข', count: pendingCount, tone: 'warning' },
+                        ]}
+                    />
+                    <div className="wp-listbar">
+                        <div>
+                            แสดง <strong>{filtered.length.toLocaleString()}</strong> จาก <strong>{scopedData.length.toLocaleString()}</strong> รายการ
+                            {searchTerm && ` · พร้อมส่ง ${visibleReadyCount} · รอแก้ ${visiblePendingCount}`}
+                            {!confirmResend && visibleAlreadySentCount > 0 && ` · ไม่รวม ${visibleAlreadySentCount} รายการที่มีสถานะ FDH แล้วในชุดส่ง`}
+                        </div>
+                        <div className="wp-actions">
+                            {autoFixableCount > 0 && (
+                                <button type="button" className="wp-button is-small" onClick={handleBatchAutoFix} disabled={batchFixing || fixingVn !== null}>
+                                    {batchFixing ? 'กำลังแก้ไข...' : `แก้ไข Auto (${autoFixableCount} รายการ)`}
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                className="wp-button is-small"
+                                onClick={clearListFilters}
+                                disabled={!waitingApproveOnly && exportFund === ALL_SPECIAL_FUNDS && selectedPttypes.length === 0 && statusFilter === 'all' && fdhStatusFilter === 'all' && !searchTerm}
+                            >
+                                ล้างตัวกรอง
+                            </button>
+                        </div>
+                    </div>
+                    <div ref={visitTableScrollRef} className="wp-table-wrap">
+                        <table className="wp-table">
                             <thead>
-                            <tr>
-                                <th style={{ width: 40, textAlign: 'center' }}>
-                                    <input
-                                        type="checkbox"
-                                        checked={selectedVns.length > 0 && selectedVns.length === filtered.filter(isSelectableForExport).length}
-                                        onChange={handleSelectAll}
-                                        disabled={filtered.filter(isSelectableForExport).length === 0}
-                                    />
-                                </th>
-                                <th style={{ width: 40 }}>#</th>
-                                <th>VN / HN</th>
-                                {exportProfile === 'fwf-migrants' && <th style={{ minWidth: 150 }}>FCode (FDH-Migrants)</th>}
-                                <th>ชื่อผู้ป่วย</th>
-                                <th style={{ minWidth: 100 }}>📅 วันที่รับบริการ</th>
-                                <th>สิทธิ์</th>
-                                <th style={{ textAlign: 'center' }}>CID</th>
-                                <th style={{ textAlign: 'center' }}>Diagnosis</th>
-                                <th style={{ textAlign: 'right' }}>ใบเสร็จ / ยอดเงิน</th>
-                                <th style={{ minWidth: 150, textAlign: 'center' }}>Authen Code<br /><span style={{ fontSize: 10, fontWeight: 400 }}>FDH IPD</span></th>
-                                <th style={{ textAlign: 'center' }}>ปิดสิทธิ (EP)</th>
-                                <th className="fdh-fund-status-column">สถานะกองทุน (สปสช.)</th>
-                                {hasImportedEclaimMeta && <th style={{ minWidth: 195 }}>ติด C / DENY (ไฟล์นำเข้า)</th>}
-                                <th style={{ minWidth: 180 }}>สถานะ FDH</th>
-                                <th>สถานะส่งออก / ข้อมูล</th>
-                            </tr>
-                        </thead>
+                                <tr>
+                                    <th>
+                                        <input
+                                            type="checkbox"
+                                            aria-label="เลือกทั้งหมด"
+                                            checked={selectedVns.length > 0 && selectedVns.length === filtered.filter(isSelectableForExport).length}
+                                            onChange={handleSelectAll}
+                                            disabled={filtered.filter(isSelectableForExport).length === 0}
+                                        />
+                                    </th>
+                                    <th>VN / HN</th>
+                                    {exportProfile === 'fwf-migrants' && <th>FCode (FDH-Migrants)</th>}
+                                    <th>ผู้ป่วย / สิทธิ์</th>
+                                    <th>วันที่</th>
+                                    <th>CID</th>
+                                    <th>Diag</th>
+                                    <th className="is-right">ยอดเงิน</th>
+                                    <th>Authen Code</th>
+                                    <th>ปิดสิทธิ (EP)</th>
+                                    <th>สถานะกองทุน (สปสช.)</th>
+                                    {hasImportedEclaimMeta && <th>ติด C / DENY (ไฟล์นำเข้า)</th>}
+                                    <th>สถานะ FDH</th>
+                                    <th>สถานะส่งออก</th>
+                                </tr>
+                            </thead>
                             <tbody>
-                                {filtered.length > 0 ? (
-                                    filtered.map((item, index) => {
-                                        const logic = evaluateBillingLogic(item);
-                                        const isOfcOrLgo = isOfcOrLgoVisit(item, logic);
-                                        const isOfcOnly = isOfcOrLgo && !isLgoVisit(item);
-                                        const readyForSelectedFund = isReadyForExportFund(item);
-                                        const fdhStatus = String(item.fdh_status_label || '').trim();
-                                        const fdhStatusText = `${fdhStatus} ${item.fdh_error_code || ''}`.trim();
-                                        const fdhStatusClass = /ประมวลผลไม่ผ่าน|ไม่ผ่าน|reject|deny|failed|error/i.test(fdhStatusText)
-                                            ? 'badge-danger'
-                                            : /ผ่าน|สำเร็จ|accepted|approved|อนุมัติ/i.test(fdhStatusText)
-                                                ? 'badge-success'
-                                                : fdhStatus
-                                                    ? 'badge-info'
-                                                    : 'badge-secondary';
-                                        const specialFundNotes = logic.specialFundNotes.filter((note) => !note.includes('ปิดสิทธิ'));
-                                        const epNotes = logic.specialFundNotes.filter((note) => note.includes('ปิดสิทธิ'));
-                                        const specialSummary = logic.matchedFund
-                                            ? 'เข้าเงื่อนไขกองทุนพิเศษ'
-                                            : logic.incompleteFund
-                                                ? 'ใกล้เข้าเงื่อนไขกองทุนพิเศษ'
-                                                : '';
-                                        const fundSecondaryText = [
-                                            specialSummary,
-                                            ...specialFundNotes,
-                                            ...epNotes,
-                                        ].filter(Boolean).join(' • ');
-                                        return (
-                                            <tr key={item.vn} style={{
-                                                opacity: logic.opacity,
-                                                backgroundColor: selectedVns.includes(item.vn) ? 'rgba(16, 185, 129, 0.1)' : logic.bgStyle,
-                                                borderLeft: `4px solid ${item.status === 'ready' ? 'var(--success)' :
-                                                    item.status === 'pending' ? 'var(--warning)' :
-                                                        'var(--danger)'
-                                                    }`
-                                            }}>                                                <td style={{ textAlign: 'center' }}>
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={selectedVns.includes(item.vn)}
-                                                        onChange={() => handleSelect(item.vn)}
-                                                        disabled={!isSelectableForExport(item)}
-                                                        title={!readyForSelectedFund
-                                                            ? 'ข้อมูลยังไม่พร้อมส่ง'
-                                                            : isFailedFdhSubmission(item)
-                                                                ? 'FDH ประมวลผลไม่ผ่าน สามารถเลือกเพื่อส่งใหม่ได้'
-                                                                : hasFdhSubmission(item) && !confirmResend
+                                {pager.pageRows.map((item) => {
+                                    const logic = evaluateBillingLogic(item);
+                                    const isOfcOrLgo = isOfcOrLgoVisit(item, logic);
+                                    const isOfcOnly = isOfcOrLgo && !isLgoVisit(item);
+                                    const readyForSelectedFund = isReadyForExportFund(item);
+                                    const fdhStatus = String(item.fdh_status_label || '').trim();
+                                    const fdhStatusText = `${fdhStatus} ${item.fdh_error_code || ''}`.trim();
+                                    const fdhTone = /ประมวลผลไม่ผ่าน|ไม่ผ่าน|reject|deny|failed|error/i.test(fdhStatusText)
+                                        ? 'danger'
+                                        : /ผ่าน|สำเร็จ|accepted|approved|อนุมัติ/i.test(fdhStatusText)
+                                            ? 'success'
+                                            : fdhStatus
+                                                ? 'info'
+                                                : 'neutral';
+                                    const specialFundNotes = logic.specialFundNotes.filter((note) => !note.includes('ปิดสิทธิ'));
+                                    const epNotes = logic.specialFundNotes.filter((note) => note.includes('ปิดสิทธิ'));
+                                    const specialSummary = logic.matchedFund
+                                        ? 'เข้าเงื่อนไขกองทุนพิเศษ'
+                                        : logic.incompleteFund
+                                            ? 'ใกล้เข้าเงื่อนไขกองทุนพิเศษ'
+                                            : '';
+                                    const fundSecondaryText = [specialSummary, ...specialFundNotes, ...epNotes].filter(Boolean).join(' • ');
+                                    const imported = importedMetaByVn[item.vn];
+                                    const isDeny = imported?.verifyDetail.toUpperCase() === 'DENY';
+                                    const importedDescriptions = imported
+                                        ? Array.from(new Set([
+                                            ...imported.verifyDetail.split(/[,;/\s]+/).map((s) => s.trim()).filter((s) => s && s.toUpperCase() !== 'DENY'),
+                                            ...imported.denyCodes,
+                                        ])).map((code) => repErrorCatalog[code]?.description).filter(Boolean).slice(0, 2).join(' / ')
+                                        : '';
+                                    return (
+                                        <tr key={item.vn} className={selectedVns.includes(item.vn) ? 'is-selected' : ''}>
+                                            <td data-label="เลือก">
+                                                <input
+                                                    type="checkbox"
+                                                    aria-label={`เลือก VN ${item.vn}`}
+                                                    checked={selectedVns.includes(item.vn)}
+                                                    onChange={() => handleSelect(item.vn)}
+                                                    disabled={!isSelectableForExport(item)}
+                                                    title={!readyForSelectedFund
+                                                        ? 'ข้อมูลยังไม่พร้อมส่ง'
+                                                        : isFailedFdhSubmission(item)
+                                                            ? 'FDH ประมวลผลไม่ผ่าน สามารถเลือกเพื่อส่งใหม่ได้'
+                                                            : hasFdhSubmission(item) && !confirmResend
                                                                 ? 'รายการนี้มีสถานะ FDH แล้ว หากต้องการเลือกให้กด “ยืนยันส่งซ้ำ”'
                                                                 : undefined}
-                                                    />
-                                                </td>
-                                                <td style={{ textAlign: 'center', opacity: 0.6, fontSize: 13 }}>{index + 1}</td>
-                                                <td>
-                                                    <div style={{ fontWeight: 700, color: 'var(--primary)', fontSize: 13 }}>{item.vn}</div>
-                                                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>HN: {item.hn}</div>
-                                                </td>
-                                                {exportProfile === 'fwf-migrants' && (
-                                                    <td>
+                                                />
+                                            </td>
+                                            <td data-label="VN / HN" className="is-nowrap"><span className="wp-code">{item.vn}</span><small>HN {item.hn}</small></td>
+                                            {exportProfile === 'fwf-migrants' && (
+                                                <td data-label="FCode">
+                                                    <div className="wp-field">
                                                         <input
-                                                            className="form-control"
                                                             value={fcodeByHn[item.hn] || ''}
-                                                            onChange={(event) => setFcodeByHn((current) => ({
-                                                                ...current,
-                                                                [item.hn]: event.target.value.trim(),
-                                                            }))}
+                                                            onChange={(event) => setFcodeByHn((current) => ({ ...current, [item.hn]: event.target.value.trim() }))}
                                                             placeholder="กรอก FCode"
                                                             maxLength={16}
                                                             aria-label={`FCode ของ HN ${item.hn}`}
-                                                            style={{ minWidth: 140, padding: '6px 8px' }}
+                                                            style={{ minWidth: 140 }}
                                                         />
-                                                    </td>
-                                                )}
-                                                <td>
-                                                    <div style={{ fontSize: 14, fontWeight: 600 }}>{item.patientName}</div>
-                                                </td>
-                                                <td style={{ textAlign: 'center', fontSize: 13, color: '#1565c0', fontWeight: 600, backgroundColor: '#f0f7ff', borderRadius: 4 }}>
-                                                    {item.serviceDate || '-'}
-                                                </td>
-                                                <td>
-                                                    <span className="badge badge-primary">{item.fund}</span>
-                                                </td>
-                                                <td style={{ textAlign: 'center' }}>
-                                                    {item.has_cid ? <span style={{ color: 'var(--success)' }}>✓</span> : <span style={{ color: 'var(--danger)' }}>✗</span>}
-                                                </td>
-                                                <td style={{ textAlign: 'center' }}>
-                                                    {item.has_diagnosis ? (
-                                                        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--primary)' }}>{item.main_diag}</div>
-                                                    ) : (
-                                                        <span style={{ color: 'var(--danger)' }}>✗</span>
-                                                    )}
-                                                </td>
-                                                <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                                                    {item.has_receipt ? (
-                                                        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--teal)' }}>
-                                                            {Number(item.total_price).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                                        </div>
-                                                    ) : (
-                                                        <span style={{ color: 'var(--danger)' }}>✗</span>
-                                                    )}
-                                                </td>
-                                                <td style={{ textAlign: 'center' }}>
-                                                    {isLgoVisit(item) ? (
-                                                        item.approve_code || item.authen_code ? (
-                                                            <div>
-                                                                <span className="badge badge-success">มีรหัส</span>
-                                                                <div style={{ marginTop: 4, fontWeight: 700 }}>{item.approve_code ?? item.authen_code}</div>
-                                                            </div>
-                                                        ) : (
-                                                            <span style={{ color: 'var(--text-muted)' }} title="สิทธิ LGO ไม่ต้องมี approve code">-</span>
-                                                        )
-                                                    ) : isOfcOrLgo ? (
-                                                        hasApproveCode(item.approve_code ?? item.authen_code) ? <div><span className="badge badge-success">มี Approve code</span><div style={{ marginTop: 4, fontWeight: 700 }}>{item.approve_code ?? item.authen_code}</div></div> : <span className="badge badge-warning">รอ Approve code</span>
-                                                    ) : item.authen_code ? (
-                                                        <div>
-                                                            <span className="badge badge-success">พบแล้ว</span>
-                                                            <div style={{ marginTop: 4, fontSize: 11, fontWeight: 800, color: '#0e7490' }}>{item.authen_code}</div>
-                                                        </div>
-                                                    ) : item.an ? (
-                                                        <span className="badge badge-warning">ยังไม่พบ</span>
-                                                    ) : (
-                                                        <span style={{ color: 'var(--text-muted)' }}>{item.has_authen ? '✓' : '-'}</span>
-                                                    )}
-                                                </td>
-                                                <td style={{ textAlign: 'center' }}>
-                                                    {item.has_close ? (
-                                                        <span style={{ color: 'var(--success)' }}>✓</span>
-                                                    ) : item.palliative_authen_ready ? (
-                                                        <span className="badge badge-success">Authen ผ่าน</span>
-                                                    ) : isOfcOnly ? (
-                                                        <span className="badge badge-secondary" style={{ fontSize: 10, background: '#f1f5f9', color: '#64748b' }}>ไม่จำเป็น</span>
-                                                    ) : (
-                                                        <span style={{ color: 'var(--danger)' }}>✗</span>
-                                                    )}
-                                                </td>
-                                                <td className="fdh-fund-status-column">
-                                                    <div
-                                                        className="fund-status-block fund-status-block--two-lines"
-                                                        title={[logic.billingStatusLabel, fundSecondaryText].filter(Boolean).join(' — ')}
-                                                    >
-                                                        <div className="fund-status-line fund-status-line--primary">
-                                                            {logic.billingStatusLabel}
-                                                        </div>
-                                                        <div className={`fund-status-line fund-status-line--secondary ${logic.matchedFund ? 'is-success' : 'is-warning'}`}>
-                                                            {fundSecondaryText || '—'}
-                                                        </div>
-                                                        {forceUuc2 && (
-                                                            <div style={{ marginTop: 4 }}>
-                                                                <span className="badge badge-danger" style={{ fontSize: 10.5 }}>
-                                                                    → ส่งออกเป็น UUC2 (ไม่ประสงค์เบิก)
-                                                                </span>
-                                                            </div>
-                                                        )}
                                                     </div>
                                                 </td>
-                                                {hasImportedEclaimMeta && (
-                                                    <td>
-                                                        {(() => {
-                                                            const imported = importedMetaByVn[item.vn];
-                                                            if (!imported) {
-                                                                return <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>-</span>;
-                                                            }
-                                                            const isDeny = imported.verifyDetail.toUpperCase() === 'DENY';
-                                                            const codeTokens = Array.from(new Set([
-                                                                ...imported.verifyDetail.split(/[,;/\s]+/).map((s) => s.trim()).filter((s) => s && s.toUpperCase() !== 'DENY'),
-                                                                ...imported.denyCodes,
-                                                            ]));
-                                                            const descList = codeTokens
-                                                                .map((code) => repErrorCatalog[code]?.description)
-                                                                .filter(Boolean)
-                                                                .slice(0, 2);
-                                                            return (
-                                                                <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start', maxWidth: 220 }}>
-                                                                    <span className={`badge ${isDeny ? 'badge-danger' : 'badge-warning'}`}>
-                                                                        {imported.primaryGroupLabel}
-                                                                    </span>
-                                                                    {imported.denyWarning && !isDeny && (
-                                                                        <span style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600 }}>
-                                                                            Deny/Warn: {imported.denyCodes.join(', ') || imported.denyWarning}
-                                                                        </span>
-                                                                    )}
-                                                                    {descList.length > 0 && (
-                                                                        <span style={{ fontSize: 11, color: '#334155', lineHeight: 1.3 }} title={descList.join(' / ')}>
-                                                                            {descList.join(' / ')}
-                                                                        </span>
-                                                                    )}
-                                                                    <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                                                                        {imported.repNo ? `REP ${imported.repNo}` : ''}
-                                                                        {imported.repNo && imported.dataStatus ? ' • ' : ''}
-                                                                        {imported.dataStatus ? `สถานะข้อมูล: ${imported.dataStatus}` : ''}
-                                                                    </span>
-                                                                </div>
-                                                            );
-                                                        })()}
-                                                    </td>
+                                            )}
+                                            <td data-label="ผู้ป่วย / สิทธิ์" className="is-name"><span>{item.patientName}</span><small>{item.fund}</small></td>
+                                            <td data-label="วันที่" className="is-nowrap"><span>{formatThaiShortDate(item.serviceDate)}</span></td>
+                                            <td data-label="CID">{item.has_cid ? <span className="wp-yes">✓</span> : <span className="wp-no">✗</span>}</td>
+                                            <td data-label="Diag" className="is-nowrap">{item.has_diagnosis ? <span className="wp-code">{item.main_diag}</span> : <span className="wp-no">✗</span>}</td>
+                                            <td data-label="ยอดเงิน" className="is-right">
+                                                {item.has_receipt
+                                                    ? <strong>{Number(item.total_price).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                                                    : <span className="wp-no">✗</span>}
+                                            </td>
+                                            <td data-label="Authen Code">
+                                                {isLgoVisit(item) ? (
+                                                    item.approve_code || item.authen_code
+                                                        ? <span className="wp-code">{item.approve_code ?? item.authen_code}</span>
+                                                        : <span className="wp-number" title="สิทธิ LGO ไม่ต้องมี approve code">-</span>
+                                                ) : isOfcOrLgo ? (
+                                                    hasApproveCode(item.approve_code ?? item.authen_code)
+                                                        ? <><span className="wp-code">{item.approve_code ?? item.authen_code}</span><small>Approve code</small></>
+                                                        : <Pill tone="warning">รอ Approve code</Pill>
+                                                ) : item.authen_code ? (
+                                                    <span className="wp-code">{item.authen_code}</span>
+                                                ) : item.an ? (
+                                                    <Pill tone="warning">ยังไม่พบ</Pill>
+                                                ) : item.has_authen ? <span className="wp-yes">✓</span> : <span className="wp-number">-</span>}
+                                            </td>
+                                            <td data-label="ปิดสิทธิ (EP)">
+                                                {item.has_close
+                                                    ? <span className="wp-yes">✓</span>
+                                                    : item.palliative_authen_ready
+                                                        ? <Pill tone="success">Authen ผ่าน</Pill>
+                                                        : isOfcOnly
+                                                            ? <span className="wp-number">ไม่จำเป็น</span>
+                                                            : <span className="wp-no">✗</span>}
+                                            </td>
+                                            <td data-label="สถานะกองทุน" className="is-wide">
+                                                <span>{logic.billingStatusLabel}</span>
+                                                <small className={fundSecondaryText ? (logic.matchedFund ? 'is-success' : 'is-warning') : ''}>{fundSecondaryText || '—'}</small>
+                                                {forceUuc2 && <small className="is-danger">ส่งออกเป็น UUC2 (ไม่ประสงค์เบิก)</small>}
+                                            </td>
+                                            {hasImportedEclaimMeta && (
+                                                <td data-label="ติด C / DENY" className="is-wide">
+                                                    {!imported ? <span className="wp-number">-</span> : <>
+                                                        <Pill tone={isDeny ? 'danger' : 'warning'}>{imported.primaryGroupLabel}</Pill>
+                                                        {imported.denyWarning && !isDeny && <small className="is-danger">Deny/Warn: {imported.denyCodes.join(', ') || imported.denyWarning}</small>}
+                                                        {importedDescriptions && <small>{importedDescriptions}</small>}
+                                                        <small>{[imported.repNo && `REP ${imported.repNo}`, imported.dataStatus && `สถานะข้อมูล: ${imported.dataStatus}`].filter(Boolean).join(' • ')}</small>
+                                                    </>}
+                                                </td>
+                                            )}
+                                            <td data-label="สถานะ FDH" className="is-status">
+                                                <Pill tone={fdhTone}>{fdhStatus || 'ยังไม่พบข้อมูล FDH'}</Pill>
+                                                {item.fdh_error_code && <small className="is-danger">รหัสผิดพลาด: {item.fdh_error_code}</small>}
+                                                {(item.fdh_claim_code || item.fdh_sent_at || item.fdh_updated_at) && (
+                                                    <small>{[item.fdh_claim_code && `Claim: ${item.fdh_claim_code}`, item.fdh_sent_at || item.fdh_updated_at].filter(Boolean).join(' • ')}</small>
                                                 )}
-                                                <td>
-                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-                                                        <span className={`badge ${fdhStatusClass}`}>
-                                                            {fdhStatus || 'ยังไม่พบข้อมูล FDH'}
-                                                        </span>
-                                                        {item.fdh_error_code && (
-                                                            <span style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 700 }}>
-                                                                รหัสผิดพลาด: {item.fdh_error_code}
-                                                            </span>
+                                            </td>
+                                            <td data-label="สถานะส่งออก" className="is-status">
+                                                {isWaitingOfcApprove(item) ? (
+                                                    <Pill tone="warning">รอ Approve code OFC</Pill>
+                                                ) : exportFund !== ALL_SPECIAL_FUNDS && !readyForSelectedFund ? (
+                                                    <><Pill tone="warning">รอแก้เงื่อนไขกองทุน</Pill><small className="is-danger">{exportFund}</small></>
+                                                ) : item.status === 'ready' ? (
+                                                    <Pill tone="success">พร้อมส่ง</Pill>
+                                                ) : item.status === 'pending' ? (
+                                                    <>
+                                                        <Pill tone="warning">{isOfcOnly ? 'รอแก้ไข' : 'รอแก้ไข / รอปิดสิทธิ'}</Pill>
+                                                        <small className="is-danger">ต้องแก้: {item.missing.join(', ')}</small>
+                                                        {item.can_auto_fix && (
+                                                            <button type="button" className="wp-button is-small" onClick={() => handleSingleAutoFix(item.vn)} disabled={fixingVn === item.vn || batchFixing} title="แก้ไขข้อมูล HOSxP อัตโนมัติ">
+                                                                {fixingVn === item.vn ? 'กำลังแก้...' : 'แก้ไข Auto'}
+                                                            </button>
                                                         )}
-                                                        {(item.fdh_claim_code || item.fdh_sent_at || item.fdh_updated_at) && (
-                                                            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                                                                {item.fdh_claim_code ? `Claim: ${item.fdh_claim_code}` : ''}
-                                                                {item.fdh_claim_code && (item.fdh_sent_at || item.fdh_updated_at) ? ' • ' : ''}
-                                                                {item.fdh_sent_at || item.fdh_updated_at || ''}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                </td>
-                                                <td>
-                                                    {isWaitingOfcApprove(item) ? (
-                                                        <span className="badge badge-warning">รอ Approve code OFC</span>
-                                                    ) : exportFund !== ALL_SPECIAL_FUNDS && !readyForSelectedFund ? (
-                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                                            <span className="badge badge-warning">🟡 รอแก้เงื่อนไขกองทุน</span>
-                                                            <div style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600 }}>{exportFund}</div>
-                                                        </div>
-                                                    ) : item.status === 'ready' ? (
-                                                        <span className="badge badge-success">🟢 พร้อมส่ง</span>
-                                                    ) : item.status === 'pending' ? (
-                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                                            <span className="badge badge-warning">{isOfcOnly ? '🟡 รอแก้ไข' : '🟡 รอแก้ไข / รอปิดสิทธิ'}</span>
-                                                            <div style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600, whiteSpace: 'normal', maxWidth: 240 }}>ต้องแก้: {item.missing.join(', ')}</div>
-                                                            {item.can_auto_fix && (
-                                                                <button
-                                                                    type="button"
-                                                                    className="btn btn-primary"
-                                                                    style={{ padding: '2px 8px', fontSize: 11, width: 'fit-content', marginTop: 2, whiteSpace: 'nowrap' }}
-                                                                    onClick={() => handleSingleAutoFix(item.vn)}
-                                                                    disabled={fixingVn === item.vn || batchFixing}
-                                                                    title="แก้ไขข้อมูล HOSxP อัตโนมัติ"
-                                                                >
-                                                                    {fixingVn === item.vn ? '⏳ แก้...' : '⚡ แก้ไข Auto'}
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    ) : (
-                                                        <span className="badge badge-danger">🔴 UUC2 ไม่ประสงค์เบิก</span>
-                                                    )}
-                                                </td>
-                                            </tr>
-                                        )
-                                    })
-                                ) : (
-                                    <tr>
-                                        <td colSpan={(exportProfile === 'fwf-migrants' ? 15 : 14) + (hasImportedEclaimMeta ? 1 : 0)} style={{ textAlign: 'center', padding: '40px 0', opacity: 0.6 }}>
-                                            ไม่พบข้อมูล Visit ในช่วงวันที่เลือก
-                                        </td>
-                                    </tr>
-                                )}
+                                                    </>
+                                                ) : (
+                                                    <Pill tone="danger">UUC2 ไม่ประสงค์เบิก</Pill>
+                                                )}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
+                    {filtered.length === 0 && <div className="wp-empty">ไม่พบข้อมูล Visit ตามช่วงวันที่และตัวกรองที่เลือก</div>}
+                    <Pager {...pager} />
                 </div>
             )}
+
             {!loading && !error && (
-                <div
-                    className="no-print"
-                    role="region"
-                    aria-label="คำสั่งส่งออก OPD"
-                    style={{ position: 'fixed', left: 24, right: 24, bottom: 18, zIndex: 90, padding: '14px 18px', borderRadius: 14, background: 'rgba(255,255,255,.96)', border: '1px solid var(--border)', boxShadow: '0 12px 35px rgba(15,23,42,.18)', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}
-                >
-                    <strong style={{ marginRight: 'auto' }}>
-                        เลือกส่ง {exportVisitCount} VN {selectedVisibleCount === 0 && exportVisitCount > 0 ? '(รายการพร้อมส่งที่มองเห็นทั้งหมด)' : ''}
-                        {waitingApproveRows.length > 0 && <small style={{ display: 'block', color: 'var(--warning)', marginTop: 4 }}>คงคิวรอ Approve code {waitingApproveRows.length} รายการ</small>}
+                <div className="wp-submit no-print" role="region" aria-label="คำสั่งส่งออก OPD">
+                    <strong>
+                        เลือกส่ง {exportVisitCount.toLocaleString()} VN{batchCount > 1 && ` · ${batchCount} ชุด`}
+                        {selectedVisibleCount === 0 && exportVisitCount > 0 && <small>ทุกรายการที่พร้อมส่งตามตัวกรอง (รวมทุกหน้า)</small>}
+                        {waitingApproveRows.length > 0 && <small>คงคิวรอ Approve code {waitingApproveRows.length} รายการ</small>}
                     </strong>
-                    <label style={{ display: 'flex', gap: 7, alignItems: 'center', fontSize: 13, cursor: 'pointer' }} title="เปิดเพื่อเลือกรายการที่เคยส่งสำเร็จหรือมีสถานะ FDH แล้ว">
+                    <label className="wp-check" title="เปิดเพื่อเลือกรายการที่เคยส่งสำเร็จหรือมีสถานะ FDH แล้ว">
                         <input
                             type="checkbox"
                             checked={confirmResend}
@@ -1830,22 +1396,7 @@ export const FDHCheckerPage: React.FC = () => {
                         />
                         ยืนยันส่งซ้ำ
                     </label>
-                    <label
-                        style={{
-                            display: 'flex',
-                            gap: 6,
-                            alignItems: 'center',
-                            fontSize: 13,
-                            cursor: 'pointer',
-                            background: forceUuc2 ? '#fef2f2' : '#f8fafc',
-                            color: forceUuc2 ? '#b91c1c' : '#334155',
-                            fontWeight: forceUuc2 ? 700 : 500,
-                            padding: '5px 10px',
-                            borderRadius: 6,
-                            border: `1px solid ${forceUuc2 ? '#fca5a5' : '#cbd5e1'}`,
-                        }}
-                        title="บังคับค่า UUC = 2 (ไม่ประสงค์เบิก) ในแฟ้ม OPD ทุก Visit ที่ส่งออกหรือตรวจสอบ"
-                    >
+                    <label className={`wp-check${forceUuc2 ? ' is-on' : ''}`} title="บังคับค่า UUC = 2 (ไม่ประสงค์เบิก) ในแฟ้ม OPD ทุก Visit ที่ส่งออกหรือตรวจสอบ">
                         <input
                             type="checkbox"
                             checked={forceUuc2}
@@ -1854,36 +1405,27 @@ export const FDHCheckerPage: React.FC = () => {
                                 setPreviewValidation(null);
                             }}
                         />
-                        🚫 ส่งเป็น UUC2 (ไม่ประสงค์เบิก)
+                        ส่งเป็น UUC2 (ไม่ประสงค์เบิก)
                     </label>
-                    <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, cursor: 'pointer', background: '#f1f5f9', padding: '5px 10px', borderRadius: 6, border: '1px solid #cbd5e1' }} title="แบ่งเป็น Batch ย่อยชุดละไม่เกิน 500 รายการ เพื่อไม่ให้ขนาดไฟล์เกิน 50 MB ตามกฎของระบบ FDH">
-                        <input
-                            type="checkbox"
-                            checked={autoSplitBatches}
-                            onChange={(event) => setAutoSplitBatches(event.target.checked)}
-                        />
-                        <span>
-                            <strong>แบ่งชุดอัตโนมัติ (≤500)</strong>
-                            {exportVisitCount > 500 && autoSplitBatches && (
-                                <span className="badge badge-info" style={{ marginLeft: 6, fontSize: 11 }}>
-                                    {Math.ceil(exportVisitCount / 500)} Batches
-                                </span>
-                            )}
-                        </span>
+                    <label className="wp-check" title="แบ่งเป็นชุดย่อยชุดละไม่เกิน 500 รายการ เพื่อไม่ให้ขนาดไฟล์เกิน 50 MB ตามกฎของระบบ FDH">
+                        <input type="checkbox" checked={autoSplitBatches} onChange={(event) => setAutoSplitBatches(event.target.checked)} />
+                        แบ่งชุดละ 500
                     </label>
-                    <button className="btn btn-secondary" type="button" onClick={handlePreviewData} disabled={isLoadingPreview || exportVisitCount === 0}>
-                        {isLoadingPreview ? '⏳ กำลังตรวจ...' : (forceUuc2 ? '🔎 ตรวจข้อมูลก่อนส่ง (UUC2)' : '🔎 ตรวจข้อมูลก่อนส่ง (Preflight)')}
-                    </button>
-                    <button className="btn btn-warning" type="button" onClick={handleExportZip} disabled={exporting || exportVisitCount === 0}>
-                        {exporting
-                            ? 'กำลังสร้าง ZIP...'
-                            : (exportVisitCount > 500 && autoSplitBatches
-                                ? `📦 ดาวน์โหลด (${Math.ceil(exportVisitCount / 500)} Batches)${forceUuc2 ? ' (UUC2)' : ''}`
-                                : (forceUuc2 ? '📦 ดาวน์โหลด 16 แฟ้ม (UUC2)' : '📦 ดาวน์โหลด 16 แฟ้ม'))}
-                    </button>
-                    <button className={`btn ${forceUuc2 ? 'btn-danger' : 'btn-success'}`} type="button" onClick={handleSubmitFdhApi} disabled={submitting || exportVisitCount === 0}>
-                        {submitting ? 'กำลังส่ง...' : (forceUuc2 ? '🚀 ส่ง FDH API (UUC2)' : '🚀 ส่ง FDH API')}
-                    </button>
+                    <label className="wp-check" title="ใส่ชื่อฟิลด์ในแถวแรกของไฟล์ TXT">
+                        <input type="checkbox" checked={exportWithHeader} onChange={(event) => setExportWithHeader(event.target.checked)} />
+                        มีหัวคอลัมน์ใน TXT
+                    </label>
+                    <div className="wp-actions">
+                        <button className="wp-button" type="button" onClick={handlePreviewData} disabled={isLoadingPreview || exportVisitCount === 0}>
+                            {isLoadingPreview ? 'กำลังตรวจ...' : 'ตรวจก่อนส่ง (Preflight)'}
+                        </button>
+                        <button className="wp-button" type="button" onClick={handleExportZip} disabled={exporting || exportVisitCount === 0}>
+                            {exporting ? 'กำลังสร้าง ZIP...' : `ดาวน์โหลด 16 แฟ้ม${forceUuc2 ? ' (UUC2)' : ''}`}
+                        </button>
+                        <button className={`wp-button ${forceUuc2 ? 'is-danger' : 'is-primary'}`} type="button" onClick={handleSubmitFdhApi} disabled={submitting || exportVisitCount === 0}>
+                            {submitting ? 'กำลังส่ง...' : `ส่ง FDH${forceUuc2 ? ' (UUC2)' : ''}`}
+                        </button>
+                    </div>
                 </div>
             )}
             <FDHPreviewModal

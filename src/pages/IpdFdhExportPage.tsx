@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
+import { CountTabs, DateRangePicker, Field, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
+import { usePager } from '../hooks/usePager';
+import { formatThaiShortDate } from '../utils/thaiDate';
 import { FDHPreviewModal } from '../components/FDHPreviewModal';
 import { formatLocalDateInput, formatLocalDateStamp } from '../utils/dateUtils';
 import { isFailedFdhSubmission, isMissingFdhStatus } from '../utils/fdhClaimProgress';
@@ -103,6 +106,7 @@ export const IpdFdhExportPage: React.FC = () => {
   const [error, setError] = useState('');
   const [startDate, setStartDate] = useState(incoming?.startDate || firstDayOfCurrentMonth());
   const [endDate, setEndDate] = useState(incoming?.endDate || formatLocalDateInput());
+  const [loadedRange, setLoadedRange] = useState<{ startDate: string; endDate: string } | null>(null);
   const [search, setSearch] = useState('');
   const [readinessFilter, setReadinessFilter] = useState<ReadinessFilter>('all');
   const [auditFilter, setAuditFilter] = useState<AuditStatus | 'all'>('all');
@@ -157,6 +161,7 @@ export const IpdFdhExportPage: React.FC = () => {
       const payload = await response.json();
       if (!response.ok || !payload.success) throw new Error(payload.error || 'โหลดรายการ IPD ไม่สำเร็จ');
       setRows(Array.isArray(payload.data) ? payload.data : []);
+      setLoadedRange({ startDate: activeStart, endDate: activeEnd });
     } catch (loadError) {
       setRows([]);
       setError(loadError instanceof Error ? loadError.message : 'โหลดรายการ IPD ไม่สำเร็จ');
@@ -363,111 +368,181 @@ export const IpdFdhExportPage: React.FC = () => {
   const authenFoundCount = authenRequiredRows.filter((row) => String(row.authen_code || '').trim()).length;
   const authenMissingCount = authenRequiredRows.length - authenFoundCount;
 
-  return (
-    <div className="page-container">
-      <div className="page-header">
-        <h1 className="page-title">📤 ส่งออกผู้ป่วยใน (IPD 16 แฟ้ม)</h1>
-        <p className="page-subtitle">คัดเลือกด้วย AN ตรวจ Pre-audit/Preflight และส่ง FDH แยกจากรายการ OPD</p>
-      </div>
-      {targetAns.length > 0 && <div className="card" style={{ padding: 16, marginBottom: 16 }}>
-        <strong>คัดเฉพาะ {targetAns.length} AN {incoming?.contextLabel ? `จาก STM 0: ${incoming.contextLabel}` : 'จากไฟล์ Excel / นำเข้า'}</strong>
-        <p>แสดงเฉพาะผู้ป่วยในที่ตรงกับรายชื่อ AN ที่นำเข้าหรือส่งต่อมา</p>
-        <button className="btn btn-secondary" onClick={() => { setTargetAns([]); setSelectedAns([]); setConfirmResend(false); void loadRows(); }}>ยกเลิกขอบเขตและดูทั้งหมด</button>
-      </div>}
+  const pager = usePager(filteredRows, [startDate, endDate, search, readinessFilter, auditFilter, fdhStatusFilter, targetAns.length].join('|'));
+  const isStaleRange = Boolean(loadedRange) && (loadedRange?.startDate !== startDate || loadedRange?.endDate !== endDate);
 
-      <div className="card" style={{ marginBottom: 16 }}>
-        <div className="card-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, alignItems: 'end' }}>
-          <div className="form-group"><label className="form-label">ค้นหา AN / HN / ชื่อ</label><input className="form-control" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
-          <div className="form-group"><label className="form-label">วันที่เริ่ม</label><input type="date" className="form-control" value={startDate} onChange={(event) => setStartDate(event.target.value)} /></div>
-          <div className="form-group"><label className="form-label">วันที่สิ้นสุด</label><input type="date" className="form-control" value={endDate} onChange={(event) => setEndDate(event.target.value)} /></div>
-          <div className="form-group"><label className="form-label">ความพร้อม</label><select className="form-control" value={readinessFilter} onChange={(event) => setReadinessFilter(event.target.value as ReadinessFilter)}><option value="all">ทั้งหมด</option><option value="ready">พร้อมส่ง</option><option value="pending">รอแก้ไข</option><option value="waiting-approve">รอ Approve code OFC</option></select></div>
-          <div className="form-group"><label className="form-label">IPD Pre-audit</label><select className="form-control" value={auditFilter} onChange={(event) => setAuditFilter(event.target.value as AuditStatus | 'all')}><option value="all">ทุกผลตรวจ</option><option value="risk">พบความเสี่ยง</option><option value="review">ต้องทบทวน</option><option value="clear">ผ่านอัตโนมัติ</option></select></div>
-          <div className="form-group"><label className="form-label">สถานะ FDH</label><select className="form-control" value={fdhStatusFilter} onChange={(event) => setFdhStatusFilter(event.target.value as FdhStatusFilter)}><option value="all">ทั้งหมด</option><option value="not-submitted">ยังไม่ส่ง</option><option value="failed">ส่งไม่ผ่าน</option><option value="submitted">เคยส่งแล้ว</option></select></div>
-          <button className="btn btn-primary" type="button" onClick={() => void loadRows()} disabled={loading}>{loading ? 'กำลังประมวลผล...' : '🔄 ดึงข้อมูลใหม่'}</button>
-          <button className="btn btn-secondary" type="button" onClick={() => void loadRows(true)} disabled={loading || authenSyncing}>{authenSyncing ? 'กำลังตรวจ Authen...' : '🪪 ตรวจ Authen API ใหม่'}</button>
-          <label
-            className="btn btn-secondary"
-            style={{
-              height: 'fit-content',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              cursor: 'pointer',
-              margin: 0,
-              background: '#f8fafc',
-              border: '1px solid #cbd5e1',
-              color: '#0f172a',
-              fontWeight: 600,
-            }}
-            title="นำเข้าไฟล์ Excel จากหน้า Data Sheet 0 หรือไฟล์รายการ AN เพื่อเลือกส่งออกเฉพาะรายที่มีใน Excel"
-          >
-            📥 นำเข้า Excel เพื่อส่งออก
-            <input
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              style={{ display: 'none' }}
-              onChange={(e) => void handleExcelImportAns(e)}
-            />
-          </label>
+  return (
+    <div className="page-container wp">
+      <WorkHead title="ส่งออกผู้ป่วยใน (IPD 16 แฟ้ม)" subtitle="เลือก AN ที่พร้อมส่ง ตรวจข้อมูล แล้วดาวน์โหลดหรือส่ง FDH" />
+
+      {targetAns.length > 0 && (
+        <Notice
+          title={`คัดเฉพาะ ${targetAns.length} AN ${incoming?.contextLabel ? `จาก STM 0: ${incoming.contextLabel}` : 'จากไฟล์ Excel / นำเข้า'}`}
+          detail="แสดงเฉพาะผู้ป่วยในที่ตรงกับรายชื่อ AN ที่นำเข้าหรือส่งต่อมา"
+          actions={<button type="button" className="wp-button is-small" onClick={() => { setTargetAns([]); setSelectedAns([]); setConfirmResend(false); void loadRows(); }}>ยกเลิกขอบเขตและดูทั้งหมด</button>}
+        />
+      )}
+      {waitingApproveRows.length > 0 && (
+        <Notice
+          tone="warning"
+          title={`OFC รอ Approve code ${waitingApproveRows.length} AN ในช่วงวันที่เลือก`}
+          detail="ยังคงอยู่ในคิวและไม่ถูกส่งออกจนกว่าจะนำเข้าและบันทึกรหัส"
+          actions={<>
+            <button type="button" className="wp-button is-small" onClick={() => { setReadinessFilter('waiting-approve'); setFdhStatusFilter('all'); setAuditFilter('all'); setSearch(''); setSelectedAns([]); }}>ดูรายการรอ Approve</button>
+            <button type="button" className="wp-button is-small" onClick={() => window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'ktbApproveCode' } }))}>นำเข้า Approve code</button>
+          </>}
+        />
+      )}
+
+      <div className="wp-panel">
+        <div className="wp-toolbar">
+          <DateRangePicker startDate={startDate} endDate={endDate} onChange={(range) => { setStartDate(range.startDate); setEndDate(range.endDate); }} />
+          <div className="wp-actions">
+            <button type="button" className="wp-button is-primary" onClick={() => void loadRows()} disabled={loading}>{loading ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูล'}</button>
+            <button type="button" className="wp-button" onClick={() => void loadRows(true)} disabled={loading || authenSyncing}>{authenSyncing ? 'กำลังตรวจ Authen...' : 'ตรวจ Authen ใหม่'}</button>
+            <label className="wp-button" title="นำเข้าไฟล์ Excel จากหน้า Data Sheet 0 หรือไฟล์รายการ AN เพื่อเลือกส่งออกเฉพาะรายที่มีใน Excel">
+              นำเข้า Excel
+              <input type="file" accept=".xlsx,.xls,.csv" onChange={(event) => void handleExcelImportAns(event)} />
+            </label>
+          </div>
+        </div>
+        <div className="wp-filters">
+          <Field label="ค้นหา AN / HN / ชื่อ / สิทธิ / PDx">
+            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+          </Field>
+          <Field label="IPD Pre-audit">
+            <select value={auditFilter} onChange={(event) => setAuditFilter(event.target.value as AuditStatus | 'all')}>
+              <option value="all">ทุกผลตรวจ</option>
+              <option value="risk">พบความเสี่ยง</option>
+              <option value="review">ต้องทบทวน</option>
+              <option value="clear">ผ่านอัตโนมัติ</option>
+            </select>
+          </Field>
+          <Field label="สถานะ FDH">
+            <select value={fdhStatusFilter} onChange={(event) => setFdhStatusFilter(event.target.value as FdhStatusFilter)}>
+              <option value="all">ทั้งหมด ({rows.length.toLocaleString()})</option>
+              <option value="not-submitted">ยังไม่ส่ง ({notSubmittedCount.toLocaleString()})</option>
+              <option value="failed">ส่งไม่ผ่าน ({failedCount.toLocaleString()})</option>
+              <option value="submitted">เคยส่งแล้ว ({submittedCount.toLocaleString()})</option>
+            </select>
+          </Field>
         </div>
       </div>
 
-      {(authenSyncing || authenNotice) && <div className={`alert ${authenNotice?.type === 'warning' ? 'alert-warning' : 'alert-info'}`} style={{ marginBottom: 16 }}><span>{authenSyncing ? '⏳ กำลังตรวจสอบและนำเข้า Authen Code ของผู้ป่วยในจาก NHSO API...' : authenNotice?.text}</span></div>}
-      {waitingApproveRows.length > 0 && <div className="alert alert-warning" role="status" style={{ marginBottom: 16 }}>
-        <strong>OFC รอ Approve code {waitingApproveRows.length} AN ในช่วงวันที่เลือก</strong>
-        <p>ยังคงอยู่ในคิวและไม่ถูกส่งออกจนกว่าจะนำเข้าและบันทึกรหัส</p>
-        <button className="btn btn-warning" type="button" onClick={() => { setReadinessFilter('waiting-approve'); setFdhStatusFilter('all'); setAuditFilter('all'); setSearch(''); setSelectedAns([]); }}>ดูรายการรอ Approve</button>
-        <button className="btn btn-secondary" type="button" onClick={() => window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'ktbApproveCode' } }))}>นำเข้า Approve code</button>
-      </div>}
-      {error && <div className="alert alert-danger" style={{ marginBottom: 16 }}>{error}</div>}
+      {isStaleRange && !loading && (
+        <Notice
+          tone="warning"
+          title="เปลี่ยนวันที่แล้ว แต่ยังไม่ได้ดึงข้อมูล"
+          detail={`รายการด้านล่างยังเป็นของ ${formatThaiShortDate(loadedRange?.startDate)} ถึง ${formatThaiShortDate(loadedRange?.endDate)}`}
+        />
+      )}
+      {(authenSyncing || authenNotice) && (
+        <Notice tone={authenNotice?.type === 'warning' ? 'warning' : 'info'} title={authenSyncing ? 'กำลังตรวจสอบและนำเข้า Authen Code ของผู้ป่วยในจาก NHSO API...' : authenNotice?.text} />
+      )}
+      {error && <Notice tone="danger" title="ดึงข้อมูลไม่สำเร็จ" detail={error} />}
 
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        <span className="badge badge-primary">IPD จำหน่ายแล้ว {rows.length}</span>
-        <span className="badge badge-success">พร้อมส่ง {readyCount}</span>
-        <span className="badge badge-warning">รอแก้ไข {rows.length - readyCount}</span>
-        <span className="badge badge-info">ยังไม่ส่ง {notSubmittedCount}</span>
-        <span className="badge badge-danger">ส่งไม่ผ่าน {failedCount}</span>
-        <span className="badge">เคยส่งแล้ว {submittedCount}</span>
-        <span className="badge badge-success">มี Authen {authenFoundCount}</span>
-        <span className="badge badge-warning">ไม่มี Authen {authenMissingCount}</span>
-      </div>
-
-      <div className="card" style={{ marginBottom: 110, overflow: 'hidden' }}>
-        {loading ? <div className="loading-container"><div className="spinner" /><span>กำลังโหลดและประมวลผล IPD Pre-audit...</span></div> : (
-          <div className="modal-table-wrap">
-            <table className="data-table">
-              <thead><tr><th style={{ width: 44, textAlign: 'center' }}><input type="checkbox" checked={allVisibleSelected} onChange={(event) => toggleAll(event.target.checked)} /></th><th>AN / HN</th><th>ผู้ป่วย</th><th>Admit / D/C</th><th>สิทธิ / Ward</th><th>Authen Code</th><th>PDx / DRG</th><th>IPD Pre-audit</th><th>สถานะ FDH</th><th>ความพร้อม</th><th style={{ textAlign: 'right' }}>ค่าใช้จ่าย</th></tr></thead>
-              <tbody>
-                {filteredRows.map((row) => {
-                  const selectable = isSelectable(row);
-                  const audit = row.pre_audit;
-                  return <tr key={row.an} style={{ opacity: selectable ? 1 : 0.72 }}>
-                    <td style={{ textAlign: 'center' }}><input type="checkbox" checked={selectedAns.includes(row.an)} disabled={!selectable} onChange={() => toggleRow(row.an)} /></td>
-                    <td><strong style={{ color: 'var(--primary)' }}>{row.an}</strong><br /><small>HN {row.hn}</small></td>
-                    <td>{row.patientName}<br /><small>LOS {row.los ?? '-'} วัน</small></td>
-                    <td>{row.admDate || '-'}<br /><small>D/C {row.dchdate || '-'}</small></td>
-                    <td>{row.pttype || row.hipdata_code || '-'}<br /><small>{row.ward || '-'}</small></td>
-                    <td>{row.authen_code ? <><span className="badge badge-success">พบแล้ว</span><div style={{ marginTop: 4, fontWeight: 700 }}>{row.authen_code}</div><small>{row.authen_datetime || row.authen_source || ''}</small></> : <span className={`badge ${['UCS', 'LGO', 'WEL'].includes(String(row.hipdata_code || '').trim().toUpperCase()) ? 'badge-danger' : 'badge-secondary'}`}>{['UCS', 'LGO', 'WEL'].includes(String(row.hipdata_code || '').trim().toUpperCase()) ? 'ยังไม่พบ' : 'ไม่ต้องตรวจ'}</span>}</td>
-                    <td><strong>{row.pdx || '-'}</strong><br /><small>DRG {row.drg || '-'} · RW {row.rw || '-'}</small></td>
-                    <td><span className={`badge ${audit?.status === 'risk' ? 'badge-danger' : audit?.status === 'review' ? 'badge-warning' : 'badge-success'}`}>{audit?.status === 'risk' ? `เสี่ยง ${audit.riskCount}` : audit?.status === 'review' ? `ทบทวน ${audit.reviewCount}` : 'ผ่านอัตโนมัติ'}</span>{audit?.findings?.length ? <details style={{ marginTop: 5, maxWidth: 290 }}><summary style={{ cursor: 'pointer', fontSize: 11 }}>{audit.findings.map((finding) => finding.code).join(', ')}</summary>{audit.findings.map((finding, index) => <div key={`${finding.code}-${index}`} style={{ fontSize: 11, marginTop: 4, color: finding.severity === 'risk' ? '#b91c1c' : '#92400e' }}><strong>{finding.code}</strong>: {finding.message}</div>)}</details> : null}</td>
-                    <td><span className={`badge ${isFailedFdhSubmission(row) ? 'badge-danger' : hasFdhSubmission(row) ? 'badge-info' : 'badge-warning'}`}>{fdhLabel(row)}</span>{row.fdh_error_code ? <div style={{ color: 'var(--danger)', fontSize: 11, marginTop: 4 }}>{row.fdh_error_code}</div> : null}</td>
-                    <td>{row.export_ready ? <span className="badge badge-success">พร้อมส่ง</span> : <span className="badge badge-warning">รอแก้ไข</span>}<div style={{ fontSize: 11, color: 'var(--danger)', marginTop: 4 }}>{row.export_issues?.join(' · ')}</div></td>
-                    <td style={{ textAlign: 'right', fontWeight: 700 }}>{money(row.totalPrice)}</td>
-                  </tr>;
-                })}
-                {filteredRows.length === 0 && <tr><td colSpan={11} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>ไม่พบรายการตามเงื่อนไข</td></tr>}
-              </tbody>
-            </table>
-          </div>
+      <div className="wp-panel">
+        {loading ? (
+          <div className="loading-container"><div className="spinner" /><span>กำลังโหลดและประมวลผล IPD Pre-audit...</span></div>
+        ) : (
+          <>
+            <CountTabs
+              label="ความพร้อม"
+              value={readinessFilter}
+              onChange={setReadinessFilter}
+              items={[
+                { key: 'all', label: 'จำหน่ายแล้ว', count: rows.length },
+                { key: 'ready', label: 'พร้อมส่ง', count: readyCount },
+                { key: 'pending', label: 'รอแก้ไข', count: rows.length - readyCount, tone: 'warning' },
+                { key: 'waiting-approve', label: 'รอ Approve code', count: waitingApproveRows.length, tone: 'warning' },
+              ]}
+            />
+            <div className="wp-listbar">
+              <div>แสดง <strong>{filteredRows.length.toLocaleString()}</strong> จาก <strong>{rows.length.toLocaleString()}</strong> AN</div>
+              <div className="wp-facts">
+                <span>มี Authen <strong>{authenFoundCount.toLocaleString()}</strong></span>
+                <span>ไม่มี Authen <strong>{authenMissingCount.toLocaleString()}</strong></span>
+              </div>
+            </div>
+            <div className="wp-table-wrap">
+              <table className="wp-table">
+                <thead>
+                  <tr>
+                    <th><input type="checkbox" aria-label="เลือกทั้งหมด" checked={allVisibleSelected} onChange={(event) => toggleAll(event.target.checked)} /></th>
+                    <th>AN / HN</th>
+                    <th>ผู้ป่วย / สิทธิ</th>
+                    <th>Admit / D/C</th>
+                    <th>Authen Code</th>
+                    <th>PDx / DRG</th>
+                    <th>Pre-audit</th>
+                    <th>สถานะ FDH</th>
+                    <th>ความพร้อม</th>
+                    <th className="is-right">ค่าใช้จ่าย</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pager.pageRows.map((row) => {
+                    const selectable = isSelectable(row);
+                    const audit = row.pre_audit;
+                    const needsAuthen = ['UCS', 'LGO', 'WEL'].includes(String(row.hipdata_code || '').trim().toUpperCase());
+                    return (
+                      <tr key={row.an} className={selectedAns.includes(row.an) ? 'is-selected' : ''}>
+                        <td data-label="เลือก"><input type="checkbox" aria-label={`เลือก AN ${row.an}`} checked={selectedAns.includes(row.an)} disabled={!selectable} onChange={() => toggleRow(row.an)} /></td>
+                        <td data-label="AN / HN" className="is-nowrap"><span className="wp-code">{row.an}</span><small>HN {row.hn}</small></td>
+                        <td data-label="ผู้ป่วย / สิทธิ" className="is-name"><span>{row.patientName}</span><small>{row.pttype || row.hipdata_code || '-'} · {row.ward || '-'}</small></td>
+                        <td data-label="Admit / D/C" className="is-nowrap"><span>{formatThaiShortDate(row.admDate)}</span><small>D/C {formatThaiShortDate(row.dchdate)} · {row.los ?? '-'} วัน</small></td>
+                        <td data-label="Authen Code">
+                          {row.authen_code
+                            ? <><span className="wp-code">{row.authen_code}</span><small>{row.authen_datetime || row.authen_source || ''}</small></>
+                            : needsAuthen ? <Pill tone="danger">ยังไม่พบ</Pill> : <span className="wp-number">ไม่ต้องตรวจ</span>}
+                        </td>
+                        <td data-label="PDx / DRG"><span className="wp-code">{row.pdx || '-'}</span><small>DRG {row.drg || '-'} · RW {row.rw || '-'}</small></td>
+                        <td data-label="Pre-audit" className="is-wide">
+                          <Pill tone={audit?.status === 'risk' ? 'danger' : audit?.status === 'review' ? 'warning' : 'success'}>
+                            {audit?.status === 'risk' ? `เสี่ยง ${audit.riskCount}` : audit?.status === 'review' ? `ทบทวน ${audit.reviewCount}` : 'ผ่านอัตโนมัติ'}
+                          </Pill>
+                          {audit?.findings?.length ? (
+                            <details>
+                              <summary>{audit.findings.map((finding) => finding.code).join(', ')}</summary>
+                              <div>{audit.findings.map((finding, index) => <span key={`${finding.code}-${index}`}><strong className={finding.severity === 'risk' ? 'wp-no' : ''}>{finding.code}</strong>: {finding.message}</span>)}</div>
+                            </details>
+                          ) : null}
+                        </td>
+                        <td data-label="สถานะ FDH" className="is-status">
+                          <Pill tone={isFailedFdhSubmission(row) ? 'danger' : hasFdhSubmission(row) ? 'info' : 'neutral'}>{fdhLabel(row)}</Pill>
+                          {row.fdh_error_code ? <small className="is-danger">{row.fdh_error_code}</small> : null}
+                        </td>
+                        <td data-label="ความพร้อม">
+                          <Pill tone={row.export_ready ? 'success' : 'warning'}>{row.export_ready ? 'พร้อมส่ง' : 'รอแก้ไข'}</Pill>
+                          {row.export_issues?.length ? <small className="is-danger">{row.export_issues.join(' · ')}</small> : null}
+                        </td>
+                        <td data-label="ค่าใช้จ่าย" className="is-right"><strong>{money(row.totalPrice)}</strong></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {filteredRows.length === 0 && <div className="wp-empty">ไม่พบรายการตามเงื่อนไข</div>}
+            <Pager {...pager} />
+          </>
         )}
       </div>
 
-      <div style={{ position: 'fixed', left: 24, right: 24, bottom: 18, zIndex: 90, padding: '14px 18px', borderRadius: 14, background: 'rgba(255,255,255,.96)', border: '1px solid var(--border)', boxShadow: '0 12px 35px rgba(15,23,42,.18)', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <strong style={{ marginRight: 'auto' }}>เลือกส่ง {exportRows.length} AN {selectedRows.length === 0 && exportRows.length > 0 ? '(รายการพร้อมส่งที่มองเห็นทั้งหมด)' : ''}</strong>
-        <label style={{ display: 'flex', gap: 7, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={confirmResend} onChange={(event) => { setConfirmResend(event.target.checked); setSelectedAns([]); }} /> ยืนยันให้เลือกและส่งรายการที่เคยส่งซ้ำ</label>
-        <button className="btn btn-secondary" type="button" onClick={preview} disabled={previewing || exportRows.length === 0}>{previewing ? 'กำลังตรวจ...' : '🔎 Preview / Preflight'}</button>
-        <button className="btn btn-warning" type="button" onClick={downloadZip} disabled={exporting || exportRows.length === 0}>{exporting ? 'กำลังสร้าง ZIP...' : '📦 ดาวน์โหลด 16 แฟ้ม'}</button>
-        <button className="btn btn-success" type="button" onClick={submit} disabled={submitting || exportRows.length === 0}>{submitting ? 'กำลังส่ง...' : '🚀 ส่ง FDH API'}</button>
+      <div className="wp-submit no-print" role="region" aria-label="คำสั่งส่งออก IPD">
+        <strong>
+          เลือกส่ง {exportRows.length.toLocaleString()} AN
+          {selectedRows.length === 0 && exportRows.length > 0 && <small>ทุกรายการที่พร้อมส่งตามตัวกรอง (รวมทุกหน้า)</small>}
+        </strong>
+        <label className="wp-check" title="เปิดเพื่อเลือกและส่งรายการที่เคยส่งแล้ว">
+          <input type="checkbox" checked={confirmResend} onChange={(event) => { setConfirmResend(event.target.checked); setSelectedAns([]); }} />
+          ยืนยันส่งซ้ำ
+        </label>
+        <div className="wp-actions">
+          <button type="button" className="wp-button" onClick={preview} disabled={previewing || exportRows.length === 0}>{previewing ? 'กำลังตรวจ...' : 'ตรวจก่อนส่ง (Preflight)'}</button>
+          <button type="button" className="wp-button" onClick={downloadZip} disabled={exporting || exportRows.length === 0}>{exporting ? 'กำลังสร้าง ZIP...' : 'ดาวน์โหลด 16 แฟ้ม'}</button>
+          <button type="button" className="wp-button is-primary" onClick={submit} disabled={submitting || exportRows.length === 0}>{submitting ? 'กำลังส่ง...' : 'ส่ง FDH'}</button>
+        </div>
       </div>
 
       <FDHPreviewModal isOpen={previewOpen} onClose={() => setPreviewOpen(false)} data={previewData} validation={validation} onDownload={downloadZip} isDownloading={exporting} onSubmit={submit} isSubmitting={submitting} />

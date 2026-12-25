@@ -719,7 +719,19 @@ export interface ParsedFdhTrackResult {
   actAmt: number | null;
   settleAt: string;
   errorCode: string;
+  rejectReasons: string[];
 }
+
+const readFdhRejectList = (value: unknown) => {
+  const entries = (Array.isArray(value) ? value : [])
+    .map((item) => (item && typeof item === 'object' ? item : { code: item }) as Record<string, unknown>)
+    .map((item) => ({ code: String(item.code ?? '').trim(), description: String(item.description ?? '').trim() }))
+    .filter((item) => item.code || item.description);
+  return {
+    codes: [...new Set(entries.map((item) => item.code).filter(Boolean))],
+    reasons: [...new Set(entries.map((item) => [item.code, item.description].filter(Boolean).join(' ')))],
+  };
+};
 
 export const parseFdhTrackResponse = (payload: unknown, httpStatus: number): ParsedFdhTrackResult => {
   const record = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
@@ -731,8 +743,15 @@ export const parseFdhTrackResponse = (payload: unknown, httpStatus: number): Par
       : [];
   const dataItem = (dataArr[dataArr.length - 1] || {}) as Record<string, unknown>;
 
-  if (httpStatus >= 400 && httpStatus !== 404) {
-    const errorMessage = String(record.message_th || record.message || record.error || `HTTP ${httpStatus}`).trim();
+  // FDH อาจตอบ HTTP 200 แต่ระบุข้อผิดพลาดไว้ในเนื้อหา และ gateway อาจตอบ 200/404 เป็นหน้าเว็บ
+  // ทั้งสองแบบไม่ใช่คำตอบว่า "ไม่พบเคส" จึงห้ามนำไปทับสถานะเดิม
+  const bodyStatus = Number(record.status);
+  const effectiveStatus = httpStatus < 400 && bodyStatus >= 400 ? bodyStatus : httpStatus;
+  const isReadable = dataArr.length > 0 || ['status', 'message', 'message_th'].some((key) => record[key] != null);
+
+  if ((effectiveStatus >= 400 && effectiveStatus !== 404) || !isReadable) {
+    const fallback = isReadable ? `HTTP ${effectiveStatus}` : `FDH ตอบกลับในรูปแบบที่อ่านไม่ได้ (HTTP ${httpStatus})`;
+    const errorMessage = String(record.message_th || record.message || record.error || fallback).trim();
     return {
       isError: true,
       found: false,
@@ -742,13 +761,14 @@ export const parseFdhTrackResponse = (payload: unknown, httpStatus: number): Par
       actAmt: null,
       settleAt: '',
       errorCode: String(record.error || '').trim(),
+      rejectReasons: [],
     };
   }
 
   const itemStatus = String(dataItem.status_message_th ?? dataItem.status ?? dataItem.process_status ?? '').trim();
   const topMsg = String(record.message_th ?? record.message ?? '').trim();
   const notFound =
-    httpStatus === 404 ||
+    effectiveStatus === 404 ||
     (dataArr.length === 0 && !itemStatus) ||
     /not found|ไม่พบข้อมูล/i.test(`${itemStatus} ${topMsg}`);
 
@@ -762,9 +782,11 @@ export const parseFdhTrackResponse = (payload: unknown, httpStatus: number): Par
       actAmt: null,
       settleAt: '',
       errorCode: '',
+      rejectReasons: [],
     };
   }
 
+  const rejects = readFdhRejectList(dataItem.reject_list);
   const parsedAmt = dataItem.act_amt != null && String(dataItem.act_amt).trim() !== '' ? Number(dataItem.act_amt) : null;
   return {
     isError: false,
@@ -774,6 +796,7 @@ export const parseFdhTrackResponse = (payload: unknown, httpStatus: number): Par
     stmPeriod: String(dataItem.stm_period ?? '').trim(),
     actAmt: parsedAmt != null && Number.isFinite(parsedAmt) ? parsedAmt : null,
     settleAt: String(dataItem.settle_at ?? '').trim(),
-    errorCode: String(dataItem.error_code ?? dataItem.errorcode ?? '').trim(),
+    errorCode: String(dataItem.error_code ?? dataItem.errorcode ?? rejects.codes.join(',')).trim(),
+    rejectReasons: rejects.reasons,
   };
 };

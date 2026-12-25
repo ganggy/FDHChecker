@@ -7259,7 +7259,7 @@ app.post('/api/fdh/import-status-by-date', async (req, res) => {
 
 const fdhAccessTokenCache = new Map<string, { token: string; expiresAt: number }>();
 
-const getCachedFdhAccessToken = async (fdhConfig: Record<string, unknown>): Promise<string> => {
+const getCachedFdhAccessToken = async (fdhConfig: Record<string, unknown>, forceRenew = false): Promise<string> => {
   const tokenUrl = String(fdhConfig.tokenUrl || '').trim();
   const username = String(fdhConfig.username || '').trim();
   const password = String(fdhConfig.password || '');
@@ -7267,7 +7267,7 @@ const getCachedFdhAccessToken = async (fdhConfig: Record<string, unknown>): Prom
   const passDigest = crypto.createHash('sha256').update(password, 'utf8').digest('hex').slice(0, 16);
   const cacheKey = `${tokenUrl}|${username}|${hospitalCode}|${passDigest}`;
   const cached = fdhAccessTokenCache.get(cacheKey);
-  if (cached && Date.now() < cached.expiresAt) {
+  if (!forceRenew && cached && Date.now() < cached.expiresAt) {
     return cached.token;
   }
 
@@ -7352,7 +7352,13 @@ app.post('/api/fdh/track-vns', async (req, res) => {
         error: tokenErr instanceof Error ? tokenErr.message : 'ไม่สามารถขอ FDH token ได้',
       });
     }
-    const summary = await trackFdhStatusForVns({ token: fdhToken, apiBaseUrl, hospitalCode, vns });
+    const summary = await trackFdhStatusForVns({
+      token: fdhToken,
+      refreshToken: () => getCachedFdhAccessToken(fdhConfig, true),
+      apiBaseUrl,
+      hospitalCode,
+      vns,
+    });
 
     return res.json({ success: true, summary });
   } catch (error) {

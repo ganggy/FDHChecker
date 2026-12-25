@@ -37,7 +37,8 @@ import {
 } from '../nhsoAuthenHelpers.js';
 import { fetchWithTimeout } from '../httpClient.js';
 import { getApVaccineRule, validateApVaccineEligibility } from '../mophVaccineRules.js';
-import { buildFdhTrackRequestPayload, consolidateFdhOopRows, parseFdhTrackResponse, type FdhExportProfile } from '../fdhExport.js';
+import { buildFdhTrackRequestPayload, consolidateFdhOopRows, type FdhExportProfile, type ParsedFdhTrackResult } from '../fdhExport.js';
+import { createFdhTrackClient } from '../fdhTrackClient.js';
 import { deleteIpdWalkinFees, isWalkinAdpItem } from '../ipdWalkinClean.js';
 import { readVisitItems, readVisitClinical } from '../visitDetails.js';
 import { attachFundEligibility } from '../fundEligibility.js';
@@ -4454,47 +4455,75 @@ export const getDiagsAndProcedures = async (vn: string, an?: string) => {
 export type FdhImportSummary = {
   total: number;
   updated: number;
+  /** FDH ตอบว่าไม่พบ แต่เคยบันทึกยอดโอนไว้แล้ว จึงคงข้อมูลเดิม */
+  kept: number;
   skipped: number;
   errors: number;
   errorMessages: string[];
 };
 
-const upsertFdhClaimStatusFromApi = async (
+const FDH_TRACK_CONCURRENCY = 10;
+
+let fdhClaimStatusSchemaReady: Promise<void> | null = null;
+
+/** ตรวจโครงสร้างตารางครั้งเดียวต่อการเปิดโปรแกรม แทนการตรวจซ้ำทุกชุดที่นำเข้า */
+const ensureFdhClaimStatusSchemaOnce = (connection: HospitalConnection): Promise<void> => {
+  fdhClaimStatusSchemaReady ??= ensureFdhClaimStatusSchema(connection).catch((error) => {
+    fdhClaimStatusSchemaReady = null;
+    throw error;
+  });
+  return fdhClaimStatusSchemaReady;
+};
+
+export const saveFdhTrackResult = async (
   connection: HospitalConnection,
   vn: string,
   hcode: string,
-  message: string,
-  stmPeriod: string,
-  actAmt: number | null,
-  settleAt: string,
+  parsed: ParsedFdhTrackResult,
   rawPayload: unknown,
-  errorCode = '',
-) => {
-  const rawJson = JSON.stringify(rawPayload ?? {});
+): Promise<'saved' | 'kept'> => {
+  if (!parsed.found) {
+    const [paidRows] = await connection.query(
+      'SELECT vn FROM fdh_claim_status WHERE vn = ? AND fdh_act_amt IS NOT NULL LIMIT 1',
+      [vn],
+    );
+    if (Array.isArray(paidRows) && paidRows.length > 0) return 'kept';
+  }
+
+  // คอลัมน์ที่ HOSxP สร้างไว้เก็บข้อความได้ 100 ตัวอักษร และรหัสได้ 128
+  const message = Array.from(parsed.message).slice(0, 100).join('') || null;
+  const values = [
+    message,
+    parsed.errorCode.slice(0, 128) || null,
+    parsed.stmPeriod || null,
+    parsed.actAmt,
+    parsed.settleAt || null,
+    JSON.stringify(rawPayload ?? {}),
+  ];
   const [upd] = await connection.query(
     `UPDATE fdh_claim_status
      SET hcode = COALESCE(NULLIF(?, ''), hcode),
          environment = COALESCE(NULLIF(environment, ''), 'prd'),
          fdh_claim_status_message = ?,
-         error_code = COALESCE(NULLIF(?, ''), error_code),
+         error_code = ?,
          fdh_stm_period = ?,
          fdh_act_amt = ?,
          fdh_settle_at = ?,
          raw_payload = ?,
          updated_at = NOW()
      WHERE vn = ?`,
-    [hcode, message || null, errorCode, stmPeriod || null, actAmt ?? null, settleAt || null, rawJson, vn]
+    [hcode, ...values, vn]
   ) as mysql.ResultSetHeader[];
   const affected = (upd as unknown as { affectedRows?: number }).affectedRows ?? 0;
   if (affected === 0) {
-    const transactionUid = `track_${vn}`;
     await connection.query(
       `INSERT IGNORE INTO fdh_claim_status
          (vn, transaction_uid, hcode, fdh_claim_status_message, error_code, fdh_stm_period, fdh_act_amt, fdh_settle_at, raw_payload)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [vn, transactionUid, hcode, message || null, errorCode || null, stmPeriod || null, actAmt ?? null, settleAt || null, rawJson]
+      [vn, `track_${vn}`, hcode, ...values]
     );
   }
+  return 'saved';
 };
 
 async function runFdhTrackBatch<T>(
@@ -4521,80 +4550,25 @@ export const importFdhStatusForDateRange = async (options: {
   startDate: string;
   endDate: string;
 }): Promise<FdhImportSummary> => {
-  const summary: FdhImportSummary = { total: 0, updated: 0, skipped: 0, errors: 0, errorMessages: [] };
-  const connection = await getUTFConnection();
-  try {
-    await ensureFdhClaimStatusSchema(connection);
-
-    const [visitRows] = await connection.query(
-      `SELECT o.vn, o.hn, COALESCE(i.an, '') AS an, DATE_FORMAT(o.vstdate,'%Y-%m-%d') AS vstdate
-       FROM ovst o
-       LEFT JOIN ipt i ON i.vn = o.vn
-       WHERE o.vstdate BETWEEN ? AND ?
-       ORDER BY o.vstdate, o.vn`,
-      [options.startDate, options.endDate]
-    );
-    const visits = Array.isArray(visitRows) ? (visitRows as Record<string, unknown>[]) : [];
-    summary.total = visits.length;
-
-    const trackUrl = `${options.apiBaseUrl.replace(/\/+$/, '')}/api/v1/ucs/track_trans`;
-
-    await runFdhTrackBatch(visits, 5, async (row) => {
-      const vn = normalizeImportCellValue(row.vn);
-      const hn = normalizeImportCellValue(row.hn);
-      const an = normalizeImportCellValue(row.an);
-      if (!vn || !hn) {
-        summary.skipped += 1;
-        return;
-      }
-      try {
-        const res = await fetchWithTimeout(trackUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${options.token}`,
-          },
-          body: JSON.stringify(buildFdhTrackRequestPayload({ hcode: options.hospitalCode, hn, vn, an })),
-          signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined,
-        });
-
-        let payload: unknown = {};
-        try { payload = await res.json(); } catch { /* ignore */ }
-        const parsed = parseFdhTrackResponse(payload, res.status);
-        if (parsed.isError) {
-          summary.errors += 1;
-          if (summary.errorMessages.length < 10) summary.errorMessages.push(`VN ${vn}: ${parsed.errorMessage}`);
-          return;
-        }
-
-        await upsertFdhClaimStatusFromApi(
-          connection,
-          vn,
-          options.hospitalCode,
-          parsed.message,
-          parsed.stmPeriod,
-          parsed.actAmt,
-          parsed.settleAt,
-          payload,
-          parsed.errorCode,
-        );
-        summary.updated += 1;
-      } catch (err) {
-        summary.errors += 1;
-        const msg = err instanceof Error ? err.message : String(err);
-        if (summary.errorMessages.length < 10) summary.errorMessages.push(`VN ${vn}: ${msg}`);
-      }
-    });
-  } finally {
-    connection.release();
-  }
+  const candidates = await listFdhTrackCandidates({ startDate: options.startDate, endDate: options.endDate, scope: 'all' });
+  const { results: _results, ...summary } = await trackFdhStatusForVns({
+    token: options.token,
+    apiBaseUrl: options.apiBaseUrl,
+    hospitalCode: options.hospitalCode,
+    vns: candidates.map((item) => item.vn),
+  });
   return summary;
 };
 
 export type FdhTrackResult = {
   vn: string;
   found: boolean;
+  /** FDH ตอบกลับจริงหรือไม่ (รวมคำตอบว่าไม่พบ); false = เรียกไม่สำเร็จ ข้อมูลเดิมไม่ถูกแก้ */
+  ok: boolean;
+  kept: boolean;
   message: string;
+  errorCode: string;
+  rejectReasons: string[];
   stmPeriod: string;
   actAmt: number | null;
   settleAt: string;
@@ -4605,20 +4579,28 @@ export type FdhTrackResult = {
 /** Track FDH claim status for a specific list of VNs or ANs (on-demand from UI) */
 export const trackFdhStatusForVns = async (options: {
   token: string;
+  refreshToken?: () => Promise<string>;
   apiBaseUrl: string;
   hospitalCode: string;
   vns: string[];
 }): Promise<FdhImportSummary & { results: FdhTrackResult[] }> => {
   const summary: FdhImportSummary & { results: FdhTrackResult[] } = {
-    total: 0, updated: 0, skipped: 0, errors: 0, errorMessages: [], results: [],
+    total: 0, updated: 0, kept: 0, skipped: 0, errors: 0, errorMessages: [], results: [],
   };
   const uniqueKeys = Array.from(new Set(options.vns.map((v) => String(v || '').trim()).filter(Boolean)));
   summary.total = uniqueKeys.length;
   if (uniqueKeys.length === 0) return summary;
 
+  const pushFailure = (vn: string, message: string, httpStatus: number, raw: unknown = null) => {
+    summary.results.push({
+      vn, found: false, ok: false, kept: false, message, errorCode: '', rejectReasons: [],
+      stmPeriod: '', actAmt: null, settleAt: '', httpStatus, raw,
+    });
+  };
+
   const connection = await getUTFConnection();
   try {
-    await ensureFdhClaimStatusSchema(connection);
+    await ensureFdhClaimStatusSchemaOnce(connection);
 
     const lookupMap = new Map<string, { vn: string; hn: string; an: string }>();
     const [ovstRows] = await connection.query(
@@ -4649,76 +4631,45 @@ export const trackFdhStatusForVns = async (options: {
       }
     }
 
-    const trackUrl = `${options.apiBaseUrl.replace(/\/+$/, '')}/api/v1/ucs/track_trans`;
+    const callFdh = createFdhTrackClient({
+      url: `${options.apiBaseUrl.replace(/\/+$/, '')}/api/v1/ucs/track_trans`,
+      token: options.token,
+      refreshToken: options.refreshToken,
+    });
 
-    await runFdhTrackBatch(uniqueKeys, 5, async (key) => {
+    await runFdhTrackBatch(uniqueKeys, FDH_TRACK_CONCURRENCY, async (key) => {
       const matched = lookupMap.get(key);
       if (!matched || !matched.hn) {
         summary.skipped += 1;
-        summary.results.push({
-          vn: key,
-          found: false,
-          message: 'ไม่พบ HN ในระบบ HOSxP',
-          stmPeriod: '',
-          actAmt: null,
-          settleAt: '',
-          httpStatus: 0,
-          raw: null,
-        });
+        pushFailure(key, 'ไม่พบ HN ในระบบ HOSxP', 0);
         return;
       }
 
-      let httpStatus = 0;
       try {
-        const apiRes = await fetchWithTimeout(trackUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${options.token}` },
-          body: JSON.stringify(
-            buildFdhTrackRequestPayload({
-              hcode: options.hospitalCode,
-              hn: matched.hn,
-              vn: matched.vn,
-              an: matched.an,
-            })
-          ),
-          signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined,
-        });
-        httpStatus = apiRes.status;
-        let payload: unknown = {};
-        try { payload = await apiRes.json(); } catch { /* ignore */ }
-        const parsed = parseFdhTrackResponse(payload, httpStatus);
+        const { parsed, payload, httpStatus } = await callFdh(buildFdhTrackRequestPayload({
+          hcode: options.hospitalCode,
+          hn: matched.hn,
+          vn: matched.vn,
+          an: matched.an,
+        }));
         if (parsed.isError) {
           summary.errors += 1;
           if (summary.errorMessages.length < 10) summary.errorMessages.push(`VN ${key}: ${parsed.errorMessage}`);
-          summary.results.push({
-            vn: key,
-            found: false,
-            message: parsed.errorMessage,
-            stmPeriod: '',
-            actAmt: null,
-            settleAt: '',
-            httpStatus,
-            raw: payload,
-          });
+          pushFailure(key, parsed.errorMessage, httpStatus, payload);
           return;
         }
 
-        await upsertFdhClaimStatusFromApi(
-          connection,
-          matched.vn,
-          options.hospitalCode,
-          parsed.message,
-          parsed.stmPeriod,
-          parsed.actAmt,
-          parsed.settleAt,
-          payload,
-          parsed.errorCode,
-        );
-        summary.updated += 1;
+        const outcome = await saveFdhTrackResult(connection, matched.vn, options.hospitalCode, parsed, payload);
+        if (outcome === 'kept') summary.kept += 1;
+        else summary.updated += 1;
         summary.results.push({
           vn: key,
           found: parsed.found,
-          message: parsed.message,
+          ok: true,
+          kept: outcome === 'kept',
+          message: outcome === 'kept' ? 'ไม่พบใน FDH รอบนี้ คงยอดโอนเดิมไว้' : parsed.message,
+          errorCode: parsed.errorCode,
+          rejectReasons: parsed.rejectReasons,
           stmPeriod: parsed.stmPeriod,
           actAmt: parsed.actAmt,
           settleAt: parsed.settleAt,
@@ -4729,7 +4680,7 @@ export const trackFdhStatusForVns = async (options: {
         summary.errors += 1;
         const msg = err instanceof Error ? err.message : String(err);
         if (summary.errorMessages.length < 10) summary.errorMessages.push(`VN ${key}: ${msg}`);
-        summary.results.push({ vn: key, found: false, message: `ผิดพลาด: ${msg}`, stmPeriod: '', actAmt: null, settleAt: '', httpStatus, raw: null });
+        pushFailure(key, `ผิดพลาด: ${msg}`, 0);
       }
     });
   } finally {
@@ -4744,9 +4695,10 @@ export const listFdhTrackCandidates = async (options: {
   startDate: string;
   endDate: string;
   scope?: 'uc' | 'all';
-}): Promise<Array<{ vn: string; an: string; vstdate: string; hipdataCode: string; pttypeName: string }>> => {
+}): Promise<Array<{ vn: string; an: string; vstdate: string; hipdataCode: string; pttypeName: string; skipReason: 'settled' | 'recent' | null }>> => {
   const connection = await getUTFConnection();
   try {
+    await ensureFdhClaimStatusSchemaOnce(connection);
     const scope = options.scope === 'all' ? 'all' : 'uc';
     const scopeClause =
       scope === 'uc'
@@ -4758,7 +4710,22 @@ export const listFdhTrackCandidates = async (options: {
          COALESCE(i.an, '') AS an,
          DATE_FORMAT(o.vstdate, '%Y-%m-%d') AS vstdate,
          UPPER(COALESCE(p.hipdata_code, '')) AS hipdata_code,
-         COALESCE(p.name, '') AS pttype_name
+         COALESCE(p.name, '') AS pttype_name,
+         CASE
+           WHEN EXISTS (
+             SELECT 1 FROM fdh_claim_status s
+             WHERE s.vn = o.vn AND s.fdh_act_amt IS NOT NULL AND COALESCE(s.fdh_settle_at, '') <> ''
+               AND (s.fdh_claim_status_message LIKE 'settled%' OR s.fdh_claim_status_message LIKE '%โอนเงินเรียบร้อย%')
+           ) THEN 'settled'
+           WHEN EXISTS (
+             SELECT 1 FROM fdh_claim_status s
+             WHERE s.vn = o.vn AND s.raw_payload IS NOT NULL
+               AND s.updated_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR)
+               AND COALESCE(s.fdh_claim_status_message, '') NOT LIKE 'ยืนยันตัวตนไม่สำเร็จ%'
+               AND COALESCE(s.fdh_claim_status_message, '') NOT LIKE 'ไม่สามารถเชื่อมต่อ%'
+           ) THEN 'recent'
+           ELSE ''
+         END AS skip_reason
        FROM ovst o
        LEFT JOIN ipt i ON i.vn = o.vn
        LEFT JOIN pttype p ON p.pttype = o.pttype
@@ -4773,6 +4740,7 @@ export const listFdhTrackCandidates = async (options: {
       vstdate: normalizeImportCellValue(r.vstdate),
       hipdataCode: normalizeImportCellValue(r.hipdata_code),
       pttypeName: normalizeImportCellValue(r.pttype_name),
+      skipReason: (normalizeImportCellValue(r.skip_reason) || null) as 'settled' | 'recent' | null,
     })).filter((r) => Boolean(r.vn));
   } finally {
     connection.release();

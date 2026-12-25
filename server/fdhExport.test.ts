@@ -402,3 +402,33 @@ test('validateFdhData accepts AER.UCAE = C with blank OPD.OPTYPE, rejects OPTYPE
   assert.equal(invalidWithOptype5.valid, false);
   assert.equal(invalidWithOptype5.errors.some((e) => e.code === 'AER_OPTYPE_INVALID'), true);
 });
+
+test('parseFdhTrackResponse uses the latest submission and keeps its reject codes', () => {
+  const resubmitted = parseFdhTrackResponse({
+    status: 200,
+    data: [
+      { status: 'reclaimed', status_message_th: 'ส่งข้อมูลใหม่แล้ว', reject_list: [{ code: '305', description: 'เก่า' }] },
+      { status: 'rejected', status_message_th: 'ปฏิเสธ', reject_list: [{ code: ' 301' }, { code: '804', description: 'หัตถการ' }, { code: '301' }] },
+    ],
+  }, 200);
+  assert.equal(resubmitted.message, 'ปฏิเสธ');
+  assert.equal(resubmitted.errorCode, '301,804');
+  assert.deepEqual(resubmitted.rejectReasons, ['301', '804 หัตถการ']);
+
+  const fixed = parseFdhTrackResponse({
+    status: 200,
+    data: [
+      { status: 'reclaimed', status_message_th: 'ส่งข้อมูลใหม่แล้ว', reject_list: [{ code: '305' }] },
+      { status: 'approved', status_message_th: 'อนุมัติ' },
+    ],
+  }, 200);
+  assert.equal(fixed.errorCode, '');
+});
+
+test('parseFdhTrackResponse never turns an unreadable or failed reply into "not found"', () => {
+  assert.equal(parseFdhTrackResponse(null, 200).isError, true);
+  assert.equal(parseFdhTrackResponse(null, 404).isError, true);
+  assert.equal(parseFdhTrackResponse({ status: 401, message_th: 'Token หมดอายุ' }, 200).isError, true);
+  assert.equal(parseFdhTrackResponse({ status: 404, message_th: 'ไม่มีรายการนี้ส่งเข้ามาในระบบ' }, 200).found, false);
+  assert.equal(parseFdhTrackResponse({ status: 200, message: 'success', data: [] }, 200).isError, false);
+});

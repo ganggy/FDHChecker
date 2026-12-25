@@ -113,6 +113,24 @@ const isLgoVisit = (item: any) => {
     return hipdataCode === 'LGO' || fundText.includes('lgo') || /อปท|องค์กรปกครองส่วนท้องถิ่น|ท้องถิ่น/.test(fundText);
 };
 
+const AUTO_FIX_LABELS: Record<string, string> = {
+    LINK_AUTHEN: 'ผูก Authen Code ที่พบแล้ว',
+    REMOVE_NUMERIC_DX: 'ลบรหัสวินิจฉัยที่ขึ้นต้นด้วยตัวเลข',
+    SET_PRIMARY_DX: 'กำหนดรหัสวินิจฉัยหลัก',
+    ADD_DENTAL_EXAM: 'เพิ่มรายการตรวจฟัน',
+    ADD_HERBAL_DIAG: 'เพิ่มรหัสวินิจฉัยตามยาสมุนไพร',
+    ADD_PALLIATIVE_MORPHINE_DX: 'เพิ่มรหัสวินิจฉัย Palliative (Z51.5 / Z71.8)',
+};
+
+/** การแก้ Auto เขียนลง HOSxP ทันที จึงบอกจำนวนและสิ่งที่พบให้ผู้ใช้ยืนยันก่อนทุกครั้ง */
+const confirmAutoFix = (visits: EligibleVisit[]) => {
+    const counts = new Map<string, number>();
+    visits.forEach((visit) => new Set(visit.auto_fix_actions).forEach((action) => counts.set(action, (counts.get(action) || 0) + 1)));
+    const found = Array.from(counts, ([action, count]) => `• ${AUTO_FIX_LABELS[action] || action}: ${count} รายการ`).join('\n');
+    const target = visits.length === 1 ? `VN ${visits[0].vn}` : `${visits.length} รายการตามตัวกรองปัจจุบัน (รวมทุกหน้า)`;
+    return window.confirm(`แก้ข้อมูลใน HOSxP จริง: ${target}\n\n${found}\n\nระบบจะแก้ทุกเรื่องที่ตรวจพบในแต่ละรายการ ซึ่งอาจเพิ่มหรือลบรหัสวินิจฉัย และไม่มีปุ่มย้อนกลับ\nควรให้ผู้รับผิดชอบเวชระเบียนตรวจก่อน ยืนยันหรือไม่?`);
+};
+
 export const FDHCheckerPage: React.FC = () => {
     const [data, setData] = useState<EligibleVisit[]>([]);
     const [loading, setLoading] = useState(false);
@@ -234,7 +252,9 @@ export const FDHCheckerPage: React.FC = () => {
         }
     };
 
-    const handleSingleAutoFix = async (vn: string) => {
+    const handleSingleAutoFix = async (visit: EligibleVisit) => {
+        const { vn } = visit;
+        if (!confirmAutoFix([visit])) return;
         setFixingVn(vn);
         setFixAlert(null);
         try {
@@ -245,6 +265,8 @@ export const FDHCheckerPage: React.FC = () => {
             });
             const json = await res.json();
             if (!res.ok || !json.success) throw new Error(json.error || 'แก้ไขอัตโนมัติไม่สำเร็จ');
+            // API ตอบ success แม้ไม่ได้แก้อะไร ผลจริงอยู่ใน data.success
+            if (!json.data?.success) throw new Error(`VN ${vn} ยังไม่ได้แก้: ${json.data?.message || 'ไม่ทราบสาเหตุ'}`);
             setFixAlert({ type: 'success', message: `แก้ไขข้อมูล HOSxP สำหรับ VN ${vn} สำเร็จ: ${json.data.message}` });
             await fetchEligibleData();
         } catch (err) {
@@ -255,8 +277,8 @@ export const FDHCheckerPage: React.FC = () => {
     };
 
     const handleBatchAutoFix = async () => {
-        const vnsToFix = data.filter((d) => Boolean(d.can_auto_fix)).map((d) => d.vn);
-        if (!vnsToFix.length) return;
+        if (!autoFixableVisits.length || !confirmAutoFix(autoFixableVisits)) return;
+        const vnsToFix = autoFixableVisits.map((visit) => visit.vn);
         setBatchFixing(true);
         setFixAlert(null);
         try {
@@ -267,7 +289,7 @@ export const FDHCheckerPage: React.FC = () => {
             });
             const json = await res.json();
             if (!res.ok || !json.success) throw new Error(json.error || 'แก้ไขแบบกลุ่มไม่สำเร็จ');
-            setFixAlert({ type: 'success', message: `แก้ไขอัตโนมัติเรียบร้อย: สำเร็จ ${json.data.fixedCount} จาก ${json.data.total} รายการ` });
+            setFixAlert({ type: json.data.fixedCount === json.data.total ? 'success' : 'error', message: `แก้ไขอัตโนมัติ: สำเร็จ ${json.data.fixedCount} จาก ${json.data.total} รายการ` });
             await fetchEligibleData();
         } catch (err) {
             setFixAlert({ type: 'error', message: err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการแก้ไขแบบกลุ่ม' });
@@ -850,7 +872,8 @@ export const FDHCheckerPage: React.FC = () => {
 
     const readyCount = scopedData.filter(isReadyForExportFund).length;
     const pendingCount = scopedData.length - readyCount;
-    const autoFixableCount = scopedData.filter((item) => Boolean(item.can_auto_fix)).length;
+    // ใช้ชุดเดียวกันทั้งจำนวนบนปุ่มและรายการที่แก้จริง
+    const autoFixableVisits = filtered.filter((item) => Boolean(item.can_auto_fix));
     const exportVisitCount = getReadyVns().length;
     const selectedVisibleCount = selectedVns.filter((vn) => filtered.some((item) => item.vn === vn && isSelectableForExport(item))).length;
     const visibleReadyCount = filtered.filter(isReadyForExportFund).length;
@@ -1183,9 +1206,9 @@ export const FDHCheckerPage: React.FC = () => {
                             {!confirmResend && visibleAlreadySentCount > 0 && ` · ไม่รวม ${visibleAlreadySentCount} รายการที่มีสถานะ FDH แล้วในชุดส่ง`}
                         </div>
                         <div className="wp-actions">
-                            {autoFixableCount > 0 && (
+                            {autoFixableVisits.length > 0 && (
                                 <button type="button" className="wp-button is-small" onClick={handleBatchAutoFix} disabled={batchFixing || fixingVn !== null}>
-                                    {batchFixing ? 'กำลังแก้ไข...' : `แก้ไข Auto (${autoFixableCount} รายการ)`}
+                                    {batchFixing ? 'กำลังแก้ไข...' : `แก้ไข Auto (${autoFixableVisits.length} รายการ)`}
                                 </button>
                             )}
                             <button
@@ -1357,7 +1380,7 @@ export const FDHCheckerPage: React.FC = () => {
                                                         <Pill tone="warning">{isOfcOnly ? 'รอแก้ไข' : 'รอแก้ไข / รอปิดสิทธิ'}</Pill>
                                                         <small className="is-danger">ต้องแก้: {item.missing.join(', ')}</small>
                                                         {item.can_auto_fix && (
-                                                            <button type="button" className="wp-button is-small" onClick={() => handleSingleAutoFix(item.vn)} disabled={fixingVn === item.vn || batchFixing} title="แก้ไขข้อมูล HOSxP อัตโนมัติ">
+                                                            <button type="button" className="wp-button is-small" onClick={() => handleSingleAutoFix(item)} disabled={fixingVn === item.vn || batchFixing} title="แก้ไขข้อมูล HOSxP อัตโนมัติ">
                                                                 {fixingVn === item.vn ? 'กำลังแก้...' : 'แก้ไข Auto'}
                                                             </button>
                                                         )}

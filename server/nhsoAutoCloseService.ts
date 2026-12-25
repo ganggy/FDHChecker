@@ -1,5 +1,6 @@
 import { getUTFConnection, getAppSetting } from './db.js';
 import { readHospitalIdentity } from './siteProfile.js';
+import { isValidThaiCid } from './nhsoClosePolicy.js';
 import { submitNhsoClosePrivileges } from './repositories/claims.repository.js';
 
 export const NHSO_CLOSE_SETTINGS_KEY = 'nhso_close_settings';
@@ -61,7 +62,8 @@ let todayDate = getTodayDateString();
  * 3. มีเลขประจำตัวประชาชน 13 หลัก
  * 4. ยังไม่มีการปิดสิทธิ์ (ยังไม่มี EP... หรือ nhso_status <> 'Y')
  * 5. เวลาจำหน่าย/การเงิน/ตรวจเสร็จ ผ่านไปแล้วเกิน delayMinutes (ค่าเริ่มต้น 20 นาที)
- * 6. รองรับการคัดกรองหรือจัดลำดับเคสล้างแผล ฉีดยาต่อเนื่อง ที่ไม่ได้พบแพทย์ก่อนเป็นพิเศษ
+ * 6. ไม่ปิดซ้ำรายการที่ถูกยกเลิก (C) และเว้น 30 นาทีก่อนลองรายการที่ผิดพลาด (E) อีกครั้ง
+ * 7. รองรับการคัดกรองหรือจัดลำดับเคสล้างแผล ฉีดยาต่อเนื่อง ที่ไม่ได้พบแพทย์ก่อนเป็นพิเศษ
  */
 export const getNhsoAutoCloseCandidates = async (options: {
   delayMinutes: number;
@@ -157,9 +159,15 @@ export const getNhsoAutoCloseCandidates = async (options: {
          AND o.pttype NOT IN ('10', '83')
          AND (TRIM(COALESCE(ost.name, '')) IN ('กลับบ้าน', 'ตรวจแล้ว') OR o.ovstost IN ('99', '999') OR o.cur_dep = '999')
          AND o.ovstost NOT IN ('01', '02', '03', '04', '05', '09', '52', '54')
+         AND IFNULL(v.income, 0) > 0
+         AND (
+           IFNULL(ncp.nhso_status, '') <> 'E'
+           OR ncp.nhso_requst_datetime IS NULL
+           OR TIMESTAMPDIFF(MINUTE, ncp.nhso_requst_datetime, NOW()) >= 30
+         )
          AND pt.cid IS NOT NULL AND CHAR_LENGTH(TRIM(pt.cid)) = 13
          AND (
-           IFNULL(ncp.nhso_status, '') <> 'Y'
+           IFNULL(ncp.nhso_status, '') NOT IN ('Y', 'C')
            AND IFNULL(ncp.nhso_authen_code, '') NOT REGEXP '^EP'
            AND IFNULL((SELECT claim_code FROM authenhos ah2 WHERE ah2.vn = o.vn AND ah2.claim_code REGEXP '^EP' LIMIT 1), '') = ''
            AND IFNULL((SELECT auth_code FROM visit_pttype vp2 WHERE vp2.vn = o.vn AND vp2.auth_code REGEXP '^EP' LIMIT 1), '') = ''
@@ -191,7 +199,7 @@ export const getNhsoAutoCloseCandidates = async (options: {
            ) THEN 20
            ELSE ?
          END
-       ORDER BY is_dressing_nurse DESC, o.vstdate ASC, o.vsttime ASC
+       ORDER BY CASE WHEN ncp.nhso_status = 'E' THEN 1 ELSE 0 END, is_dressing_nurse DESC, o.vstdate ASC, o.vsttime ASC
        LIMIT ?`,
       [delayMinutes, limit]
     );
@@ -285,11 +293,10 @@ export const runNhsoAutoCloseCycle = async (
   }
 
   try {
-    const candidates = await getNhsoAutoCloseCandidates({
-      delayMinutes,
-      limit: 50,
-      scope,
-    });
+    // ตัดเลขบัตรที่ไม่ถูกต้องออกก่อน เพื่อไม่ให้กินโควตาของรอบจนรายการอื่นไม่ได้ส่ง
+    const candidates = (await getNhsoAutoCloseCandidates({ delayMinutes, limit: 200, scope }))
+      .filter((row) => isValidThaiCid(String(row.cid || '').trim()))
+      .slice(0, 50);
 
     const nowIso = new Date().toISOString();
     lastRunAt = nowIso;
@@ -314,18 +321,7 @@ export const runNhsoAutoCloseCycle = async (
       };
     }
 
-    const items = candidates.map((c) => ({
-      vn: String(c.vn || ''),
-      cid: String(c.cid || ''),
-      vstDateTime: String(c.vst_datetime || `${c.service_date} ${c.service_time}`),
-      mainInscl: String(c.maininscl || 'UCS'),
-      income: Number(c.income || 0),
-      rcptMoney: Number(c.rcpt_money || 0),
-      ucMoney: Number(c.uc_money || 0),
-      authencodeWeb: String(c.authencode_web || ''),
-      pttypeName: String(c.pttypename || ''),
-      invno: String(c.invno || ''),
-    }));
+    const items = candidates.map((c) => ({ vn: String(c.vn || '') }));
 
     const result = await submitNhsoClosePrivileges({
       token,

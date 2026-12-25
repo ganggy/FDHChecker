@@ -14,6 +14,7 @@ import {
   getNhsoAutoCloseStatus,
   runNhsoAutoCloseCycle,
 } from './nhsoAutoCloseService.js';
+import { isNhsoAuthRejection, validateNhsoCloseBaseUrl } from './nhsoClosePolicy.js';
 import {
   buildTypedFilenameCacheKey,
   getFilenameStemAliases,
@@ -1637,12 +1638,6 @@ app.post('/api/daily-claim-monitor/close-privilege', async (req, res) => {
       return res.status(400).json({ success: false, error: 'ยังไม่พบ Hospital Code' });
     }
 
-    const serviceDate = String(body.serviceDate || new Date().toISOString().slice(0, 10)).trim();
-    const serviceTime = String(body.serviceTime || '09:00:00').trim() || '09:00:00';
-    const income = Number(body.income || 0) || 0;
-    const paidMoney = Number(body.paidMoney || 0) || 0;
-    const ucMoney = Math.max(0, income - paidMoney);
-
     const summary = await submitNhsoClosePrivileges({
       token,
       baseUrl: apiBaseUrl,
@@ -1651,22 +1646,11 @@ app.post('/api/daily-claim-monitor/close-privilege', async (req, res) => {
       sourceId,
       claimServiceCode,
       environment,
-      items: [
-        {
-          vn,
-          cid,
-          vstDateTime: `${serviceDate} ${serviceTime}`,
-          mainInscl: String(body.hipdataCode || body.fundGroup || '').trim(),
-          income,
-          rcptMoney: paidMoney,
-          ucMoney,
-          pttypeName: String(body.pttypeName || '').trim(),
-        },
-      ],
+      items: [{ vn, cid }],
     });
 
     const firstResult = (summary.results?.[0] || {}) as Record<string, unknown>;
-    if (summary.errors > 0) {
+    if (summary.errors > 0 || firstResult.status === 'skipped') {
       return res.status(400).json({
         success: false,
         error: String(firstResult.message || 'ยิงปิดสิทธิ์ NHSO ไม่สำเร็จ'),
@@ -6891,6 +6875,8 @@ app.get('/api/config/nhso-close-settings', async (_req, res) => {
 app.post('/api/config/nhso-close-settings', async (req, res) => {
   try {
     const current = await getResolvedNhsoCloseConfig();
+    const urlError = validateNhsoCloseBaseUrl(String(req.body?.apiBaseUrl || current.apiBaseUrl || ''));
+    if (urlError) return res.status(400).json({ success: false, error: urlError });
     const payload = {
       ...current,
       environment: req.body?.environment === 'uat' ? 'uat' : 'prd',
@@ -6905,7 +6891,7 @@ app.post('/api/config/nhso-close-settings', async (req, res) => {
         : (current.autoCloseEnabled === true),
       autoCloseDelayMinutes: Math.max(1, Number(req.body?.autoCloseDelayMinutes || current.autoCloseDelayMinutes || 20)),
       autoCloseIntervalMinutes: Math.max(1, Number(req.body?.autoCloseIntervalMinutes || current.autoCloseIntervalMinutes || 3)),
-      autoCloseScope: req.body?.autoCloseScope === 'dressing_injection_only' ? 'dressing_injection_only' : (current.autoCloseScope || 'all'),
+      autoCloseScope: ['all', 'dressing_injection_only'].includes(req.body?.autoCloseScope) ? req.body.autoCloseScope : (current.autoCloseScope || 'all'),
     };
     await setAppSetting(NHSO_CLOSE_SETTINGS_KEY, payload);
     void startNhsoAutoCloseScheduler().catch((err) => {
@@ -6978,18 +6964,7 @@ app.get('/api/nhso/close/candidates', async (req, res) => {
 app.post('/api/nhso/close/submit', async (req, res) => {
   try {
     const { items } = req.body as {
-      items?: Array<{
-        vn: string;
-        cid: string;
-        vstDateTime: string;
-        mainInscl: string;
-        income: number;
-        rcptMoney: number;
-        ucMoney: number;
-        authencodeWeb?: string;
-        pttypeName?: string;
-        invno?: string;
-      }>;
+      items?: Array<{ vn: string }>;
     };
 
     if (!items || !Array.isArray(items) || items.length === 0) {
@@ -7023,7 +6998,7 @@ app.post('/api/nhso/close/submit', async (req, res) => {
       sourceId,
       claimServiceCode,
       environment,
-      items,
+      items: items.map((item) => ({ vn: String(item?.vn || '').trim() })).filter((item) => item.vn),
     });
     res.json({ success: true, summary });
   } catch (error) {
@@ -7078,7 +7053,7 @@ app.post('/api/nhso/close/test-token', async (_req, res) => {
       success: true,
       data: {
         ...result,
-        tokenLooksInvalid: /invalid token/i.test(String(result.errorMessage || '')),
+        tokenLooksInvalid: isNhsoAuthRejection(result.responseStatus, String(result.errorMessage || '')),
       },
     });
   } catch (error) {

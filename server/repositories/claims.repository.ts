@@ -1,5 +1,12 @@
 import crypto from 'crypto';
-import { isLgoRight, isNhsoCloseRightEligible, isOfcLgoRight, NHSO_CLOSE_ELIGIBLE_HIPDATA_CODES } from '../../src/utils/ofcApproveCode.js';
+import { isLgoRight, isOfcLgoRight, NHSO_CLOSE_ELIGIBLE_HIPDATA_CODES } from '../../src/utils/ofcApproveCode.js';
+import {
+  assertNhsoCloseEnvironment,
+  evaluateNhsoCloseVisit,
+  hosxpDateTimeToMillis,
+  isNhsoAuthRejection,
+  isValidThaiCid,
+} from '../nhsoClosePolicy.js';
 import mysql from 'mysql2/promise';
 import { pool, getUTFConnection, getRepstmConnection, repstmDatabaseName } from '../db/connection.js';
 import {
@@ -285,16 +292,6 @@ export const getFdhSubmissionLogs = async (limit = 50): Promise<Record<string, u
   }
 };
 
-const isValidThaiCid = (cid: string) => {
-  if (!/^\d{13}$/.test(cid)) return false;
-  let sum = 0;
-  for (let i = 0; i < 12; i += 1) {
-    sum += Number(cid[i]) * (13 - i);
-  }
-  const checkDigit = (11 - (sum % 11)) % 10;
-  return checkDigit === Number(cid[12]);
-};
-
 const formatDateOnly = (value: unknown) => formatNhsoServiceDate(value);
 
 const saveAuthenSyncLog = async (entry: {
@@ -467,7 +464,7 @@ export const getNhsoClosePrivilegeCandidates = async (options: {
       params.push(keyword, keyword, keyword, keyword);
     }
 
-    const limit = Math.max(1, Math.min(Number(options.limit || 300), 1000));
+    const limit = Math.max(1, Math.min(Number(options.limit) || 300, 3000));
     params.push(limit);
 
     const [rows] = await connection.query(
@@ -476,9 +473,6 @@ export const getNhsoClosePrivilegeCandidates = async (options: {
          o.hn,
          IFNULL(o.an, '') AS an,
          pt.cid,
-        COALESCE(v.sex, pt.sex) as sex,
-        v.age_y as age,
-        v.age_y as age_y,
          CONCAT(COALESCE(pt.pname, ''), COALESCE(pt.fname, ''), ' ', COALESCE(pt.lname, '')) AS patient_name,
          COALESCE(v.sex, pt.sex) as sex,
          DATE_FORMAT(pt.birthday, '%Y-%m-%d') AS birthday,
@@ -501,6 +495,10 @@ export const getNhsoClosePrivilegeCandidates = async (options: {
          IFNULL(v.uc_money, 0) AS uc_money,
          IFNULL(v.rcpt_money, 0) AS rcpt_money,
          IFNULL(o.ovstost, '') AS ovstost,
+         IFNULL(o.cur_dep, '') AS cur_dep,
+         IFNULL(o.pttype, '') AS pttype,
+         IFNULL(ptt.name, '') AS pttype_name,
+         IFNULL(ncp.nhso_status, '') AS nhso_status,
          COALESCE(ost.name, '') AS visit_outcome,
          COALESCE(
            NULLIF((SELECT claim_code FROM authenhos ah2 WHERE ah2.vn = o.vn AND ah2.claim_code REGEXP '^PP' LIMIT 1), ''),
@@ -538,26 +536,13 @@ export const getNhsoClosePrivilegeCandidates = async (options: {
          IFNULL(ncp.nhso_total_amount, 0) AS nhso_total_amount,
          IFNULL(ncp.nhso_privilege_amount, 0) AS nhso_privilege_amount,
          IFNULL(ncp.nhso_cash_amount, 0) AS nhso_cash_amount,
-         CASE
-           WHEN (TRIM(COALESCE(ost.name, '')) IN ('กลับบ้าน', 'ตรวจแล้ว') OR o.ovstost IN ('99', '999') OR o.cur_dep = '999')
-                AND o.ovstost NOT IN ('01', '02', '03', '04', '05', '09', '52', '54') THEN
-             CASE
-               WHEN IFNULL(ncp.nhso_status, '') = 'Y' THEN 0
-               WHEN IFNULL(ncp.nhso_authen_code, '') REGEXP '^EP' THEN 0
-               WHEN IFNULL((SELECT claim_code FROM authenhos ah2 WHERE ah2.vn = o.vn AND ah2.claim_code REGEXP '^EP' LIMIT 1), '') <> '' THEN 0
-               WHEN IFNULL((SELECT auth_code FROM visit_pttype vp2 WHERE vp2.vn = o.vn AND vp2.auth_code REGEXP '^EP' LIMIT 1), '') <> '' THEN 0
-               ELSE 1
-             END
-           ELSE 0
-         END AS can_close
+         ncp.nhso_reponse_json
        FROM ovst o
        LEFT JOIN patient pt ON pt.hn = o.hn
        LEFT JOIN pttype ptt ON ptt.pttype = o.pttype
        LEFT JOIN vn_stat v ON v.vn = o.vn
        LEFT JOIN opdscreen s ON s.vn = o.vn
        LEFT JOIN ovstost ost ON ost.ovstost = o.ovstost
-       LEFT JOIN visit_pttype vp ON vp.vn = o.vn AND vp.pttype = o.pttype
-       LEFT JOIN authenhos ah ON ah.vn = o.vn
        LEFT JOIN nhso_confirm_privilege ncp ON ncp.vn = o.vn
        WHERE ${whereConditions.join(' AND ')}
        ORDER BY o.vstdate DESC, o.vsttime DESC, o.vn DESC
@@ -565,10 +550,23 @@ export const getNhsoClosePrivilegeCandidates = async (options: {
       params
     );
 
-    return Array.isArray(rows) ? rows as Record<string, unknown>[] : [];
+    return (Array.isArray(rows) ? rows as Record<string, unknown>[] : []).map(({ nhso_reponse_json, ...row }) => {
+      const verdict = evaluateNhsoCloseVisit({ ...row, hipdata_code: row.maininscl });
+      return {
+        ...row,
+        can_close: verdict.state === 'ready' ? 1 : 0,
+        close_state: verdict.state,
+        block_reason: verdict.reason,
+        last_error: row.nhso_status === 'E' ? getCloseResponseError(parseCloseResponse(nhso_reponse_json)) : '',
+      };
+    });
   } finally {
     connection.release();
   }
+};
+
+const parseCloseResponse = (value: unknown): unknown => {
+  try { return JSON.parse(String(value || '')); } catch { return value ? { message: String(value) } : null; }
 };
 
 const callNhsoClosePrivilegeApi = async (baseUrl: string, token: string, payload: Record<string, unknown>) => {
@@ -619,6 +617,8 @@ const callNhsoClosePrivilegeApi = async (baseUrl: string, token: string, payload
         parsedPayload,
       };
     }
+    const message = typeof parsedPayload === 'string' ? parsedPayload : getCloseResponseError(parsedPayload);
+    if (!isNhsoAuthRejection(response.status, message)) break;
   }
 
   return {
@@ -638,6 +638,7 @@ export const testNhsoClosePrivilegeToken = async (options: {
   claimServiceCode: string;
   environment: 'prd' | 'uat';
 }) => {
+  assertNhsoCloseEnvironment(options.environment, options.baseUrl);
   const requestPayload = {
     hcode: options.hospitalCode,
     visitNumber: 'TESTTOKEN',
@@ -669,11 +670,6 @@ export const testNhsoClosePrivilegeToken = async (options: {
     rawPayload: apiResult.parsedPayload,
     requestPayload,
   };
-};
-
-const toUnixMillis = (value: string) => {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? Date.now() : parsed.getTime();
 };
 
 const getCloseResponseValue = (payload: unknown, candidates: string[]) => {
@@ -732,13 +728,16 @@ export const getNhsoClosePrivilegeHistory = async (limit = 100): Promise<Record<
        FROM nhso_confirm_privilege
        ORDER BY COALESCE(nhso_response_datetime, nhso_requst_datetime) DESC, nhso_confirm_privilege_id DESC
        LIMIT ?`,
-      [limit]
+      [Math.max(1, Math.min(Number(limit) || 100, 500))]
     );
     return Array.isArray(rows) ? rows as Record<string, unknown>[] : [];
   } finally {
     connection.release();
   }
 };
+
+/** กันการกดส่งเองกับรอบอัตโนมัติส่ง VN เดียวกันพร้อมกัน */
+const closingVns = new Set<string>();
 
 export const submitNhsoClosePrivileges = async (options: {
   token: string;
@@ -748,19 +747,10 @@ export const submitNhsoClosePrivileges = async (options: {
   sourceId: string;
   claimServiceCode: string;
   environment: 'prd' | 'uat';
-  items: Array<{
-    vn: string;
-    cid: string;
-    vstDateTime: string;
-    mainInscl: string;
-    income: number;
-    rcptMoney: number;
-    ucMoney: number;
-    authencodeWeb?: string;
-    pttypeName?: string;
-    invno?: string;
-  }>;
+  /** ใช้ข้อมูลจาก HOSxP ตาม VN เสมอ cid ใช้เฉพาะเมื่อใน HOSxP ไม่มีเลขที่ถูกต้อง */
+  items: Array<{ vn: string; cid?: string }>;
 }) => {
+  assertNhsoCloseEnvironment(options.environment, options.baseUrl);
   await ensureNhsoClosePrivilegeTable();
   const confirmStaff = await getDoctorCodeByCid(options.recorderPid);
   const connection = await getUTFConnection();
@@ -775,76 +765,71 @@ export const submitNhsoClosePrivileges = async (options: {
   try {
     for (const item of options.items) {
       const vn = normalizeImportCellValue(item.vn);
-      const cid = normalizeImportCellValue(item.cid);
-      const existingRows = await connection.query(
-        `SELECT ncp.nhso_status, ncp.nhso_seq, COALESCE(ost.name, '') AS visit_outcome,
-                o.ovstost, o.cur_dep, IFNULL(o.pttype, '') AS pttype,
-                IFNULL(ptt.hipdata_code, '') AS hipdata_code,
-                IFNULL(ptt.name, '') AS pttype_name
+      if (closingVns.has(vn)) {
+        summary.skipped += 1;
+        summary.results.push({ vn, status: 'skipped', message: 'รายการนี้กำลังถูกส่งอยู่' });
+        continue;
+      }
+      closingVns.add(vn);
+      try {
+      const [visitRows] = await connection.query(
+        `SELECT pt.cid, IFNULL(o.an, '') AS an, IFNULL(o.ovstost, '') AS ovstost, IFNULL(o.cur_dep, '') AS cur_dep,
+                COALESCE(ost.name, '') AS visit_outcome, IFNULL(o.pttype, '') AS pttype,
+                IFNULL(ptt.hipdata_code, '') AS hipdata_code, IFNULL(ptt.name, '') AS pttype_name,
+                DATE_FORMAT(o.vstdate, '%Y-%m-%d') AS service_date, TIME_FORMAT(o.vsttime, '%H:%i:%s') AS service_time,
+                IFNULL(v.income, 0) AS income, IFNULL(v.uc_money, 0) AS uc_money, IFNULL(v.rcpt_money, 0) AS rcpt_money,
+                IFNULL(v.debt_id_list, '') AS invno, IFNULL(ncp.nhso_status, '') AS nhso_status, ncp.nhso_seq,
+                COALESCE(
+                  (SELECT ah2.claim_code FROM authenhos ah2 WHERE ah2.vn = o.vn AND ah2.claim_code REGEXP '^EP' LIMIT 1),
+                  (SELECT vp2.auth_code FROM visit_pttype vp2 WHERE vp2.vn = o.vn AND vp2.auth_code REGEXP '^EP' LIMIT 1),
+                  ncp.nhso_authen_code,
+                  ''
+                ) AS close_code
          FROM ovst o
+         LEFT JOIN patient pt ON pt.hn = o.hn
          LEFT JOIN pttype ptt ON ptt.pttype = o.pttype
+         LEFT JOIN vn_stat v ON v.vn = o.vn
          LEFT JOIN ovstost ost ON ost.ovstost = o.ovstost
          LEFT JOIN nhso_confirm_privilege ncp ON ncp.vn = o.vn
          WHERE o.vn = ?
          LIMIT 1`,
         [vn]
       );
-      const existingRow = Array.isArray(existingRows[0]) && existingRows[0].length > 0
-        ? existingRows[0][0] as Record<string, unknown>
-        : null;
-
-      if (!cid || !isValidThaiCid(cid)) {
+      const visit = Array.isArray(visitRows) && visitRows.length > 0 ? visitRows[0] as Record<string, unknown> : null;
+      if (!visit) {
         summary.skipped += 1;
-        summary.results.push({ vn, status: 'skipped', message: 'CID ไม่ถูกต้อง' });
+        summary.results.push({ vn, status: 'skipped', message: 'ไม่พบ VN นี้ใน HOSxP' });
         continue;
       }
-
-      const effectiveHipdata = normalizeImportCellValue(existingRow?.hipdata_code) || normalizeImportCellValue(item.mainInscl);
-      const effectivePttype = normalizeImportCellValue(existingRow?.pttype);
-      const effectivePttypeName = normalizeImportCellValue(existingRow?.pttype_name) || normalizeImportCellValue(item.pttypeName);
-      if (!isNhsoCloseRightEligible({ hipdata_code: effectiveHipdata, pttype: effectivePttype, pttypeName: effectivePttypeName })) {
-        summary.skipped += 1;
-        summary.results.push({ vn, status: 'skipped', message: 'สิทธิไม่เข้าเกณฑ์ปิดสิทธิ NHSO (รองรับเฉพาะ UCS, LGO, WEL)' });
-        continue;
-      }
-
-      const outcome = normalizeImportCellValue(existingRow?.visit_outcome);
-      const ovstost = normalizeImportCellValue(existingRow?.ovstost);
-      const curDep = normalizeImportCellValue(existingRow?.cur_dep);
-      const isDischarged = (
-        ['กลับบ้าน', 'ตรวจแล้ว'].includes(outcome) ||
-        ['99', '999'].includes(ovstost) ||
-        curDep === '999'
-      ) && !['01', '02', '03', '04', '05', '09', '52', '54'].includes(ovstost);
-
-      if (!isDischarged) {
-        summary.skipped += 1;
-        summary.results.push({ vn, status: 'skipped', message: 'สถานะคนไข้ยังไม่เสร็จสิ้นบริการ/กลับบ้าน' });
-        continue;
-      }
-
-      if (normalizeImportCellValue(existingRow?.nhso_status) === 'Y') {
+      const hosxpCid = normalizeImportCellValue(visit.cid);
+      const cid = isValidThaiCid(hosxpCid) ? hosxpCid : normalizeImportCellValue(item.cid);
+      const verdict = evaluateNhsoCloseVisit({ ...visit, cid });
+      if (verdict.state !== 'ready') {
         summary.skipped += 1;
         summary.results.push({
           vn,
-          status: 'already_closed',
-          message: 'รายการนี้ปิดสิทธิแล้ว',
-          nhso_seq: normalizeImportCellValue(existingRow?.nhso_seq),
+          status: verdict.state === 'closed' ? 'already_closed' : 'skipped',
+          message: verdict.reason,
+          ...(verdict.state === 'closed' ? { nhso_seq: normalizeImportCellValue(visit.nhso_seq) } : {}),
         });
         continue;
       }
+      const income = Number(visit.income || 0);
+      const cashAmount = Number(visit.rcpt_money || 0);
+      const privilegeAmount = Number(visit.uc_money || 0);
+      const serviceMillis = hosxpDateTimeToMillis(visit.service_date, visit.service_time);
 
       const requestPayload = {
         hcode: options.hospitalCode,
         visitNumber: vn,
         pid: cid,
         transactionId: `${options.hospitalCode}${vn}`,
-        serviceDateTime: toUnixMillis(item.vstDateTime),
-        invoiceDateTime: toUnixMillis(item.vstDateTime),
-        mainInsclCode: normalizeImportCellValue(item.mainInscl) || 'UCS',
-        totalAmount: Number(item.income || 0),
-        paidAmount: Number(item.rcptMoney || 0),
-        privilegeAmount: Number(item.ucMoney || 0),
+        serviceDateTime: serviceMillis,
+        invoiceDateTime: serviceMillis,
+        mainInsclCode: normalizeImportCellValue(visit.hipdata_code).toUpperCase(),
+        totalAmount: income,
+        paidAmount: cashAmount,
+        privilegeAmount,
         claimServiceCode: options.claimServiceCode,
         sourceId: options.sourceId,
         computerName: process.env.COMPUTERNAME || 'FDH-RECT',
@@ -852,15 +837,17 @@ export const submitNhsoClosePrivileges = async (options: {
       };
 
       try {
+        const requestAt = new Date();
         const apiResult = await callNhsoClosePrivilegeApi(options.baseUrl, options.token, requestPayload);
         const seq = getCloseResponseValue(apiResult.parsedPayload, ['Seq', 'seq']);
         const authenCode = getCloseResponseValue(apiResult.parsedPayload, ['authenCode', 'AuthenCode', 'nhso_authen_code']);
         const sourceId = getCloseResponseValue(apiResult.parsedPayload, ['sourceID', 'sourceId']) || options.sourceId;
         const errorMessage = getCloseResponseError(apiResult.parsedPayload);
-        const pttype = normalizeImportCellValue(item.pttypeName).split(':')[0] || null;
-        const debtIdText = normalizeImportCellValue(item.invno).split(',')[0];
+        const pttype = normalizeImportCellValue(visit.pttype) || null;
+        const debtIdText = normalizeImportCellValue(visit.invno).split(',')[0];
         const debtId = debtIdText ? Number(debtIdText) : null;
-        const requestAt = new Date();
+        const isEpReturned = /^EP/i.test(authenCode || '');
+        const isSuccess = !!seq || isEpReturned;
 
         await connection.query(
           `INSERT INTO nhso_confirm_privilege
@@ -892,19 +879,16 @@ export const submitNhsoClosePrivileges = async (options: {
             requestAt,
             new Date(),
             confirmStaff || null,
-            seq ? 'Y' : 'E',
+            isSuccess ? 'Y' : 'E',
             Number.isFinite(debtId) ? debtId : null,
-            Number(item.income || 0),
+            income,
             pttype || null,
-            Number(item.ucMoney || 0),
-            Number(item.rcptMoney || 0),
+            privilegeAmount,
+            cashAmount,
             options.environment === 'uat' ? 'Y' : null,
             sourceId || options.sourceId,
           ]
         );
-
-        const isEpReturned = /^EP/i.test(authenCode || '');
-        const isSuccess = !!seq || isEpReturned;
 
         if (isSuccess) {
           summary.submitted += 1;
@@ -938,6 +922,9 @@ export const submitNhsoClosePrivileges = async (options: {
           status: 'error',
           message: error instanceof Error ? error.message : 'ส่งข้อมูลปิดสิทธิไม่สำเร็จ',
         });
+      }
+      } finally {
+        closingVns.delete(vn);
       }
     }
 

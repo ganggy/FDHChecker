@@ -1,0 +1,20 @@
+{  "compilerOptions": {
+    "ignoreDeprecations": "5.0",
+    "target": "ES2021",
+    "useDefineForClassFields": true,
+    "lib": ["ES2021", "DOM"],
+    "types": ["node"],
+    "module": "ES2020",
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "strict": true,
+    "noImplicitAny": false,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "moduleResolution": "node",
+    "rootDir": "..",
+    "outDir": "./dist"
+  },  "include": ["index.ts", "requestSafety.test.ts", "systemUpdate.ts"],
+  "exclude": ["dist", "node_modules"]
+}

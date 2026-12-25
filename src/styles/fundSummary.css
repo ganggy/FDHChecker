@@ -1,0 +1,173 @@
+/* การ์ดสรุปรายกองทุน (FundSummaryBar): การ์ดกระชับ 3 บรรทัด เรียงเป็นตาราง
+   รายละเอียดรอง (OPD/IPD, จำนวนสมบูรณ์/รอแก้) อยู่ใน tooltip ของการ์ด */
+
+.fsb {
+  margin-bottom: 20px;
+}
+
+.fsb-title-count {
+  margin-left: 8px;
+  padding: 2px 10px;
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.fsb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.fsb-card {
+  --fund-color: var(--text-muted);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 12px 16px;
+  font: inherit;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--fund-color);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+}
+
+.fsb-card:hover {
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+.fsb-card.selected {
+  background: color-mix(in srgb, var(--fund-color) 7%, var(--surface));
+  border-color: var(--fund-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--fund-color) 20%, transparent);
+}
+
+.fsb-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fsb-dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fund-color);
+}
+
+.fsb-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fsb-badge {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: var(--radius-full);
+  background: var(--danger-light);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.fsb-stats {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.fsb-total strong {
+  margin-right: 2px;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-primary);
+}
+
+.fsb-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--teal);
+}
+
+.fsb-rate {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.fsb-progress-track {
+  display: block;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.fsb-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-full);
+  transition: width 0.5s ease;
+}
+
+.fsb-fill--good { background: #22c55e; }
+.fsb-fill--warn { background: #f59e0b; }
+.fsb-fill--bad { background: #ef4444; }
+
+.fsb-tone--good { color: var(--success); }
+.fsb-tone--warn { color: var(--warning); }
+.fsb-tone--bad { color: var(--danger); }
+
+.fsb-toggle {
+  display: block;
+  margin: 12px auto 0;
+  padding: 7px 18px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--primary-dark);
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-full);
+  transition: background 0.2s ease;
+}
+
+.fsb-toggle:hover {
+  background: var(--primary-light);
+}
+
+.fsb .fund-summary-legend {
+  margin-top: 14px;
+}
+
+@media (max-width: 640px) {
+  .fsb-grid {
+    grid-template-columns: 1fr;
+  }
+}

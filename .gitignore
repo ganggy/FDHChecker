@@ -1,0 +1,54 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+.secrets/
+.update-state/
+
+# Local secrets and generated artifacts
+.env
+.env.*
+!.env.example
+outputs/
+exports/
+uploads/
+.codex-tmp/
+tmp/
+tmp_*
+server/test_out.json
+backups/
+mobile-builds/
+data/vault_embeddings_cache*.json
+
+# Runtime knowledge managed by FDH Local AI. The curated governance seed stays versioned.
+knowlage/ksp-vault/FDHChecker/70_AI_Managed/**/*.md
+!knowlage/ksp-vault/FDHChecker/70_AI_Managed/operations/ksp-vault-ai-governance.md
+knowlage/ksp-vault/FDHChecker/_ksp/ai-audit.jsonl
+knowlage/ksp-vault/FDHChecker/_ksp/ai-revisions/
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.agents/
+skills-lock.json
+*.xlsx
+
+!server/templates/*.xlsx
+cookies.txt
+scratch/

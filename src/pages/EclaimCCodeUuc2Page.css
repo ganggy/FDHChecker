@@ -1,0 +1,472 @@
+.eclaim-uuc2-page {
+  max-width: 1460px;
+  margin: 0 auto;
+  padding: 1.25rem;
+  color: #0f172a;
+}
+
+.eclaim-uuc2-hero {
+  background: linear-gradient(135deg, #1e293b 0%, #334155 55%, #0f766e 100%);
+  color: #ffffff;
+  border-radius: 14px;
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+.eclaim-uuc2-hero h1 {
+  margin: 0 0 0.3rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.eclaim-uuc2-hero p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: #e2e8f0;
+  line-height: 1.45;
+}
+
+.eclaim-uuc2-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.eclaim-uuc2-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 1rem 1.2rem;
+  margin-bottom: 1rem;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.eclaim-uuc2-dropzone {
+  border: 2px dashed #94a3b8;
+  border-radius: 10px;
+  padding: 1.1rem 1.25rem;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  transition: all 0.15s ease;
+}
+
+.eclaim-uuc2-dropzone.is-dragging {
+  border-color: #0d9488;
+  background: #f0fdfa;
+}
+
+.eclaim-uuc2-paste-box {
+  margin-top: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.eclaim-uuc2-paste-box textarea {
+  width: 100%;
+  min-height: 110px;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  resize: vertical;
+}
+
+.eclaim-uuc2-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.eclaim-uuc2-kpi {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.8rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.eclaim-uuc2-kpi span {
+  font-size: 0.76rem;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.eclaim-uuc2-kpi strong {
+  font-size: 1.22rem;
+  color: #0f172a;
+}
+
+.eclaim-uuc2-kpi small {
+  font-size: 0.74rem;
+  color: #475569;
+}
+
+.eclaim-uuc2-kpi.is-teal {
+  border-color: #99f6e4;
+  background: #f0fdfa;
+}
+
+.eclaim-uuc2-kpi.is-amber {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+
+.eclaim-uuc2-kpi.is-green {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.eclaim-uuc2-group-tabs {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.85rem;
+}
+
+.eclaim-uuc2-group-tab {
+  padding: 0.4rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.eclaim-uuc2-group-tab.is-active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
+.eclaim-uuc2-groups-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 0.65rem;
+}
+
+.eclaim-uuc2-group-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.7rem 0.85rem;
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.eclaim-uuc2-group-card:hover {
+  border-color: #0d9488;
+  box-shadow: 0 3px 10px rgba(13, 148, 136, 0.08);
+}
+
+.eclaim-uuc2-group-card.is-selected {
+  border-color: #0f766e;
+  background: #f0fdfa;
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.18);
+}
+
+.eclaim-uuc2-group-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.eclaim-uuc2-group-title {
+  font-weight: 700;
+  font-size: 0.84rem;
+  color: #0f172a;
+  word-break: break-word;
+}
+
+.eclaim-uuc2-group-count {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #0f172a;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.eclaim-uuc2-group-card.is-selected .eclaim-uuc2-group-count {
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.eclaim-uuc2-group-desc {
+  font-size: 0.74rem;
+  color: #475569;
+  line-height: 1.35;
+}
+
+.eclaim-uuc2-group-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 0.73rem;
+  color: #64748b;
+}
+
+.eclaim-uuc2-mini-btn {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.71rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.eclaim-uuc2-mini-btn:hover {
+  border-color: #0f766e;
+  color: #0f766e;
+}
+
+.eclaim-uuc2-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.85rem;
+}
+
+.eclaim-uuc2-filters {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.eclaim-uuc2-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.eclaim-uuc2-filters input,
+.eclaim-uuc2-filters select {
+  padding: 0.42rem 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  font-size: 0.82rem;
+  background: #ffffff;
+}
+
+.eclaim-uuc2-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.eclaim-uuc2-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0.48rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.eclaim-uuc2-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.eclaim-uuc2-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.eclaim-uuc2-btn.is-primary {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
+.eclaim-uuc2-btn.is-primary:hover:not(:disabled) {
+  background: #0d625b;
+}
+
+.eclaim-uuc2-btn.is-danger {
+  background: #b91c1c;
+  border-color: #b91c1c;
+  color: #ffffff;
+}
+
+.eclaim-uuc2-btn.is-danger:hover:not(:disabled) {
+  background: #991b1b;
+}
+
+.eclaim-uuc2-table-wrap {
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.eclaim-uuc2-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.81rem;
+}
+
+.eclaim-uuc2-table th {
+  background: #f8fafc;
+  color: #334155;
+  font-weight: 700;
+  text-align: left;
+  padding: 0.6rem 0.65rem;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.eclaim-uuc2-table td {
+  padding: 0.55rem 0.65rem;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: top;
+}
+
+.eclaim-uuc2-table tr:hover td {
+  background: #f8fafc;
+}
+
+.eclaim-uuc2-table tr.is-checked td {
+  background: #f0fdfa;
+}
+
+.eclaim-uuc2-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.eclaim-uuc2-pill.is-opd {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.eclaim-uuc2-pill.is-ipd {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+.eclaim-uuc2-pill.is-deny {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.eclaim-uuc2-pill.is-warn {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.eclaim-uuc2-pill.is-ok {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.eclaim-uuc2-pill.is-muted {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.eclaim-uuc2-alert {
+  padding: 0.7rem 0.95rem;
+  border-radius: 9px;
+  margin-bottom: 0.85rem;
+  font-size: 0.83rem;
+  line-height: 1.45;
+}
+
+.eclaim-uuc2-alert.is-info {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+}
+
+.eclaim-uuc2-alert.is-success {
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  color: #15803d;
+}
+
+.eclaim-uuc2-alert.is-error {
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #b91c1c;
+}
+
+.eclaim-uuc2-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.eclaim-uuc2-modal {
+  background: #ffffff;
+  border-radius: 14px;
+  max-width: 560px;
+  width: 100%;
+  padding: 1.35rem 1.5rem;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+}
+
+.eclaim-uuc2-modal h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+@media (max-width: 1024px) {
+  .eclaim-uuc2-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

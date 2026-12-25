@@ -1,0 +1,451 @@
+.radj-page {
+  max-width: 1460px;
+  margin: 0 auto;
+  padding: 1.25rem;
+  color: #0f172a;
+}
+
+.radj-hero {
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #0369a1 100%);
+  color: #ffffff;
+  border-radius: 14px;
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+.radj-hero h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.32rem;
+  font-weight: 700;
+}
+
+.radj-hero p {
+  margin: 0;
+  font-size: 0.87rem;
+  color: #dbeafe;
+  line-height: 1.45;
+}
+
+.radj-tabs {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.radj-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.6rem 1.1rem;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.radj-tab-btn.is-active {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.22);
+}
+
+.radj-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 1.1rem 1.25rem;
+  margin-bottom: 1rem;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.radj-card-title {
+  margin: 0 0 0.8rem;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.radj-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.radj-form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.radj-form-grid input,
+.radj-form-grid select,
+.radj-form-grid textarea {
+  padding: 0.46rem 0.65rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  font-size: 0.84rem;
+  font-family: inherit;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.radj-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.48rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.radj-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.radj-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.radj-btn.is-primary {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.radj-btn.is-primary:hover:not(:disabled) {
+  background: #1e40af;
+}
+
+.radj-btn.is-success {
+  background: #15803d;
+  border-color: #15803d;
+  color: #ffffff;
+}
+
+.radj-btn.is-danger {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.radj-quick-cycles {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+  align-items: center;
+}
+
+.radj-alert {
+  padding: 0.7rem 1rem;
+  border-radius: 9px;
+  margin-bottom: 0.9rem;
+  font-size: 0.84rem;
+}
+
+.radj-alert.is-success {
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  color: #15803d;
+}
+
+.radj-alert.is-error {
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #b91c1c;
+}
+
+.radj-table-wrap {
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+}
+
+.radj-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.radj-table th {
+  background: #f8fafc;
+  color: #334155;
+  font-weight: 700;
+  text-align: left;
+  padding: 0.55rem 0.6rem;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.radj-table td {
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: top;
+}
+
+.radj-table th.num,
+.radj-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.radj-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.radj-pill.is-right { background: #dbeafe; color: #1d4ed8; }
+.radj-pill.is-amount { background: #fef3c7; color: #b45309; }
+.radj-pill.is-both { background: #ede9fe; color: #6d28d9; }
+.radj-pill.is-add { background: #dcfce7; color: #15803d; }
+.radj-pill.is-remove { background: #fee2e2; color: #b91c1c; }
+
+/* Filter Pills */
+.radj-filter-pills {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+  align-items: center;
+}
+
+.radj-filter-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.radj-filter-pill.is-active {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+/* Modal & Official Thai Memo A4 */
+.radj-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.58);
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.radj-modal-container {
+  background: #ffffff;
+  border-radius: 14px;
+  max-width: 1120px;
+  width: 96vw;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+}
+
+.radj-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem 1.25rem;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+  flex-wrap: wrap;
+}
+
+.radj-modal-body {
+  padding: 1.25rem;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.radj-modal-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1.25rem;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+  flex-wrap: wrap;
+}
+
+/* Official Memo Sheet */
+.radj-print-sheet {
+  background: #ffffff;
+  color: #0f172a;
+  padding: 8px 6px;
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.radj-memo-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 2px solid #0f172a;
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+
+.radj-memo-title {
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.radj-memo-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 18px;
+  margin-bottom: 10px;
+  font-size: 0.88rem;
+}
+
+.radj-memo-meta .full {
+  grid-column: span 2;
+}
+
+.radj-memo-paragraph {
+  text-indent: 2.4em;
+  margin: 10px 0;
+  text-align: justify;
+}
+
+.radj-print-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  margin: 10px 0 12px;
+}
+
+.radj-print-table th,
+.radj-print-table td {
+  border: 1px solid #334155;
+  padding: 5px 6px;
+  vertical-align: top;
+}
+
+.radj-print-table th {
+  background: #f1f5f9;
+  font-weight: 700;
+  text-align: center;
+}
+
+.radj-print-table td.num,
+.radj-print-table th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.radj-print-table.is-attachment {
+  font-size: 0.72rem;
+}
+
+.radj-print-table.is-attachment th,
+.radj-print-table.is-attachment td {
+  padding: 4px 4px;
+}
+
+.radj-sig-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 32px;
+  text-align: center;
+  font-size: 0.83rem;
+}
+
+.radj-sig-line {
+  height: 36px;
+}
+
+.radj-page-break {
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 2px dashed #cbd5e1;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .radj-modal-body,
+  .radj-modal-body * {
+    visibility: visible;
+  }
+  .radj-modal-overlay {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 0;
+    background: transparent;
+    display: block;
+  }
+  .radj-modal-container {
+    max-width: 100%;
+    width: 100%;
+    max-height: none;
+    box-shadow: none;
+    border-radius: 0;
+    overflow: visible;
+  }
+  .radj-modal-body {
+    padding: 0;
+    overflow: visible;
+  }
+  .radj-modal-header,
+  .radj-modal-footer,
+  .no-print {
+    display: none !important;
+  }
+  .radj-page-break {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+    page-break-before: always;
+    break-before: page;
+  }
+}

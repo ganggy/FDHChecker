@@ -28,7 +28,13 @@ import { activeHospitalDatabaseConfig, type HospitalConnection } from '../hospit
 import { readHospitalIdentity } from '../siteProfile.js';
 import { getAppSetting } from './system.repository.js';
 import { normalizeImportCellValue, parseFlexibleDateTime } from '../utils/dataNormalization.js';
-import { classifyNhsoAuthenResponse, formatNhsoServiceDate } from '../nhsoAuthenHelpers.js';
+import {
+  buildAuthenRightCondition,
+  classifyNhsoAuthenResponse,
+  formatNhsoServiceDate,
+  parseAuthenRightGroups,
+  type AuthenRightGroup,
+} from '../nhsoAuthenHelpers.js';
 import { fetchWithTimeout } from '../httpClient.js';
 import { getApVaccineRule, validateApVaccineEligibility } from '../mophVaccineRules.js';
 import { buildFdhTrackRequestPayload, consolidateFdhOopRows, parseFdhTrackResponse, type FdhExportProfile } from '../fdhExport.js';
@@ -370,6 +376,31 @@ export const getAuthenSyncLogs = async (limit = 100): Promise<Record<string, unk
       [limit]
     );
     return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
+  } finally {
+    connection.release();
+  }
+};
+
+/** สิทธิของแต่ละ VN จาก HOSxP ใช้แสดงในประวัติ Authen (log เก็บอยู่คนละฐานจึง join ตรงไม่ได้) */
+export const getVisitRightsByVn = async (vns: string[]) => {
+  const rights = new Map<string, { hipdataCode: string; pttypeName: string }>();
+  if (vns.length === 0) return rights;
+  const connection = await getUTFConnection();
+  try {
+    const [rows] = await connection.query(
+      `SELECT o.vn, ptt.hipdata_code, ptt.name AS pttype_name
+       FROM ovst o
+       LEFT JOIN pttype ptt ON ptt.pttype = o.pttype
+       WHERE o.vn IN (?)`,
+      [vns],
+    );
+    for (const row of Array.isArray(rows) ? (rows as Record<string, unknown>[]) : []) {
+      rights.set(String(row.vn), {
+        hipdataCode: String(row.hipdata_code ?? '').trim().toUpperCase(),
+        pttypeName: String(row.pttype_name ?? '').trim(),
+      });
+    }
+    return rights;
   } finally {
     connection.release();
   }
@@ -1695,7 +1726,13 @@ export const getMophClaimDashboardSummary = async (options: {
   }
 };
 
-const getNhsoAuthenCandidates = async (startDate: string, endDate: string, retryNotFound = false) => {
+const getNhsoAuthenCandidates = async (
+  startDate: string,
+  endDate: string,
+  retryNotFound: boolean,
+  rightGroups: AuthenRightGroup[],
+) => {
+  const rightCondition = buildAuthenRightCondition(rightGroups, 'ptt.hipdata_code');
   const connection = await getUTFConnection();
   try {
     const cancelFilter = retryNotFound
@@ -1716,18 +1753,20 @@ const getNhsoAuthenCandidates = async (startDate: string, endDate: string, retry
               ) AS per_day
        FROM ovst o
        LEFT JOIN patient pt ON pt.hn = o.hn
+       LEFT JOIN pttype ptt ON ptt.pttype = o.pttype
        LEFT JOIN visit_pttype vp ON vp.vn = o.vn AND vp.pttype = o.pttype
        LEFT JOIN authenhos ah ON ah.vn = o.vn
        WHERE o.vstdate BETWEEN ? AND ?
          AND IFNULL(vp.auth_code, '') = ''
          AND IFNULL(ah.claim_code, '') = ''
+         ${rightCondition.sql}
          AND NOT EXISTS (
             SELECT 1
             FROM ${repstmDatabaseName}.authen_sync_cancel ac
             ${cancelFilter}
          )
        ORDER BY o.vstdate DESC, o.vn DESC`,
-      [startDate, endDate]
+      [startDate, endDate, ...rightCondition.params]
     );
     return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
   } finally {
@@ -1883,6 +1922,7 @@ export const syncNhsoAuthenCodes = async (options: {
   endDate: string;
   maxDays?: number;
   retryNotFound?: boolean;
+  rightGroups?: AuthenRightGroup[];
   onProgress?: (progress: NhsoAuthenSyncProgress) => void;
   shouldStop?: () => boolean;
 }) => {
@@ -1896,7 +1936,12 @@ export const syncNhsoAuthenCodes = async (options: {
     throw new Error(`ช่วงวันที่มากเกินไป ระบบนี้รองรับไม่เกิน ${options.maxDays} วัน`);
   }
 
-  const candidates = await getNhsoAuthenCandidates(options.startDate, options.endDate, Boolean(options.retryNotFound));
+  const candidates = await getNhsoAuthenCandidates(
+    options.startDate,
+    options.endDate,
+    Boolean(options.retryNotFound),
+    parseAuthenRightGroups(options.rightGroups),
+  );
   const summary = {
     total: candidates.length,
     processed: 0,

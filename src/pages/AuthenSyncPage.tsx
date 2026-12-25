@@ -1,6 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { formatLocalDateDaysAgo, formatLocalDateInput } from '../utils/dateUtils';
 
+type AuthenRightGroup = 'UCS' | 'LGO' | 'OFC' | 'SSS' | 'OTHER';
+
+const RIGHT_GROUP_OPTIONS: Array<{ value: AuthenRightGroup; label: string }> = [
+  { value: 'UCS', label: 'บัตรทอง' },
+  { value: 'LGO', label: 'อปท. / กทม. / พัทยา' },
+  { value: 'OFC', label: 'ข้าราชการ' },
+  { value: 'SSS', label: 'ประกันสังคม' },
+  { value: 'OTHER', label: 'อื่นๆ (ชำระเงินเอง, พ.ร.บ. ฯลฯ)' },
+];
+
+const formatRightGroup = (group?: string | null) => {
+  if (group === 'OTHER') return 'อื่นๆ';
+  return RIGHT_GROUP_OPTIONS.find((option) => option.value === group)?.label || '-';
+};
+
 interface NhsoAuthenSettings {
   environment?: 'prd' | 'uat';
   token?: string;
@@ -19,10 +34,13 @@ interface AuthenLogRow {
   authen_datetime?: string;
   status: string;
   message?: string;
+  right_group?: AuthenRightGroup | null;
+  pttype_name?: string | null;
   synced_at: string;
 }
 
 interface AuthenSyncStatus {
+  rightGroups?: AuthenRightGroup[];
   running: boolean;
   cancelRequested: boolean;
   cancelled: boolean;
@@ -65,6 +83,7 @@ export const AuthenSyncPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [retryNotFound, setRetryNotFound] = useState(false);
+  const [rightGroups, setRightGroups] = useState<AuthenRightGroup[]>(['UCS']);
   const [logsLoading, setLogsLoading] = useState(false);
   const [jobStatus, setJobStatus] = useState<AuthenSyncStatus | null>(null);
   const [logs, setLogs] = useState<AuthenLogRow[]>([]);
@@ -183,7 +202,7 @@ export const AuthenSyncPage: React.FC = () => {
       const response = await fetch('/api/nhso/authen/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ startDate, endDate, async: true, retryNotFound }),
+        body: JSON.stringify({ startDate, endDate, async: true, retryNotFound, rightGroups }),
       });
       const json = await response.json();
       if (!response.ok || !json.success) {
@@ -211,6 +230,10 @@ export const AuthenSyncPage: React.FC = () => {
     } catch {
       setStopping(false);
     }
+  };
+
+  const toggleRightGroup = (group: AuthenRightGroup) => {
+    setRightGroups((prev) => (prev.includes(group) ? prev.filter((item) => item !== group) : [...prev, group]));
   };
 
   const maskedToken = settings.token
@@ -300,6 +323,11 @@ export const AuthenSyncPage: React.FC = () => {
                     {remainingSec != null ? ` · เหลือประมาณ ${formatDuration(remainingSec)}` : ''}
                   </span>
                 </div>
+                {Boolean(jobStatus.rightGroups?.length) && (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
+                    สิทธิที่ตรวจ: <strong>{jobStatus.rightGroups?.map(formatRightGroup).join(', ')}</strong>
+                  </div>
+                )}
                 {jobStatus.lastMessage && (
                   <div style={{ fontSize: 12, color: 'var(--text-primary)', marginTop: 6 }}>
                     {jobStatus.lastMessage}
@@ -350,6 +378,27 @@ export const AuthenSyncPage: React.FC = () => {
             </div>
           </div>
 
+          <fieldset style={{ border: 0, padding: 0, margin: '0 0 14px' }} disabled={syncing}>
+            <legend className="form-label" style={{ padding: 0 }}>สิทธิที่ต้องการตรวจ</legend>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px' }}>
+              {RIGHT_GROUP_OPTIONS.map((option) => (
+                <label key={option.value} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: syncing ? 'not-allowed' : 'pointer', fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={rightGroups.includes(option.value)}
+                    onChange={() => toggleRightGroup(option.value)}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+            </div>
+            <div style={{ fontSize: 12, color: rightGroups.length ? 'var(--text-muted)' : '#b91c1c', marginTop: 6 }}>
+              {rightGroups.length
+                ? 'ตรวจเฉพาะ visit ที่ใช้สิทธิที่เลือกและยังไม่มี Authen Code'
+                : 'กรุณาเลือกสิทธิอย่างน้อย 1 กลุ่ม'}
+            </div>
+          </fieldset>
+
           <div style={{ marginBottom: 14 }}>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: syncing ? 'not-allowed' : 'pointer', fontSize: 13 }}>
               <input
@@ -366,7 +415,7 @@ export const AuthenSyncPage: React.FC = () => {
             <button className="btn btn-secondary" onClick={handleSave} disabled={saving || syncing}>
               {saving ? 'กำลังบันทึก...' : '💾 บันทึกค่าเชื่อมต่อ'}
             </button>
-            <button className="btn btn-primary" onClick={handleSync} disabled={saving || syncing}>
+            <button className="btn btn-primary" onClick={handleSync} disabled={saving || syncing || rightGroups.length === 0}>
               {syncing
                 ? `⏳ กำลัง Sync (${jobStatus?.processed || 0}/${jobStatus?.total || 0})...`
                 : 'เริ่มนำเข้า Authen Code'}
@@ -407,6 +456,7 @@ export const AuthenSyncPage: React.FC = () => {
                   <tr>
                     <th>VN</th>
                     <th>CID</th>
+                    <th>สิทธิ</th>
                     <th>Claim Code</th>
                     <th>สถานะ</th>
                     <th>ข้อความ</th>
@@ -418,6 +468,7 @@ export const AuthenSyncPage: React.FC = () => {
                     <tr key={row.id}>
                       <td className="table-cell-nowrap workflow-id-cell">{row.vn}</td>
                       <td className="table-cell-nowrap workflow-id-cell">{row.cid || '-'}</td>
+                      <td className="table-cell-nowrap" title={row.pttype_name || undefined}>{formatRightGroup(row.right_group)}</td>
                       <td className="table-cell-nowrap workflow-code-cell">{row.claim_code || '-'}</td>
                       <td className="table-cell-nowrap">
                         <span className={`badge ${row.status === 'updated' ? 'badge-success' : row.status === 'error' ? 'badge-danger' : 'badge-warning'}`}>

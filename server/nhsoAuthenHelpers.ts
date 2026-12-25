@@ -92,3 +92,58 @@ export const classifyNhsoAuthenResponse = (
     errorMessage: `NHSO API ตอบกลับผิดพลาด (HTTP ${httpStatus}${payloadMessage ? `: ${payloadMessage}` : ''})`,
   };
 };
+
+/** กลุ่มสิทธิ (pttype.hipdata_code) ที่เลือกได้ตอนนำเข้า Authen Code; OTHER คือรหัสที่ไม่อยู่ในกลุ่มอื่นหรือไม่มีรหัส */
+const AUTHEN_RIGHT_CODES = {
+  UCS: ['UCS', 'WEL'],
+  LGO: ['LGO', 'BKK', 'PTY'],
+  OFC: ['OFC'],
+  SSS: ['SSS', 'SSI'],
+} as const;
+
+export type AuthenRightGroup = keyof typeof AUTHEN_RIGHT_CODES | 'OTHER';
+
+export const AUTHEN_RIGHT_GROUPS: AuthenRightGroup[] = ['UCS', 'LGO', 'OFC', 'SSS', 'OTHER'];
+
+const KNOWN_RIGHT_CODES: string[] = Object.values(AUTHEN_RIGHT_CODES).flat();
+
+export const getAuthenRightGroup = (hipdataCode: unknown): AuthenRightGroup => {
+  const code = String(hipdataCode ?? '').trim().toUpperCase();
+  for (const [group, codes] of Object.entries(AUTHEN_RIGHT_CODES)) {
+    if ((codes as readonly string[]).includes(code)) return group as AuthenRightGroup;
+  }
+  return 'OTHER';
+};
+
+/** ไม่ส่งค่า = ทุกสิทธิ (พฤติกรรมเดิมของ API); ส่งค่าว่างหรือกลุ่มที่ไม่รู้จัก = ผิดพลาด ไม่ขยายเป็นทุกสิทธิเงียบ ๆ */
+export const parseAuthenRightGroups = (value: unknown): AuthenRightGroup[] => {
+  if (value === undefined) return [...AUTHEN_RIGHT_GROUPS];
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error('กรุณาเลือกสิทธิอย่างน้อย 1 กลุ่ม');
+  }
+  if (value.some((item) => !AUTHEN_RIGHT_GROUPS.includes(item as AuthenRightGroup))) {
+    throw new Error('กลุ่มสิทธิไม่ถูกต้อง');
+  }
+  return AUTHEN_RIGHT_GROUPS.filter((group) => value.includes(group));
+};
+
+export const buildAuthenRightCondition = (
+  groups: AuthenRightGroup[],
+  column: string,
+): { sql: string; params: string[][] } => {
+  if (AUTHEN_RIGHT_GROUPS.every((group) => groups.includes(group))) return { sql: '', params: [] };
+  const expression = `UPPER(TRIM(COALESCE(${column}, '')))`;
+  const codes = groups.flatMap((group) => (group === 'OTHER' ? [] : [...AUTHEN_RIGHT_CODES[group]]));
+  const parts: string[] = [];
+  const params: string[][] = [];
+  if (codes.length > 0) {
+    parts.push(`${expression} IN (?)`);
+    params.push(codes);
+  }
+  if (groups.includes('OTHER')) {
+    parts.push(`${expression} NOT IN (?)`);
+    params.push(KNOWN_RIGHT_CODES);
+  }
+  if (parts.length === 0) throw new Error('กรุณาเลือกสิทธิอย่างน้อย 1 กลุ่ม');
+  return { sql: `AND (${parts.join(' OR ')})`, params };
+};

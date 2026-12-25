@@ -1,4 +1,5 @@
 import { canAccessApiPage } from './apiPagePermissions.js';
+import { getAuthenRightGroup, parseAuthenRightGroups, type AuthenRightGroup } from './nhsoAuthenHelpers.js';
 import { clearHospitalProfileCache, parseTbReportSettings } from './hospitalNetwork.js';
 import { hospitalProfileRouter, publicSiteRouter } from './routes/hospitalProfileRoutes.js';
 import { RECEIVABLE_RIGHT_MAPPINGS, RECEIVABLE_MAPPING_SETTING_KEY, validateReceivableMappings, applyReceivableMappings, upgradeLegacySubAccountMappings } from './receivableMapping.js';
@@ -120,6 +121,7 @@ import {
   syncNhsoAuthenCodes,
   syncNhsoIpdAuthenCodes,
   getAuthenSyncLogs,
+  getVisitRightsByVn,
   ensureNhsoClosePrivilegeTable,
   getNhsoClosePrivilegeCandidates,
   getNhsoClosePrivilegeHistory,
@@ -6678,6 +6680,7 @@ app.post('/api/config/nhso-authen-settings', async (req, res) => {
 });
 
 interface AuthenSyncJobState {
+  rightGroups: AuthenRightGroup[];
   running: boolean;
   cancelRequested: boolean;
   cancelled: boolean;
@@ -6698,6 +6701,7 @@ interface AuthenSyncJobState {
 }
 
 const authenSyncJobState: AuthenSyncJobState = {
+  rightGroups: [],
   running: false,
   cancelRequested: false,
   cancelled: false,
@@ -6733,14 +6737,21 @@ app.post('/api/nhso/authen/sync', async (req, res) => {
   req.setTimeout(0);
   res.setTimeout(0);
   try {
-    const { startDate, endDate, async: runAsync, retryNotFound } = req.body as {
+    const { startDate, endDate, async: runAsync, retryNotFound, rightGroups: requestedRights } = req.body as {
       startDate?: string;
       endDate?: string;
       async?: boolean;
       retryNotFound?: boolean;
+      rightGroups?: unknown;
     };
     if (!startDate || !endDate) {
       return res.status(400).json({ success: false, error: 'กรุณาระบุวันที่เริ่มต้นและสิ้นสุด' });
+    }
+    let rightGroups: AuthenRightGroup[];
+    try {
+      rightGroups = parseAuthenRightGroups(requestedRights);
+    } catch (error) {
+      return res.status(400).json({ success: false, error: error instanceof Error ? error.message : 'กลุ่มสิทธิไม่ถูกต้อง' });
     }
     if (authenSyncJobState.running) {
       return res.status(409).json({
@@ -6770,6 +6781,7 @@ app.post('/api/nhso/authen/sync', async (req, res) => {
     }
 
     Object.assign(authenSyncJobState, {
+      rightGroups,
       running: true,
       cancelRequested: false,
       cancelled: false,
@@ -6799,6 +6811,7 @@ app.post('/api/nhso/authen/sync', async (req, res) => {
           endDate,
           maxDays: 0,
           retryNotFound: Boolean(retryNotFound),
+          rightGroups,
           shouldStop: () => authenSyncJobState.cancelRequested,
           onProgress: (p) => {
             authenSyncJobState.total = p.total;
@@ -6854,7 +6867,21 @@ app.post('/api/nhso/authen/sync', async (req, res) => {
 app.get('/api/nhso/authen/logs', async (req, res) => {
   try {
     const limit = Number(req.query.limit || 100);
-    const data = await getAuthenSyncLogs(limit);
+    const logs = await getAuthenSyncLogs(limit);
+    const vns = [...new Set(logs.map((row) => String(row.vn || '')).filter(Boolean))];
+    // อ่านสิทธิไม่ได้ก็ยังแสดงประวัติได้
+    const rights = await getVisitRightsByVn(vns).catch((error) => {
+      console.error('Error reading visit rights for authen logs:', error);
+      return new Map<string, { hipdataCode: string; pttypeName: string }>();
+    });
+    const data = logs.map((row) => {
+      const right = rights.get(String(row.vn || ''));
+      return {
+        ...row,
+        right_group: right ? getAuthenRightGroup(right.hipdataCode) : null,
+        pttype_name: right?.pttypeName || null,
+      };
+    });
     res.json({ success: true, data });
   } catch (error) {
     console.error('Error reading NHSO authen sync logs:', error);

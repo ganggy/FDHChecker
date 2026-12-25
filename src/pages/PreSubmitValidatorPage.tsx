@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { formatLocalDateDaysAgo, formatLocalDateInput } from '../utils/dateUtils';
+import { confirmAutoFix } from '../utils/autoFixConfirm';
 
 // แมปรหัส issue ไปยัง 16 แฟ้ม
 const ISSUE_FILE_MAP: Record<string, string[]> = {
@@ -98,8 +99,8 @@ const ISSUE_LABELS: Record<string, string> = {
   'ER-NUMERIC-DX': 'พบรหัสหัตถการตัวเลขตกค้างในตารางวินิจฉัยโรค (ลบ/ย้าย Auto ได้)',
   'ER-DENTAL-MISSING-DTMAIN': 'มีรหัสโรคทันตกรรมแต่ขาดข้อมูลหัตถการใน dtmain (สร้าง Auto ได้)',
   'ER-MISSING-PDX': 'มีการลงรหัสโรคแต่ขาดรหัสโรคหลัก diagtype=1 (ตั้งค่า Auto ได้)',
-  'ER-HERB-MISSING-DX': 'มีการสั่งยาสมุนไพรแต่ขาดรหัสวินิจฉัยตามข้อบ่งใช้ (เติม Auto ได้)',
-  'ER-PALLIATIVE-MORPHINE-MISSING-DX': 'มีการสั่งจ่ายยากลุ่มมอร์ฟีนแต่ขาดรหัสวินิจฉัย Z51.5 / Z71.8 (เติม Auto ได้)',
+  'ER-HERB-MISSING-DX': 'มีการสั่งยาสมุนไพรแต่ขาดรหัสวินิจฉัยตามข้อบ่งใช้',
+  'ER-PALLIATIVE-MORPHINE-MISSING-DX': 'มีการสั่งจ่ายยากลุ่มมอร์ฟีนแต่ขาดรหัสวินิจฉัย Z51.5 / Z71.8',
   'ER-853': 'เบิกรหัสนวด/ประคบสมุนไพรซ้ำในวันเดียวกันเกิน 1 รหัส (กค 0422.2/ว 447)',
   'OPD-TM01': 'เบิกรหัสนวด/ประคบสมุนไพรซ้ำในวันเดียวกันเกิน 1 รหัส (กค 0422.2/ว 447)',
   'OPD-DX01': 'รหัสวินิจฉัยกลุ่ม S มีน้อยกว่า 5 หลัก',
@@ -140,8 +141,11 @@ interface FileSummary {
   label: string;
   critical: number;
   warning: number;
-  visits: Array<{ vn: string; hn: string; patient_name?: string; vstdate?: string; issue: string; isCritical: boolean; can_auto_fix?: boolean }>;
+  visits: Array<{ vn: string; hn: string; patient_name?: string; vstdate?: string; issue: string; suggestion: string; isCritical: boolean; can_auto_fix?: boolean }>;
 }
+
+/** ระบบแนะนำรหัสได้แต่ไม่บันทึกให้ จึงแสดงข้อความเต็มที่มีชื่อยาและรหัสตามข้อบ่งใช้ */
+const SUGGESTION_ISSUES = new Set(['ER-HERB-MISSING-DX', 'ER-PALLIATIVE-MORPHINE-MISSING-DX']);
 
 function buildFileSummary(visits: VisitRow[]): FileSummary[] {
   const fileMap: Record<string, FileSummary> = {};
@@ -164,6 +168,7 @@ function buildFileSummary(visits: VisitRow[]): FileSummary[] {
           patient_name: v.patient_name || v.patientName,
           vstdate: v.vstdate || v.serviceDate,
           issue: issueCode,
+          suggestion: SUGGESTION_ISSUES.has(issueCode) ? issue.slice(issueCode.length).replace(/^:\s*/, '') : '',
           isCritical: isCritical(issueCode),
           can_auto_fix: Boolean(v.can_auto_fix),
         };
@@ -221,6 +226,8 @@ export default function PreSubmitValidatorPage() {
   };
 
   const handleSingleAutoFix = async (vn: string) => {
+    const visit = visits.find((item) => item.vn === vn);
+    if (!visit || !confirmAutoFix([visit], '')) return;
     setFixingVn(vn);
     setFixAlert(null);
     try {
@@ -231,8 +238,10 @@ export default function PreSubmitValidatorPage() {
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error || 'แก้ไขอัตโนมัติไม่สำเร็จ');
-      setFixAlert({ type: 'success', message: `แก้ไขอัตโนมัติสำหรับ VN ${vn} สำเร็จ: ${json.data.message}` });
+      // API ตอบ success แม้ไม่ได้แก้อะไร ผลจริงอยู่ใน data.success
+      if (!json.data?.success) throw new Error(`VN ${vn} ยังไม่ได้แก้: ${json.data?.message || 'ไม่ทราบสาเหตุ'}`);
       await handleLoad();
+      setFixAlert({ type: 'success', message: `แก้ไขอัตโนมัติสำหรับ VN ${vn} สำเร็จ: ${json.data.message}` });
     } catch (err) {
       setFixAlert({ type: 'error', message: err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการแก้ไข' });
     } finally {
@@ -241,7 +250,7 @@ export default function PreSubmitValidatorPage() {
   };
 
   const handleBatchAutoFix = async () => {
-    if (!autoFixableVisits.length) return;
+    if (!autoFixableVisits.length || !confirmAutoFix(autoFixableVisits, 'ที่โหลดไว้ในหน้านี้')) return;
     setBatchFixing(true);
     setFixAlert(null);
     try {
@@ -252,8 +261,8 @@ export default function PreSubmitValidatorPage() {
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error || 'แก้ไขแบบกลุ่มไม่สำเร็จ');
-      setFixAlert({ type: 'success', message: `แก้ไขอัตโนมัติเรียบร้อย: สำเร็จ ${json.data.fixedCount} จาก ${json.data.total} รายการ` });
       await handleLoad();
+      setFixAlert({ type: json.data.fixedCount === json.data.total ? 'success' : 'error', message: `แก้ไขอัตโนมัติ: สำเร็จ ${json.data.fixedCount} จาก ${json.data.total} รายการ` });
     } catch (err) {
       setFixAlert({ type: 'error', message: err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการแก้ไขแบบกลุ่ม' });
     } finally {
@@ -400,7 +409,7 @@ export default function PreSubmitValidatorPage() {
                                 <td className="workflow-person-cell">{row.patient_name || '-'}</td>
                                 <td className="table-cell-nowrap">{row.vstdate?.slice(0, 10) || '-'}</td>
                                 <td><span className="badge badge-secondary">{row.issue}</span></td>
-                                <td style={{ fontSize: 13 }}>{ISSUE_LABELS[row.issue] || row.issue}</td>
+                                <td style={{ fontSize: 13 }}>{row.suggestion || ISSUE_LABELS[row.issue] || row.issue}</td>
                                 <td>
                                   {row.isCritical ? (
                                     <span className="badge badge-danger">ห้ามส่ง</span>

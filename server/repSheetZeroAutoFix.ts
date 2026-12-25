@@ -2,7 +2,13 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { getUTFConnection } from './db/connection.js';
 import { readHospitalSchema } from './hospitalSchema.js';
 import { getNextHospitalSerial } from './hospitalDatabase.js';
-import { evaluateHerbalMedicationMatch } from '../src/utils/herbalMedicationRules.js';
+import { describeHerbalDiagnosisOptions } from '../src/utils/herbalMedicationRules.js';
+
+/**
+ * รหัสวินิจฉัยต้องมาจากผู้วินิจฉัย ไม่ใช่อนุมานจากยาที่จ่าย
+ * สองรายการนี้จึงแสดงเป็นคำแนะนำ (autoFixable = false) และ applyRepSheetZeroFix จะไม่เขียนลง HOSxP
+ */
+const SUGGESTION_ONLY_FIX_TYPES = ['ADD_HERBAL_DIAG', 'ADD_PALLIATIVE_MORPHINE_DX'];
 
 export interface RepSheetZeroFixOpportunity {
   fixType: 'LINK_AUTHEN' | 'REMOVE_NUMERIC_DX' | 'ADD_DENTAL_EXAM' | 'SET_PRIMARY_DX' | 'ADD_HERBAL_DIAG' | 'ADD_PALLIATIVE_MORPHINE_DX';
@@ -186,24 +192,14 @@ export async function detectRepSheetZeroFix(params: {
           [vn]
         );
         const currentDiags = (Array.isArray(dxRows) ? dxRows : []).map((r) => String(r.icd10 || ''));
-        const assessment = evaluateHerbalMedicationMatch(currentDiags, herbNames.join(', '));
-        if (assessment.status !== 'valid' && assessment.medicineRecommendations.length > 0) {
-          const recCodes: string[] = [];
-          for (const rec of assessment.medicineRecommendations) {
-            for (const ind of rec.indications) {
-              for (const c of ind.diagnosisCodes) {
-                if (c && c !== 'U57' && !recCodes.includes(c)) recCodes.push(c);
-              }
-            }
-          }
-          if (recCodes.length > 0) {
-            opportunities.push({
-              fixType: 'ADD_HERBAL_DIAG',
-              title: 'เพิ่มรหัสวินิจฉัยยาสมุนไพร',
-              detail: `สั่งยาสมุนไพร (${herbNames.join(', ')}) แต่ขาดรหัสโรคตามข้อบ่งใช้ พร้อมเติมรหัส ${recCodes[0]} อัตโนมัติ`,
-              autoFixable: true,
-            });
-          }
+        const options = describeHerbalDiagnosisOptions(currentDiags, herbNames.join(', '));
+        if (options) {
+          opportunities.push({
+            fixType: 'ADD_HERBAL_DIAG',
+            title: 'แนะนำ: ตรวจรหัสวินิจฉัยของยาสมุนไพร',
+            detail: `ยังไม่มีรหัสโรคตามข้อบ่งใช้ — ${options} ให้แพทย์/เวชระเบียนบันทึกตามที่วินิจฉัยจริง`,
+            autoFixable: false,
+          });
         }
       }
     }
@@ -255,9 +251,9 @@ export async function detectRepSheetZeroFix(params: {
             const dateDesc = priorDate ? ` เมื่อ ${priorDate}` : '';
             opportunities.push({
               fixType: 'ADD_PALLIATIVE_MORPHINE_DX',
-              title: `เพิ่มรหัสวินิจฉัย ${missingCodes.join(' & ')} (ผู้ป่วย Palliative ได้รับมอร์ฟีน)`,
-              detail: `ผู้ป่วยมีประวัติ Palliative Care${dateDesc} และได้รับยากลุ่มมอร์ฟีน (${morphNames.join(', ')}) แต่ยังขาดรหัสวินิจฉัย ${missingCodes.join(', ')}`,
-              autoFixable: true,
+              title: `แนะนำ: ตรวจรหัสวินิจฉัย ${missingCodes.join(' และ ')}`,
+              detail: `ผู้ป่วยมีประวัติ Palliative Care${dateDesc} และได้รับยากลุ่มมอร์ฟีน (${morphNames.join(', ')}) แต่ยังไม่มีรหัส ${missingCodes.join(', ')} ให้แพทย์/เวชระเบียนบันทึกตามที่วินิจฉัยจริง`,
+              autoFixable: false,
             });
           }
         }
@@ -269,7 +265,7 @@ export async function detectRepSheetZeroFix(params: {
       an,
       hn: params.hn || '',
       opportunities,
-      canAutoFix: opportunities.length > 0,
+      canAutoFix: opportunities.some((item) => item.autoFixable),
     };
   } finally {
     connection.release();
@@ -285,28 +281,32 @@ export async function applyRepSheetZeroFix(params: {
   fixType?: 'ALL' | 'LINK_AUTHEN' | 'REMOVE_NUMERIC_DX' | 'ADD_DENTAL_EXAM' | 'SET_PRIMARY_DX' | 'ADD_HERBAL_DIAG' | 'ADD_PALLIATIVE_MORPHINE_DX';
   actorName?: string;
 }): Promise<RepSheetZeroFixExecutionResult> {
-  const { vn, an, fixType = 'ALL', actorName = 'admin' } = params;
+  const { vn, an, fixType = 'ALL' } = params;
   if (!vn && !an) {
     return { vn: '', an: '', hn: '', success: false, actionsApplied: [], message: 'ไม่ระบุ VN หรือ AN' };
+  }
+  if (SUGGESTION_ONLY_FIX_TYPES.includes(fixType)) {
+    return {
+      vn, an, hn: '', success: false, actionsApplied: [],
+      message: 'ระบบไม่เพิ่มรหัสวินิจฉัยให้อัตโนมัติ กรุณาให้แพทย์/เวชระเบียนบันทึกใน HOSxP ตามที่วินิจฉัยจริง',
+    };
   }
 
   const connection = await getUTFConnection();
   try {
     const has = await readHospitalSchema(connection, [
-      'ovst', 'ovstdiag', 'vn_stat', 'authenhos', 'dtmain', 'visit_pttype', 'opitemrece', 'drugitems'
+      'ovst', 'ovstdiag', 'vn_stat', 'authenhos', 'dtmain', 'visit_pttype'
     ]);
 
     const actionsApplied: string[] = [];
 
-    // ดึง HN, vstdate, vsttime, doctor และ CID
+    // ดึง HN, vstdate และ CID
     let currentHn = '';
     let currentVstdate = '';
-    let currentVsttime = '09:00:00';
-    let currentDoctor = '900';
     let currentCid = '';
     if (vn && has('ovst', 'vn')) {
       const [ovstRows] = await connection.query<RowDataPacket[]>(
-        `SELECT o.hn, o.vstdate, o.vsttime, o.doctor, pt.cid 
+        `SELECT o.hn, o.vstdate, pt.cid 
          FROM ovst o 
          LEFT JOIN patient pt ON o.hn = pt.hn 
          WHERE o.vn = ? LIMIT 1`,
@@ -314,8 +314,6 @@ export async function applyRepSheetZeroFix(params: {
       );
       currentHn = String(ovstRows[0]?.hn || '');
       currentVstdate = String(ovstRows[0]?.vstdate || '');
-      currentVsttime = String(ovstRows[0]?.vsttime || '09:00:00');
-      currentDoctor = String(ovstRows[0]?.doctor || '900');
       currentCid = String(ovstRows[0]?.cid || '');
     }
 
@@ -441,106 +439,6 @@ export async function applyRepSheetZeroFix(params: {
             ]
           );
           actionsApplied.push(`บันทึกหัตถการตรวจสุขภาพช่องปาก (Oral examination: รหัส ${tmcode} / ${icd9}) ลงใน dtmain เรียบร้อย`);
-        }
-      }
-    }
-
-    // 5. ADD_HERBAL_DIAG
-    if ((fixType === 'ALL' || fixType === 'ADD_HERBAL_DIAG') && vn && has('opitemrece', 'vn', 'icode') && has('drugitems', 'icode', 'name')) {
-      const [herbRows] = await connection.query<RowDataPacket[]>(
-        `SELECT DISTINCT di.name
-         FROM opitemrece oo
-         JOIN drugitems di ON di.icode = oo.icode
-         WHERE oo.vn = ?
-           AND COALESCE(oo.qty, 0) > 0
-           ${has('drugitems', 'ttmt_code') ? 'AND di.ttmt_code IS NOT NULL' : ''}
-           ${has('drugitems', 'sks_product_category_id') ? 'AND di.sks_product_category_id IN (3, 4)' : ''}`,
-        [vn]
-      );
-      if (Array.isArray(herbRows) && herbRows.length > 0) {
-        const herbNames = herbRows.map((r) => String(r.name || '')).filter(Boolean);
-        const [dxRows] = await connection.query<RowDataPacket[]>(
-          `SELECT icd10 FROM ovstdiag WHERE vn = ?`,
-          [vn]
-        );
-        const currentDiags = (Array.isArray(dxRows) ? dxRows : []).map((r) => String(r.icd10 || ''));
-        const assessment = evaluateHerbalMedicationMatch(currentDiags, herbNames.join(', '));
-        if (assessment.status !== 'valid' && assessment.medicineRecommendations.length > 0) {
-          const codesToAdd = new Set<string>();
-          for (const rec of assessment.medicineRecommendations) {
-            for (const ind of rec.indications) {
-              const specific = ind.diagnosisCodes.find((c) => c && c !== 'U57' && !currentDiags.some((cd) => cd.replace(/[^A-Z0-9]/g, '').startsWith(c)));
-              if (specific) {
-                codesToAdd.add(specific);
-                break;
-              }
-            }
-          }
-
-          for (const code of codesToAdd) {
-            const nextDiagId = await getNextHospitalSerial(connection, 'ovst_diag_id', 'ovstdiag', 'ovst_diag_id');
-            await connection.query(
-              `INSERT INTO ovstdiag (
-                ovst_diag_id, vn, hn, vstdate, vsttime, icd10, diagtype, doctor, staff, episode
-              ) VALUES (?, ?, ?, ?, ?, ?, '2', ?, ?, 1)`,
-              [
-                nextDiagId,
-                vn,
-                currentHn,
-                currentVstdate,
-                currentVsttime,
-                code,
-                currentDoctor,
-                actorName || 'admin',
-              ]
-            );
-            actionsApplied.push(`เพิ่มรหัสวินิจฉัยยาสมุนไพร (${code}) ใน ovstdiag เรียบร้อย`);
-          }
-        }
-      }
-    }
-
-    // 6. ADD_PALLIATIVE_MORPHINE_DX
-    if ((fixType === 'ALL' || fixType === 'ADD_PALLIATIVE_MORPHINE_DX') && vn && has('opitemrece', 'vn', 'icode') && has('drugitems', 'icode', 'name')) {
-      const [morphRows] = await connection.query<RowDataPacket[]>(
-        `SELECT DISTINCT di.name
-         FROM opitemrece oo
-         JOIN drugitems di ON di.icode = oo.icode
-         WHERE oo.vn = ?
-           AND (di.name LIKE '%morphine%' OR di.generic_name LIKE '%morphine%' OR di.name LIKE '%มอร์ฟีน%' OR di.name LIKE '%mst%' OR di.name LIKE '%kapanol%')
-           AND COALESCE(oo.qty, 0) > 0`,
-        [vn]
-      );
-      if (Array.isArray(morphRows) && morphRows.length > 0) {
-        const [dxRows] = await connection.query<RowDataPacket[]>(
-          `SELECT icd10 FROM ovstdiag WHERE vn = ? AND REPLACE(UPPER(icd10), '.', '') IN ('Z515', 'Z718')`,
-          [vn]
-        );
-        const existingCodes = new Set((dxRows || []).map((r: any) => String(r.icd10 || '').replace(/\./g, '').toUpperCase()));
-        const diagsToAdd: string[] = [];
-        if (!existingCodes.has('Z515')) diagsToAdd.push('Z515');
-        if (!existingCodes.has('Z718')) diagsToAdd.push('Z718');
-
-        for (const code of diagsToAdd) {
-          const nextDiagId = await getNextHospitalSerial(connection, 'ovst_diag_id', 'ovstdiag', 'ovst_diag_id');
-          await connection.query(
-            `INSERT INTO ovstdiag (
-              ovst_diag_id, vn, hn, vstdate, vsttime, icd10, diagtype, doctor, staff, episode
-            ) VALUES (?, ?, ?, ?, ?, ?, '2', ?, ?, 1)`,
-            [
-              nextDiagId,
-              vn,
-              currentHn,
-              currentVstdate,
-              currentVsttime,
-              code,
-              currentDoctor,
-              actorName || 'admin',
-            ]
-          );
-        }
-        if (diagsToAdd.length > 0) {
-          actionsApplied.push(`เพิ่มรหัสวินิจฉัย Palliative (${diagsToAdd.join(', ')}) สำหรับเคสจ่ายยากลุ่มมอร์ฟีนเรียบร้อย`);
         }
       }
     }

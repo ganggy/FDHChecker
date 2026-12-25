@@ -203,3 +203,19 @@ export function evaluateHerbalMedicationMatch(
         reasons,
     };
 }
+
+/** รหัสโรคตามข้อบ่งใช้ของยาที่ยังไม่มีรหัสรองรับ ใช้เป็นคำแนะนำให้ผู้วินิจฉัยเลือกเท่านั้น ห้ามบันทึกให้อัตโนมัติ */
+export function describeHerbalDiagnosisOptions(diagnosisValues: unknown[], herbItemsValue: unknown): string {
+    const { wrongMedicines, medicineRecommendations } = evaluateHerbalMedicationMatch(diagnosisValues, herbItemsValue);
+    return medicineRecommendations
+        .filter(({ medicine }) => wrongMedicines.includes(medicine))
+        .map(({ medicine, indications }) => {
+            const options = indications
+                .map(({ symptom, diagnosisCodes }) => ({ symptom, codes: diagnosisCodes.filter((code) => code && code !== 'U57') }))
+                .filter(({ codes }) => codes.length > 0)
+                .map(({ symptom, codes }) => `${symptom} (${codes.join('/')})`);
+            return options.length > 0 ? `${medicine} ใช้กับ ${options.join(', ')}` : '';
+        })
+        .filter(Boolean)
+        .join('; ');
+}

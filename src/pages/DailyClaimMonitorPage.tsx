@@ -2007,7 +2007,18 @@ export const DailyClaimMonitorPage: React.FC = () => {
                       </div>
                     )}
 
-                  {fixContext && fixContext.autoFixOpportunities.length > 0 && (
+                  {fixContext && fixContext.autoFixOpportunities.some((op) => !op.autoFixable) && (
+                    <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 10, padding: '12px 14px', fontSize: 12, color: '#78350f' }}>
+                      <strong style={{ fontSize: 13 }}>คำแนะนำ (ระบบไม่บันทึกให้)</strong>
+                      <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
+                        {fixContext.autoFixOpportunities.filter((op) => !op.autoFixable).map((op) => (
+                          <li key={op.title}><strong>{op.title}</strong> {op.detail}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {fixContext && fixContext.autoFixOpportunities.some((op) => op.autoFixable) && (
                     <div
                       style={{
                         background: '#eff6ff',
@@ -2018,7 +2029,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                         <strong style={{ color: '#1e40af', fontSize: 13 }}>
-                          ⚡ พบรายการที่ระบบแก้ไขอัตโนมัติได้ ({fixContext.autoFixOpportunities.length} รายการ)
+                          ⚡ พบรายการที่ระบบแก้ไขอัตโนมัติได้ ({fixContext.autoFixOpportunities.filter((op) => op.autoFixable).length} รายการ)
                         </strong>
                         <button
                           type="button"
@@ -2030,7 +2041,7 @@ export const DailyClaimMonitorPage: React.FC = () => {
                         </button>
                       </div>
                       <ul style={{ margin: '8px 0 0 18px', padding: 0, fontSize: 12, color: '#1e3a8a' }}>
-                        {fixContext.autoFixOpportunities.map((op, i) => (
+                        {fixContext.autoFixOpportunities.filter((op) => op.autoFixable).map((op, i) => (
                           <li key={i}>
                             <strong>{op.title}:</strong> {op.detail}
                           </li>

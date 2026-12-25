@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectRepSheetZeroFix } from './repSheetZeroAutoFix.js';
+import { readFileSync } from 'node:fs';
+import { applyRepSheetZeroFix, detectRepSheetZeroFix } from './repSheetZeroAutoFix.js';
 
 test('detectRepSheetZeroFix returns empty opportunities if no VN and AN', async () => {
   const result = await detectRepSheetZeroFix({
@@ -30,4 +31,19 @@ test('evaluateHerbalMedicationMatch recommends diagnosis for herbal meds without
   const res3 = evaluateHerbalMedicationMatch(['Z000'], 'ยาแคปซูลขมิ้นชัน');
   assert.equal(res3.status, 'invalid');
   assert.ok(res3.medicineRecommendations.length > 0);
+});
+
+test('diagnosis codes are suggested from herbal medicines but never written', async () => {
+  const { describeHerbalDiagnosisOptions } = await import('../src/utils/herbalMedicationRules.js');
+  const options = describeHerbalDiagnosisOptions([], 'ยาแคปซูลฟ้าทะลายโจร');
+  assert.match(options, /J00/);
+  assert.doesNotMatch(options, /: /); // หน้ารายการตัดข้อความด้วย ": "
+  assert.equal(describeHerbalDiagnosisOptions(['J00'], 'ยาแคปซูลฟ้าทะลายโจร'), '');
+
+  for (const fixType of ['ADD_HERBAL_DIAG', 'ADD_PALLIATIVE_MORPHINE_DX'] as const) {
+    const result = await applyRepSheetZeroFix({ vn: '1', fixType });
+    assert.equal(result.success, false);
+    assert.deepEqual(result.actionsApplied, []);
+  }
+  assert.doesNotMatch(readFileSync(new URL('./repSheetZeroAutoFix.ts', import.meta.url), 'utf8'), /INSERT\s+(IGNORE\s+)?INTO\s+ovstdiag/i);
 });

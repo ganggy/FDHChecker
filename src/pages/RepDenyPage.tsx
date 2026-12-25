@@ -1246,7 +1246,7 @@ export const RepDenyPage: React.FC = () => {
                             detected.canAutoFix ? (
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                 <span className="badge badge-success" title={oppTooltip}>
-                                  ⚡ แก้ได้ ({detected.opportunities.length})
+                                  ⚡ แก้ได้ ({detected.opportunities.filter((o) => o.autoFixable).length})
                                 </span>
                                 <button
                                   type="button"
@@ -1260,8 +1260,8 @@ export const RepDenyPage: React.FC = () => {
                                 </button>
                               </div>
                             ) : (
-                              <span className="badge badge-secondary" title="ไม่เข้าเงื่อนไข Auto-Fix ต้องตรวจสอบ/แก้ไขใน HOSxP">
-                                แก้เองใน HOSxP
+                              <span className="badge badge-secondary" title={detected.opportunities.map((o) => `${o.title} ${o.detail}`).join(' | ') || 'ไม่เข้าเงื่อนไข Auto-Fix ต้องตรวจสอบ/แก้ไขใน HOSxP'}>
+                                {detected.opportunities.length > 0 ? 'มีคำแนะนำ — แก้เองใน HOSxP' : 'แก้เองใน HOSxP'}
                               </span>
                             )
                           ) : (

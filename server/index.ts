@@ -9,6 +9,7 @@ import { findThaiMedSameDayConflict, suggestCombinedThaiMedCode, THAI_MED_CATALO
 import { readStmZeroRows, readStmZeroSource, resolveRepSheetZeroItems, unresolveRepSheetZeroItems, autoSyncResolveRepSheetZero } from './repositories/stmZero.repository.js';
 import { canPrepareZeroResend, ZERO_ACTION_LABELS } from '../src/utils/stmZeroAudit.js';
 import { detectRepSheetZeroFix, applyRepSheetZeroFix, batchApplyRepSheetZeroFix } from './repSheetZeroAutoFix.js';
+import { describeHerbalDiagnosisOptions } from '../src/utils/herbalMedicationRules.js';
 import {
   startNhsoAutoCloseScheduler,
   stopNhsoAutoCloseScheduler,
@@ -3276,16 +3277,15 @@ app.all('/api/hosxp/eligible-visits', async (req, res) => {
 
       if (isTruthyFlag(item.has_herb) && !isTruthyFlag(item.has_herb_diag)) {
         const herbDesc = item.herb_names ? ` (${item.herb_names})` : '';
-        issues.push(`ER-HERB-MISSING-DX: มีการสั่งยาสมุนไพร${herbDesc} แต่ขาดรหัสวินิจฉัยตามข้อบ่งใช้ (กดแก้ไข Auto ได้)`);
-        autoFixableActions.push('ADD_HERBAL_DIAG');
+        const options = describeHerbalDiagnosisOptions([item.main_diag], item.herb_names);
+        issues.push(`ER-HERB-MISSING-DX: มีการสั่งยาสมุนไพร${herbDesc} แต่ขาดรหัสวินิจฉัยตามข้อบ่งใช้ ให้แพทย์/เวชระเบียนตรวจ${options ? ` — ${options}` : ''}`);
         if (status === 'ready') status = 'pending';
       }
 
       if (isTruthyFlag(item.has_morphine) && !isTruthyFlag(item.has_pal_diag) && isTruthyFlag(item.has_prior_palliative)) {
         const morphDesc = item.morphine_names ? ` (${item.morphine_names})` : '';
         const priorDateDesc = item.prior_palliative_date ? ` (ประวัติเดิมเมื่อ ${item.prior_palliative_date})` : '';
-        issues.push(`ER-PALLIATIVE-MORPHINE-MISSING-DX: ผู้ป่วยมีประวัติ Palliative Care${priorDateDesc} และได้รับยากลุ่มมอร์ฟีน${morphDesc} แต่ลืมลงรหัสวินิจฉัย Z51.5 / Z71.8 (กดแก้ไข Auto ได้)`);
-        autoFixableActions.push('ADD_PALLIATIVE_MORPHINE_DX');
+        issues.push(`ER-PALLIATIVE-MORPHINE-MISSING-DX: ผู้ป่วยมีประวัติ Palliative Care${priorDateDesc} และได้รับยากลุ่มมอร์ฟีน${morphDesc} แต่ไม่มีรหัสวินิจฉัย Z51.5 / Z71.8 ให้แพทย์/เวชระเบียนตรวจ`);
         if (status === 'ready') status = 'pending';
       }
 

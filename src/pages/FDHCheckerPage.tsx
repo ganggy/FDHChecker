@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { CountTabs, DateRangePicker, Field, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
+import { confirmAutoFix } from '../utils/autoFixConfirm';
 import { usePager } from '../hooks/usePager';
 import { formatThaiShortDate } from '../utils/thaiDate';
 import { FundEligibilityRules } from '../components/FundEligibilityRules';
@@ -111,24 +112,6 @@ const isLgoVisit = (item: any) => {
     if (hipdataCode === 'UCS' || hipdataCode === 'WEL') return false;
     const fundText = `${item?.fund || ''} ${item?.hipdata_desc || ''}`.toLowerCase();
     return hipdataCode === 'LGO' || fundText.includes('lgo') || /อปท|องค์กรปกครองส่วนท้องถิ่น|ท้องถิ่น/.test(fundText);
-};
-
-const AUTO_FIX_LABELS: Record<string, string> = {
-    LINK_AUTHEN: 'ผูก Authen Code ที่พบแล้ว',
-    REMOVE_NUMERIC_DX: 'ลบรหัสวินิจฉัยที่ขึ้นต้นด้วยตัวเลข',
-    SET_PRIMARY_DX: 'กำหนดรหัสวินิจฉัยหลัก',
-    ADD_DENTAL_EXAM: 'เพิ่มรายการตรวจฟัน',
-    ADD_HERBAL_DIAG: 'เพิ่มรหัสวินิจฉัยตามยาสมุนไพร',
-    ADD_PALLIATIVE_MORPHINE_DX: 'เพิ่มรหัสวินิจฉัย Palliative (Z51.5 / Z71.8)',
-};
-
-/** การแก้ Auto เขียนลง HOSxP ทันที จึงบอกจำนวนและสิ่งที่พบให้ผู้ใช้ยืนยันก่อนทุกครั้ง */
-const confirmAutoFix = (visits: EligibleVisit[]) => {
-    const counts = new Map<string, number>();
-    visits.forEach((visit) => new Set(visit.auto_fix_actions).forEach((action) => counts.set(action, (counts.get(action) || 0) + 1)));
-    const found = Array.from(counts, ([action, count]) => `• ${AUTO_FIX_LABELS[action] || action}: ${count} รายการ`).join('\n');
-    const target = visits.length === 1 ? `VN ${visits[0].vn}` : `${visits.length} รายการตามตัวกรองปัจจุบัน (รวมทุกหน้า)`;
-    return window.confirm(`แก้ข้อมูลใน HOSxP จริง: ${target}\n\n${found}\n\nระบบจะแก้ทุกเรื่องที่ตรวจพบในแต่ละรายการ ซึ่งอาจเพิ่มหรือลบรหัสวินิจฉัย และไม่มีปุ่มย้อนกลับ\nควรให้ผู้รับผิดชอบเวชระเบียนตรวจก่อน ยืนยันหรือไม่?`);
 };
 
 export const FDHCheckerPage: React.FC = () => {
@@ -254,7 +237,7 @@ export const FDHCheckerPage: React.FC = () => {
 
     const handleSingleAutoFix = async (visit: EligibleVisit) => {
         const { vn } = visit;
-        if (!confirmAutoFix([visit])) return;
+        if (!confirmAutoFix([visit], '')) return;
         setFixingVn(vn);
         setFixAlert(null);
         try {
@@ -277,7 +260,7 @@ export const FDHCheckerPage: React.FC = () => {
     };
 
     const handleBatchAutoFix = async () => {
-        if (!autoFixableVisits.length || !confirmAutoFix(autoFixableVisits)) return;
+        if (!autoFixableVisits.length || !confirmAutoFix(autoFixableVisits, 'ตามตัวกรองปัจจุบัน (รวมทุกหน้า)')) return;
         const vnsToFix = autoFixableVisits.map((visit) => visit.vn);
         setBatchFixing(true);
         setFixAlert(null);

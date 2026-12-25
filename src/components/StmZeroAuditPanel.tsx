@@ -259,7 +259,7 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error || 'แก้ไขอัตโนมัติไม่สำเร็จ');
       setFixNotification({
-        type: 'success',
+        type: json.data.success === false ? 'error' : 'success',
         message: `${row.vn ? `VN ${row.vn}` : `AN ${row.an}`}: ${json.data.message}`,
         details: json.data.actionsApplied,
       });
@@ -283,7 +283,7 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
     if (fixAll) {
       const confirmRun = window.confirm(
         `⚡ ยืนยันการดำเนินการแก้ไขอัตโนมัติ "ทุกรายการใน Data Sheet 0" (${result?.total?.toLocaleString('th-TH') || 0} รายการ)?\n\n` +
-        `ระบบจะตรวจและแก้ไขรหัส Claim/Authen Code, ลบรหัสหัตถการตัวเลขตกค้างใน ovstdiag, ตรวจสร้าง dtmain สำหรับทันตกรรม, และเพิ่มรหัสวินิจฉัยยาสมุนไพรใน HOSxP ให้อัตโนมัติ`
+        `ระบบจะตรวจและแก้ไขรหัส Claim/Authen Code, ลบรหัสหัตถการตัวเลขตกค้างใน ovstdiag, ตั้งรหัสโรคหลักจากรหัสที่มีอยู่ และตรวจสร้าง dtmain สำหรับทันตกรรมใน HOSxP ให้อัตโนมัติ (ไม่เพิ่มรหัสวินิจฉัยใหม่)`
       );
       if (!confirmRun) return;
     }

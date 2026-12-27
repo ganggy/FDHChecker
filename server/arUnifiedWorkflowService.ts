@@ -25,7 +25,7 @@ import {
 import { normalizeHnKey, normalizeIdentifier } from './arSubledgerAutoMatch.js';
 import { REVERSAL_REF_PREFIX, withLedgerWriteLock } from './arPeriodLock.js';
 import { reopenCapitationItems, reverseAutoMatchOnSubledger } from './subledgerReversal.js';
-import { releasePaymentUsage } from './paymentUsage.js';
+import { LEGACY_MATCH_ERROR, loadLegacyMatchedDebts, releasePaymentUsage } from './paymentUsage.js';
 
 const roundMoney = (val: unknown): number => {
   const num = Number(val);
@@ -455,6 +455,7 @@ export async function commitMonthlyReceivablePosting(
       });
     }
 
+    const legacyIds = new Set((await loadLegacyMatchedDebts(repConn)).map((debt) => Number(debt.id)));
     let postedCount = 0;
     let updatedCount = 0;
     let skippedSettledCount = 0;
@@ -478,8 +479,8 @@ export async function commitMonthlyReceivablePosting(
             Math.abs(existing.initial_debt - it.net_debt) < 0.01;
           if (isSame) continue;
 
-          // Protect already-settled items from silent overwrite
-          if (existing.settled_amount > 0.009) {
+          // Protect already-settled items from silent overwrite, including first-version auto-matches still credited
+          if (existing.settled_amount > 0.009 || legacyIds.has(existing.id)) {
             skippedSettledCount += 1;
             continue;
           }
@@ -541,7 +542,7 @@ export async function commitMonthlyReceivablePosting(
             // When filtered by pttype, don't delete other pttypes
             continue;
           }
-          if (!currentVisitSet.has(vKey) && ex.settled_amount <= 0.009) {
+          if (!currentVisitSet.has(vKey) && ex.settled_amount <= 0.009 && !legacyIds.has(ex.id)) {
             await repConn.query(`DELETE FROM ar_subledger_item WHERE id = ?`, [ex.id]);
             updatedCount += 1;
           }
@@ -692,7 +693,7 @@ export async function listAutoMatchBatches(periodId: number): Promise<AutoMatchB
               MAX(void_reason) AS void_reason,
               COUNT(DISTINCT account_code) AS account_count,
               SUM(amount) AS total_credit_amount,
-              GROUP_CONCAT(description SEPARATOR ' || ') AS descriptions
+              GROUP_CONCAT(CONCAT(account_code, ' ', description) SEPARATOR ' || ') AS descriptions
        FROM ar_trial_balance_manual_entry
        WHERE period_id = ?
          AND (ref_no = 'AUTO-MATCH' OR auto_match_batch_id IS NOT NULL)
@@ -841,6 +842,11 @@ export async function resetTrialBalancePeriodData(
         [periodId, `${REVERSAL_REF_PREFIX}%`]
       );
       deletedManual = Number((mRes as any)?.affectedRows || 0);
+      // เครดิตรุ่นแรกที่ลงในงวดอื่นยังมีผล ถ้าลบลูกหนี้แล้วตั้งใหม่จะตัดซ้ำได้
+      const legacyDebts = await loadLegacyMatchedDebts(conn);
+      if (legacyDebts.some((debt) => String(debt.origin_period_ym) === String(p.period_ym))) {
+        throw new Error(`ล้างงวดนี้ไม่ได้ มีลูกหนี้ที่${LEGACY_MATCH_ERROR}`);
+      }
 
       if (payload.scope === 'FULL_PERIOD_INCLUDING_OPENING') {
         const [sRes] = await conn.query(

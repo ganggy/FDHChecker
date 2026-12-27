@@ -107,7 +107,7 @@ test('buildSettlementJournal balances across full, writeoff_diff, partial, and b
   assert.ok(creditOutNet?.account_name.includes('ประกันสังคม'));
 });
 
-function nonNhsoHarness(failItems = false) {
+function nonNhsoHarness(failItems = false, legacyDebts: unknown[] = []) {
   const trace: string[] = [];
   let actor = '';
   let next = 0;
@@ -215,6 +215,7 @@ function nonNhsoHarness(failItems = false) {
         return [[]];
       }
       if (sql.includes("status = 'LOCKED'")) return [[]];
+      if (sql.includes("m.ref_no = 'AUTO-MATCH'")) return [legacyDebts];
       throw new Error(`unexpected repstm query: ${sql}`);
     },
     async beginTransaction() { trace.push('begin'); },
@@ -520,6 +521,7 @@ test('executeNonNhsoSettlement supports multi-installment partial payments and b
             return [[]];
           }
           if (sql.includes("status = 'LOCKED'")) return [[]];
+          if (sql.includes("m.ref_no = 'AUTO-MATCH'")) return [[]];
           throw new Error(`unexpected sql: ${sql}`);
         },
         async beginTransaction() {},
@@ -1224,6 +1226,17 @@ test('listRvpClaimRequests enriches records with visit attachment counts and doc
   assert.deepEqual(list[0].doc_types, ['ID_CARD', 'RVP_POLICY']);
   assert.equal(list[1].doc_count, 0);
   assert.deepEqual(list[1].doc_types, []);
+});
+
+test('executeNonNhsoSettlement refuses a visit whose first-version auto-match credit is still active', async () => {
+  const debt = { id: 1, account_code: '1102050102.802', patient_type: 'OPD', vn: 'DEMO-VN-1', an: null, notes: '[AutoMatch STM DEMO-1]' };
+  const h = nonNhsoHarness(false, [debt]);
+  await assert.rejects(executeNonNhsoSettlement(samplePayload, 'FINANCE-USER', h.dependencies), /DEMO-VN-1.*Auto-Match รุ่นแรก/);
+  assert.equal(h.saved(), 0);
+  assert.ok(h.trace.includes('rollback'));
+  const other = nonNhsoHarness(false, [{ ...debt, vn: 'DEMO-VN-9' }]);
+  await executeNonNhsoSettlement(samplePayload, 'FINANCE-USER', other.dependencies);
+  assert.equal(other.saved(), 1);
 });
 
 test('executeNonNhsoSettlement deducts discount_money from the debt, as monthly posting does', async () => {

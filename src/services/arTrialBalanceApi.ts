@@ -245,6 +245,8 @@ export interface AutoMatchSummary {
   total_under_amount: number;
   awaiting_payment_count?: number;
   used_payment_count?: number;
+  legacy_credit_count?: number;
+  legacy_credit_amount?: number;
   proposals: AutoMatchProposal[];
 }
 

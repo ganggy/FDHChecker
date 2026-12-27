@@ -40,6 +40,46 @@ const chunk = <T>(values: T[], size: number): T[][] => {
 
 const dayDiff = (a: string, b: string): number => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000;
 
+/** Auto-Match รุ่นแรกลงหมายเหตุโดยไม่มีรหัสชุด: [AutoMatch STM เลขอ้างอิง] */
+const LEGACY_MATCH_TAG = /\[AutoMatch (?:STM|REP) ([^\]]*)\]/g;
+
+export const LEGACY_MATCH_LABEL = 'ตัดเร็วในงบทดลองรุ่นแรก (ไม่มีรหัสชุด)';
+
+export const LEGACY_MATCH_ERROR =
+  'เคยตัดด้วย Auto-Match รุ่นแรก และเครดิตเดิมยังอยู่ในบัญชีคุม กรุณายกเลิกชุดเดิมในประวัติ Auto-Match ของงวดนั้นก่อน จึงจะตัดใหม่ได้';
+
+export interface LegacyMatchedDebt {
+  id: number;
+  visit_key: string;
+  account_code: string;
+  origin_period_ym: string;
+  patient_type: string;
+  vn: string | null;
+  an: string | null;
+  hn: string | null;
+  service_date: string;
+  notes: string;
+}
+
+/**
+ * ลูกหนี้ที่ Auto-Match รุ่นแรกตัดไว้ และเครดิตของบัญชีนั้นยังมีผลในงบทดลอง
+ * การคำนวณงวดเคยล้างยอดรายตัวจนหนี้กลับมาเปิด ถ้าตัดอีกครั้งบัญชีคุมจะถูกตัดซ้ำ
+ */
+export async function loadLegacyMatchedDebts(connection: QueryConnection): Promise<LegacyMatchedDebt[]> {
+  const [rows] = await connection.query(
+    `SELECT s.id, s.visit_key, s.account_code, s.origin_period_ym, s.patient_type, s.vn, s.an, s.hn,
+            DATE_FORMAT(s.service_date, '%Y-%m-%d') AS service_date, s.notes
+     FROM ar_subledger_item s
+     WHERE s.auto_match_batch_id IS NULL
+       AND (s.notes LIKE '%[AutoMatch STM %' OR s.notes LIKE '%[AutoMatch REP %')
+       AND s.account_code IN (
+         SELECT m.account_code FROM ar_trial_balance_manual_entry m
+         WHERE m.entry_type = 'MANUAL_CREDIT' AND m.ref_no = 'AUTO-MATCH'
+           AND m.auto_match_batch_id IS NULL AND COALESCE(m.status, 'ACTIVE') = 'ACTIVE')`
+  );
+  return (Array.isArray(rows) ? rows : []) as LegacyMatchedDebt[];
+}
+
 /** ค้นหารายการจ่ายที่ใช้ตัดหนี้ไปแล้ว คืนค่าเป็น Map ตาม resolvePaymentKey */
 export async function findUsedPayments(
   connection: QueryConnection,
@@ -119,6 +159,24 @@ export async function findUsedPayments(
       legacyByRef.set(key, list);
     }
   }
+  if ((noteRows as any[]).some((row) => String(row.notes || '').search(LEGACY_MATCH_TAG) >= 0)) {
+    for (const debt of await loadLegacyMatchedDebts(connection)) {
+      for (const [, ref] of String(debt.notes || '').matchAll(LEGACY_MATCH_TAG)) {
+        // แถว STM บางส่วนถูกย้ายไปเป็น REP ภายหลัง จึงเทียบเลขอ้างอิงทั้งสองประเภท
+        for (const source of ['STM', 'REP']) {
+          const key = `${source}|${normalizeIdentifier(ref)}`;
+          const list = legacyByRef.get(key) || [];
+          list.push({
+            hn: normalizeHnKey(debt.hn),
+            an: normalizeIdentifier(debt.an),
+            date: String(debt.service_date || ''),
+            batch: '',
+          });
+          legacyByRef.set(key, list);
+        }
+      }
+    }
+  }
   for (const payment of payments) {
     const key = resolvePaymentKey(payment);
     if (used.get(key)?.sources.includes(payment.source)) continue;
@@ -128,7 +186,7 @@ export async function findUsedPayments(
     const hit = (legacyByRef.get(refKey) || []).find((item) =>
       item.an && an ? item.an === an : Boolean(hn) && item.hn === hn && dayDiff(item.date, payment.service_date) <= 3
     );
-    if (hit) addUsed(key, payment.source, `ตัดเร็วในงบทดลอง (${hit.batch})`);
+    if (hit) addUsed(key, payment.source, hit.batch ? `ตัดเร็วในงบทดลอง (${hit.batch})` : LEGACY_MATCH_LABEL);
   }
   return used;
 }

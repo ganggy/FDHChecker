@@ -4,6 +4,8 @@ import { ensureRepstmTables } from './db/schema.js';
 import { REVERSAL_REF_PREFIX, hasReversalSql, isReversalRef, withLedgerWriteLock } from './arPeriodLock.js';
 import {
   findUsedPayments,
+  LEGACY_MATCH_ERROR,
+  loadLegacyMatchedDebts,
   recordPaymentUsage,
   resolvePaymentKey,
   type PaymentIdentity,
@@ -2383,7 +2385,14 @@ export async function previewSubledgerAutoMatch(
     params.push(limit);
 
     const [itemRows] = await connection.query<any[]>(sql, params);
-    const subledgerItems: AutoMatchSubledgerInput[] = (itemRows || []).map((r: any) => ({
+    const legacyIds = new Set((await loadLegacyMatchedDebts(connection)).map((debt) => Number(debt.id)));
+    const legacyRows = (itemRows || []).filter((r: any) => legacyIds.has(Number(r.id)));
+    const legacyBlocked = {
+      legacy_credit_count: legacyRows.length,
+      legacy_credit_amount: roundMoney(legacyRows.reduce((sum: number, r: any) => sum + roundMoney(r.remaining_balance), 0)),
+    };
+    const matchableRows = (itemRows || []).filter((r: any) => !legacyIds.has(Number(r.id)));
+    const subledgerItems: AutoMatchSubledgerInput[] = matchableRows.map((r: any) => ({
       id: Number(r.id),
       visit_key: String(r.visit_key || ''),
       account_code: String(r.account_code || ''),
@@ -2403,7 +2412,7 @@ export async function previewSubledgerAutoMatch(
     }));
 
     if (subledgerItems.length === 0) {
-      return matchSubledgerWithPayments([], []);
+      return { ...matchSubledgerWithPayments([], []), ...legacyBlocked };
     }
 
     // Collect distinct AN, HN (with/without leading zeros), and CID values for targeted SQL lookup
@@ -2463,6 +2472,7 @@ export async function previewSubledgerAutoMatch(
     const summary = matchSubledgerWithPayments(subledgerItems, candidates, matchOptions);
     return {
       ...summary,
+      ...legacyBlocked,
       awaiting_payment_count: countItemsAwaitingPayment(
         subledgerItems,
         summary.proposals,
@@ -2552,11 +2562,13 @@ export async function commitSubledgerAutoMatch(
         connection,
         [...paymentRows.values()].map((p) => p.identity)
       );
+      const legacyIds = new Set((await loadLegacyMatchedDebts(connection)).map((debt) => Number(debt.id)));
       const usageRows: Parameters<typeof recordPaymentUsage>[2] = [];
 
       for (const reqItem of items) {
         const subId = Number(reqItem.subledger_id);
         if (!Number.isSafeInteger(subId) || subId <= 0) continue;
+        if (legacyIds.has(subId)) throw new Error(`มีลูกหนี้ที่${LEGACY_MATCH_ERROR}`);
 
         const [rows] = await connection.query<any[]>(
           `SELECT id, account_code, initial_debt, settled_amount, adjusted_amount, over_amount, remaining_balance, status
@@ -2731,6 +2743,8 @@ export async function reclassifySubledgerItems(
     if (!Array.isArray(rows) || rows.length === 0) {
       throw new Error('ไม่พบรายการค้างรับที่สามารถโอนย้ายได้');
     }
+    const legacyIds = new Set((await loadLegacyMatchedDebts(connection)).map((debt) => Number(debt.id)));
+    if (rows.some((r) => legacyIds.has(Number(r.id)))) throw new Error(`มีลูกหนี้ที่${LEGACY_MATCH_ERROR}`);
 
     const entryDate = normalizeDateStr(payload.entryDate) || period.end_date;
     const docNo = normalizeNullableStr(payload.docNo, 64);

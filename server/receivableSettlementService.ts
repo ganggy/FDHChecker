@@ -25,6 +25,9 @@ import {
 import { assertDateNotInLockedPeriod } from './arPeriodLock.js';
 import {
   findUsedPayments,
+  LEGACY_MATCH_ERROR,
+  LEGACY_MATCH_LABEL,
+  loadLegacyMatchedDebts,
   recordPaymentUsage,
   releasePaymentUsage,
   resolvePaymentKey,
@@ -394,6 +397,22 @@ export const getStatementSettlementCandidates = async (
   const autoMatchedVnMap = new Map<string, string>();
   const autoMatchedHnDateMap = new Map<string, Array<{ patientType: string; vn: string; an: string; label: string }>>();
   if (rows.length > 0) {
+    const addMatchedDebt = (am: any, label: string) => {
+      if (am.an) autoMatchedAnMap.set(normalizeIdentifier(String(am.an)), label);
+      if (am.vn) autoMatchedVnMap.set(normalizeIdentifier(String(am.vn)), label);
+      const hnKey = normalizeHnKey(am.hn ? String(am.hn) : '');
+      if (!hnKey || !am.service_date) return;
+      const hnDateKey = `${hnKey}|${String(am.service_date).slice(0, 10)}`;
+      const list = autoMatchedHnDateMap.get(hnDateKey) || [];
+      list.push({
+        patientType: String(am.patient_type || 'OPD'),
+        vn: normalizeIdentifier(am.vn),
+        an: normalizeIdentifier(am.an),
+        label,
+      });
+      autoMatchedHnDateMap.set(hnDateKey, list);
+    };
+    for (const debt of await loadLegacyMatchedDebts(connection)) addMatchedDebt(debt, LEGACY_MATCH_LABEL);
     try {
       const [amRows] = await connection.query(
         // รวมรายการที่ตัดเร็วบางส่วน เพราะรายตัวชุดนี้ไม่รับยอดจากใบสำคัญ
@@ -402,21 +421,7 @@ export const getStatementSettlementCandidates = async (
          WHERE auto_match_batch_id IS NOT NULL`
       );
       for (const am of (amRows as any[]) || []) {
-        const label = `ตัดเร็วในงบทดลอง (${String(am.auto_match_batch_id)})`;
-        if (am.an) autoMatchedAnMap.set(normalizeIdentifier(String(am.an)), label);
-        if (am.vn) autoMatchedVnMap.set(normalizeIdentifier(String(am.vn)), label);
-        const hnKey = normalizeHnKey(am.hn ? String(am.hn) : '');
-        if (hnKey && am.service_date) {
-          const hnDateKey = `${hnKey}|${String(am.service_date).slice(0, 10)}`;
-          const list = autoMatchedHnDateMap.get(hnDateKey) || [];
-          list.push({
-            patientType: String(am.patient_type || 'OPD'),
-            vn: normalizeIdentifier(am.vn),
-            an: normalizeIdentifier(am.an),
-            label,
-          });
-          autoMatchedHnDateMap.set(hnDateKey, list);
-        }
+        addMatchedDebt(am, `ตัดเร็วในงบทดลอง (${String(am.auto_match_batch_id)})`);
       }
     } catch {
       // ignore if column not yet migrated in mock tests
@@ -1693,6 +1698,15 @@ export const executeNonNhsoSettlement = async (
     }
 
     await assertDateNotInLockedPeriod(connection, transferDate, 'วันที่โอนเงิน');
+
+    const legacyVisits = new Set(
+      (await loadLegacyMatchedDebts(connection)).map((debt) => {
+        const isIpd = String(debt.patient_type || '').toUpperCase() === 'IPD';
+        return `${isIpd ? 'IPD' : 'OPD'}:${String((isIpd ? debt.an : debt.vn) || '').trim()}`;
+      })
+    );
+    const legacyItem = normalizedItems.find((item) => legacyVisits.has(item.visit_key));
+    if (legacyItem) throw new Error(`${legacyItem.visit_key} ${LEGACY_MATCH_ERROR}`);
 
     const priorByVisit = new Map<string, Array<{ paid_amount: number; settle_action: string }>>();
     for (const row of prior) {

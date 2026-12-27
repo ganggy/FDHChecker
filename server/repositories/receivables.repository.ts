@@ -26,7 +26,7 @@ import {
 import { RECEIVABLE_RIGHT_MAPPINGS, type ReceivableRightMapping } from '../receivableMapping.js';
 import { resolveStatementVisitKeys } from '../repstmVisitKeys.js';
 import { mergeFdhClaimDetails } from '../fdhClaimDetailMerge.js';
-import { assertImportBatchPaymentsUnused } from '../paymentUsage.js';
+import { assertImportBatchPaymentsUnused, loadLegacyMatchedDebts } from '../paymentUsage.js';
 import { activeHospitalDatabaseConfig, rethrowHospitalDatabaseError, type HospitalConnection } from '../hospitalDatabase.js';
 import { isKidneyStmFileName, isSmtDmisStmFileName } from '../../src/utils/repstmImportClassification.js';
 import { pickImportColumn } from '../utils/importColumnLookup.js';
@@ -2635,6 +2635,8 @@ export const fixReceivableBatchAccounts = async (limit = 5000): Promise<{
     const list = Array.isArray(rows) ? (rows as any[]) : [];
     let fixedItems = 0;
     let fixedSubledger = 0;
+    // เครดิตรุ่นแรกอยู่ที่บัญชีเดิม จึงยังย้ายบัญชีของลูกหนี้กลุ่มนี้ไม่ได้
+    const legacyVisits = new Set((await loadLegacyMatchedDebts(connection)).map((debt) => String(debt.visit_key)));
 
     await connection.beginTransaction();
     try {
@@ -2654,6 +2656,10 @@ export const fixReceivableBatchAccounts = async (limit = 5000): Promise<{
           isIpd
         );
         if (!expected.debtorCode || savedCode === expected.debtorCode) continue;
+        const vnStr = r.vn ? String(r.vn).trim() : '';
+        const anStr = r.an ? String(r.an).trim() : '';
+        const visitKey = isIpd && anStr ? `IPD:${anStr}` : vnStr ? `OPD:${vnStr}` : '';
+        if (legacyVisits.has(visitKey)) continue;
 
         const updatedRaw = {
           ...raw,
@@ -2669,9 +2675,6 @@ export const fixReceivableBatchAccounts = async (limit = 5000): Promise<{
         );
         fixedItems += 1;
 
-        const vnStr = r.vn ? String(r.vn).trim() : '';
-        const anStr = r.an ? String(r.an).trim() : '';
-        const visitKey = isIpd && anStr ? `IPD:${anStr}` : vnStr ? `OPD:${vnStr}` : '';
         if (visitKey) {
           const [updRes] = await connection.query(
             `UPDATE ar_subledger_item

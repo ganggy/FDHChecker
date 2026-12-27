@@ -12,7 +12,7 @@ const payment = (over: Partial<PaymentIdentity> = {}): PaymentIdentity => ({
   source: 'STM', record_uid: 'STM:T1', tran_id: 'T1', ref_no: 'DEMO-1', hn: '0001', an: null, service_date: '2026-10-05', ...over,
 });
 
-function fakeConnection(data: { vouchers?: unknown[]; usage?: unknown[]; notes?: unknown[]; refs?: unknown[]; statements?: unknown[]; reps?: unknown[] }) {
+function fakeConnection(data: { vouchers?: unknown[]; usage?: unknown[]; notes?: unknown[]; refs?: unknown[]; statements?: unknown[]; reps?: unknown[]; legacy?: unknown[] }) {
   return {
     async query(sql: string) {
       if (sql.includes('FROM repstm_statement_data WHERE batch_id')) return [data.statements || []];
@@ -21,6 +21,7 @@ function fakeConnection(data: { vouchers?: unknown[]; usage?: unknown[]; notes?:
       if (sql.includes('u.active_key IN')) return [data.usage || []];
       if (sql.includes("notes LIKE '%[AutoMatch %'")) return [data.notes || []];
       if (sql.includes('SELECT DISTINCT used_by_ref')) return [data.refs || []];
+      if (sql.includes("m.ref_no = 'AUTO-MATCH'")) return [data.legacy || []];
       throw new Error(`unexpected sql: ${sql}`);
     },
   };
@@ -71,6 +72,19 @@ test('older auto-matches are recognised from notes unless voided, recorded or fo
   assert.equal(await isUsed(tag, [{ used_by_ref: 'AM-OLD' }]), false);
   assert.equal(await isUsed(tag, [], payment({ service_date: '2026-10-20' })), false);
   assert.equal(await isUsed(tag, [], payment({ ref_no: 'DEMO-2' })), false);
+});
+
+test('first-version auto-matches without a batch block their money, as STM or as the REP row it became', async () => {
+  const debt = { hn: '1', an: null, service_date: '2026-10-05', notes: '[AutoMatch STM DEMO-1]' };
+  const rep = payment({ source: 'REP', record_uid: 'T1' });
+  for (const p of [payment(), rep]) {
+    const used = await findUsedPayments(fakeConnection({ notes: [debt], legacy: [debt] }), [p]);
+    assert.match(used.get('STM:T1')?.label || '', /รุ่นแรก/);
+    // Once the old credit is void the debt is no longer returned, so its money can be used again
+    assert.equal((await findUsedPayments(fakeConnection({ notes: [debt], legacy: [] }), [p])).size, 0);
+  }
+  const otherVisit = payment({ hn: '2' });
+  assert.equal((await findUsedPayments(fakeConnection({ notes: [debt], legacy: [debt] }), [otherVisit])).size, 0);
 });
 
 test('an import batch with used money cannot be deleted', async () => {

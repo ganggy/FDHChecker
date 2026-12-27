@@ -77,6 +77,9 @@ export interface AutoMatchSummary {
   awaiting_payment_count?: number;
   /** รายการค้างรับที่พบเฉพาะเงินซึ่งใช้ตัดหนี้ไปแล้ว จึงไม่เสนอตัด */
   used_payment_count?: number;
+  /** ลูกหนี้ที่ Auto-Match รุ่นแรกเคยตัดและเครดิตยังอยู่ จึงไม่เสนอตัดซ้ำ */
+  legacy_credit_count?: number;
+  legacy_credit_amount?: number;
   proposals: AutoMatchProposal[];
 }
 

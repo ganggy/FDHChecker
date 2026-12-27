@@ -717,6 +717,10 @@ export const ArTrialBalancePage: React.FC = () => {
           Number(summary.used_payment_count || 0) > 0
             ? ` | ไม่เสนอตัด ${Number(summary.used_payment_count).toLocaleString()} รายการ: พบเฉพาะเงินที่ใช้ตัดหนี้ไปแล้ว`
             : ''
+        }${
+          Number(summary.legacy_credit_count || 0) > 0
+            ? ` | ต้องยกเลิกชุดเดิมก่อน ${Number(summary.legacy_credit_count).toLocaleString()} รายการ (${Number(summary.legacy_credit_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} บาท): เคยตัดด้วย Auto-Match รุ่นแรก และเครดิตยังอยู่ในบัญชีคุม`
+            : ''
         }`
       );
     } catch (err) {

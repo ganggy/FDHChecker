@@ -324,9 +324,11 @@ const readImportSource = async (
   }));
 };
 
-export const RepStmImportPage: React.FC = () => {
+export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ currentUserName }) => {
   const [dataType, setDataType] = useState<ImportType>('REP');
-  const [importedBy, setImportedBy] = useState('เปรมศักดิ์ เทพวงสา');
+  // ยังไม่ได้พิมพ์เอง (null) ให้ใช้ชื่อผู้ที่ล็อกอิน
+  const [importedByInput, setImportedByInput] = useState<string | null>(null);
+  const importedBy = importedByInput ?? currentUserName;
   const [notes, setNotes] = useState('');
   const [includeSubfiles, setIncludeSubfiles] = useState(false);
   const [queueItems, setQueueItems] = useState<ImportQueueItem[]>([]);
@@ -2113,7 +2115,7 @@ export const RepStmImportPage: React.FC = () => {
           />
           <div className="ar-fields">
             <Field label="ผู้นำเข้า">
-              <input value={importedBy} onChange={(e) => setImportedBy(e.target.value)} />
+              <input value={importedBy} onChange={(e) => setImportedByInput(e.target.value)} />
             </Field>
             <Field label="หมายเหตุ">
               <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="เช่น งวดมีนาคม 2569" />

@@ -33,9 +33,9 @@ const HospitalReportHubPage = lazyNamed(() => import('./pages/HospitalReportHubP
 const AdminDashboard = lazyNamed(() => import('./pages/AdminDashboard'), 'AdminDashboard');
 const FDHCheckerPage = lazyNamed(() => import('./pages/FDHCheckerPage'), 'FDHCheckerPage');
 const FDHImportStatusPage = lazyNamed(() => import('./pages/FDHImportStatusPage'), 'FDHImportStatusPage');
-const FdhClaimDetailImportPage = lazyNamed(() => import('./pages/FdhClaimDetailImportPage'), 'FdhClaimDetailImportPage');
+const FdhClaimDetailImportPage = lazy(() => import('./pages/FdhClaimDetailImportPage').then((module) => ({ default: module.FdhClaimDetailImportPage })));
 const NhsoClosePage = lazyNamed(() => import('./pages/NhsoClosePage'), 'NhsoClosePage');
-const RepStmImportPage = lazyNamed(() => import('./pages/RepStmImportPage'), 'RepStmImportPage');
+const RepStmImportPage = lazy(() => import('./pages/RepStmImportPage').then((module) => ({ default: module.RepStmImportPage })));
 const RepStmDownloadPage = lazyNamed(() => import('./pages/RepStmDownloadPage'), 'RepStmDownloadPage');
 const RightsServiceDashboardPage = lazyNamed(() => import('./pages/RightsServiceDashboardPage'), 'RightsServiceDashboardPage');
 const RepStmManagePage = lazyNamed(() => import('./pages/RepStmManagePage'), 'RepStmManagePage');
@@ -804,7 +804,7 @@ function App() {
           <div style={{ display: currentPage === 'repstm' ? 'contents' : 'none' }}>
             <ErrorBoundary resetKey={currentPage}>
               <Suspense fallback={pageLoading}>
-                <RepStmImportPage />
+                <RepStmImportPage currentUserName={userDisplayName} />
               </Suspense>
             </ErrorBoundary>
           </div>
@@ -824,7 +824,7 @@ function App() {
         {currentPage === 'receivableStandardReport' && <ReceivableStandardReportPage />}
         {currentPage === 'fdh' && <FDHCheckerPage />}
         {currentPage === 'fdhImport' && <FDHImportStatusPage />}
-        {currentPage === 'fdhClaimDetail' && <FdhClaimDetailImportPage />}
+        {currentPage === 'fdhClaimDetail' && <FdhClaimDetailImportPage currentUserName={userDisplayName} />}
         {currentPage === 'nhsoClose' && <NhsoClosePage />}
         {currentPage === 'repstmDownload' && <RepStmDownloadPage />}
         {currentPage === 'rightsServiceDashboard' && <RightsServiceDashboardPage />}

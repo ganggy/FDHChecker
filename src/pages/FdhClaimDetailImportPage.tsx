@@ -211,13 +211,15 @@ const statusTone = (status: ImportStatus) => {
   return 'insurance-status insurance-status--muted';
 };
 
-export const FdhClaimDetailImportPage = () => {
+export const FdhClaimDetailImportPage = ({ currentUserName }: { currentUserName: string }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [fileItems, setFileItems] = useState<ClaimDetailFileItem[]>([]);
   const [activeFileId, setActiveFileId] = useState('');
   const [status, setStatus] = useState<ImportStatus>('idle');
   const [message, setMessage] = useState('');
-  const [importedBy, setImportedBy] = useState('เปรมศักดิ์ เทพวงสา');
+  // ยังไม่ได้พิมพ์เอง (null) ให้ใช้ชื่อผู้ที่ล็อกอิน
+  const [importedByInput, setImportedByInput] = useState<string | null>(null);
+  const importedBy = importedByInput ?? currentUserName;
   const [notes, setNotes] = useState('');
   const [batches, setBatches] = useState<ClaimDetailBatch[]>([]);
   const [importedRows, setImportedRows] = useState<ClaimDetailRow[]>([]);
@@ -267,8 +269,9 @@ export const FdhClaimDetailImportPage = () => {
       const id = `${file.name}-${file.size}-${file.lastModified}-${index}`;
       try {
         const parsed = await parseClaimDetailWorkbook(file);
-        if (parsed.metadata.importedBy && (!importedBy || importedBy === 'เปรมศักดิ์ เทพวงสา')) {
-          setImportedBy(parsed.metadata.importedBy);
+        const fileSender = parsed.metadata.importedBy;
+        if (fileSender) {
+          setImportedByInput((current) => current || fileSender);
         }
         parsedItems.push({
           id,
@@ -378,7 +381,7 @@ export const FdhClaimDetailImportPage = () => {
             </div>
             <div className="form-group">
               <label>ผู้นำเข้า</label>
-              <input className="form-control" value={importedBy} onChange={(event) => setImportedBy(event.target.value)} />
+              <input className="form-control" value={importedBy} onChange={(event) => setImportedByInput(event.target.value)} />
             </div>
             <div className="form-group">
               <label>หมายเหตุ</label>

@@ -1,5 +1,5 @@
 import { useHospitalProfile } from '../hooks/useHospitalProfile';
-import { EMPTY_PPFS, ppfsCostOf, ppfsUrlOf } from '../utils/ppfsCost';
+import { EMPTY_PPFS, hosxpCostAfterPpfs, ppfsCostOf, ppfsUrlOf } from '../utils/ppfsCost';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import { ArTabs, Metric, Metrics } from '../components/ArPage';
@@ -94,6 +94,8 @@ export interface PcuPayoutRow {
   ppfsFolicCost: number;
   ppfsTotalCost: number;
   herbalCost: number;
+  /** ทุน Triferdine และ Folic ใน HOSxP ที่ไม่นับใน (3) เพราะหักใน (2) แล้ว */
+  ppfsOverlap: number;
   deductedCost: number;
   costDeductionLabel: string;
   grossMargin: number;
@@ -293,10 +295,13 @@ export const PcuPayoutPage: React.FC = () => {
 
       // Herbal drug cost from HOSxP PCU
       let herbalCost = 0;
+      let ppfsOverlap = 0;
       let costDeductionLabel = '';
       if (costDeductionMode === 'actual') {
-        herbalCost = pcu.total_drug_cost || 0;
-        costDeductionLabel = 'ทุนจริง HOSxP + ทุน PPFS';
+        const hosxpCost = hosxpCostAfterPpfs(pcu, ppfsCost);
+        herbalCost = hosxpCost.cost;
+        ppfsOverlap = hosxpCost.overlap;
+        costDeductionLabel = ppfsOverlap > 0 ? 'ทุนจริงใน HOSxP ไม่รวม Triferdine และ Folic ที่หักใน (2) แล้ว' : 'ทุนจริงใน HOSxP';
       } else if (costDeductionMode === 'percent') {
         herbalCost = Math.round(hsubDrugPaid * (customCostPercent / 100) * 100) / 100;
         costDeductionLabel = `เหมาจ่าย ${customCostPercent}% + ทุน PPFS`;
@@ -356,6 +361,7 @@ export const PcuPayoutPage: React.FC = () => {
         ppfsFolicCost,
         ppfsTotalCost,
         herbalCost,
+        ppfsOverlap,
         deductedCost,
         costDeductionLabel,
         grossMargin,
@@ -578,7 +584,7 @@ export const PcuPayoutPage: React.FC = () => {
                       <td data-label="หน่วยบริการ" className="is-name"><strong>{row.name}</strong><small>{row.code}</small></td>
                       <td data-label={grossLabel} className="is-right"><span>{baht(row.grossReimbursed)}</span>{!isPpfsBase && <small>Home Care {baht(row.hsubHcDrug)}</small>}</td>
                       <td data-label="ทุน PPFS (2)" className="is-right"><span>{minus(row.ppfsTotalCost)}</span><small>Triferdine {baht(row.ppfsTrifCost)}</small><small>Folic {baht(row.ppfsFolicCost)}</small></td>
-                      <td data-label="ทุนยา (3)" className="is-right"><span>{minus(row.herbalCost)}</span>{costUnknown(row.code) && <small className="is-danger">อ่านต้นทุนไม่ได้</small>}</td>
+                      <td data-label="ทุนยา (3)" className="is-right"><span>{minus(row.herbalCost)}</span>{row.ppfsOverlap > 0 && <small>ไม่รวม {baht(row.ppfsOverlap)} ที่หักใน (2)</small>}{costUnknown(row.code) && <small className="is-danger">อ่านต้นทุนไม่ได้</small>}</td>
                       <td data-label="รวมทุน (2+3)" className="is-right"><span>{minus(row.deductedCost)}</span>{row.deductedCost > row.grossReimbursed && <small className="is-warning">ทุนสูงกว่าชดเชย</small>}</td>
                       {pcuProfitSharePercent < 100 && <td data-label="รพ.แม่ข่ายเก็บ" className="is-right">{minus(row.retainedAmount)}</td>}
                       {hospitalAdminFeePercent > 0 && <td data-label="ค่าบริหาร" className="is-right">{minus(row.adminFeeDeducted)}</td>}

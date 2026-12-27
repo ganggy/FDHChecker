@@ -1,6 +1,6 @@
 import { bangkokDate } from '../utils/dateUtils';
 import { useHospitalProfile } from '../hooks/useHospitalProfile';
-import { ppfsCostOf, ppfsUrlOf } from '../utils/ppfsCost';
+import { hosxpCostAfterPpfs, ppfsCostOf, ppfsUrlOf } from '../utils/ppfsCost';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import * as XLSX from 'xlsx';
 import { ArTabs, Metric, Metrics } from '../components/ArPage';
@@ -133,7 +133,7 @@ export const HsubPaymentReconcilePage: React.FC = () => {
     ready: boolean;
     failed: boolean;
     period: string;
-    units: Array<{ pcu_code: string; pcu_name: string; is_online: boolean; total_drug_cost: number }>;
+    units: Array<{ pcu_code: string; pcu_name: string; is_online: boolean; total_drug_cost: number; item_breakdown?: Array<{ herbal_id: number; total_cost: number }> }>;
   }>({ ready: false, failed: false, period: '', units: [] });
 
   // Load summary
@@ -427,8 +427,9 @@ export const HsubPaymentReconcilePage: React.FC = () => {
 
       // ทุน PPFS = ทุน Triferdine + ทุน Folic
       const ppfsCost = Math.round((trifCost + folicCost) * 100) / 100;
-      // ทุนยา = ทุนยาสมุนไพรจริงจาก HOSxP PCU
-      const herbalCost = herbal.units.find((unit) => unit.pcu_code === item.code)?.total_drug_cost || 0;
+      // ทุนยา = ทุนจริงจาก HOSxP PCU ไม่รวม Triferdine และ Folic ที่หักในทุน PPFS แล้ว
+      const unit = herbal.units.find((entry) => entry.pcu_code === item.code);
+      const { cost: herbalCost, overlap: ppfsOverlap } = unit ? hosxpCostAfterPpfs(unit, { trifCost, folicCost }) : { cost: 0, overlap: 0 };
       const totalDeductedCost = Math.round((ppfsCost + herbalCost) * 100) / 100;
 
       // FORMULA: hsub - ทุน PPFS - ทุนยา = ยอดจ่ายคืน รพสตสุทธิ
@@ -451,6 +452,7 @@ export const HsubPaymentReconcilePage: React.FC = () => {
         folicCost,
         ppfsCost,
         herbalCost,
+        ppfsOverlap,
         totalDeductedCost,
         netPayable,
         netPayableAllFunds,
@@ -749,7 +751,7 @@ export const HsubPaymentReconcilePage: React.FC = () => {
                         <td data-label="ทุน Triferdine" className="is-right"><span>{minus(r.trifCost)}</span><small>{count(r.trifQty)} ครั้ง</small></td>
                         <td data-label="ทุน Folic" className="is-right"><span>{minus(r.folicCost)}</span><small>{count(r.folicQty)} ครั้ง</small></td>
                         <td data-label="รวมทุน PPFS (2)" className="is-right">{minus(r.ppfsCost)}</td>
-                        <td data-label="ทุนยา (3)" className="is-right">{minus(r.herbalCost)}</td>
+                        <td data-label="ทุนยา (3)" className="is-right"><span>{minus(r.herbalCost)}</span>{r.ppfsOverlap > 0 && <small>ไม่รวม {baht(r.ppfsOverlap)} ที่หักใน (2)</small>}</td>
                         <td data-label="รวมทุน (2+3)" className="is-right"><span>{minus(r.totalDeductedCost)}</span>{r.totalDeductedCost > r.hsubDrugTotal && <small className="is-warning">ทุนสูงกว่าชดเชย</small>}</td>
                         <td data-label="ยอดจ่ายคืน" className="is-right nf-net">{baht(r.netPayable)}</td>
                         <td data-label="PPFS อ้างอิง" className="is-right"><span>{baht(r.trifPaid + r.folicPaid)}</span>{r.ppfsUrl && <small><a href={r.ppfsUrl} target="_blank" rel="noopener noreferrer" aria-label={`เปิด PPFS MIS ของ ${r.name}`}>เปิด PPFS MIS</a></small>}</td>

@@ -249,8 +249,17 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
     ช่องทาง: channel === 'fdh' ? 'FDH (ผู้ใช้ยืนยันช่องทางเดิม)' : 'eClaim / OSR', บันทึกตรวจสอบ: note, เวลาข้อมูลAudit: result?.snapshot || '',
     ยืนยันตรวจข้อมูล: reviewed ? 'ตรวจแล้ว; ต้องยืนยันสิทธิแก้ไขกับระบบปลายทางอีกครั้ง' : 'ยังไม่ยืนยัน',
   }))]]);
+  // ต้องตรงกับสิ่งที่ applyRepSheetZeroFix เขียนลง HOSxP เมื่อส่ง fixType 'ALL'
+  const autoFixSteps =
+    '• ผูกรหัส Claim/Authen Code ที่ยังว่าง\n' +
+    '• ลบรหัสหัตถการตัวเลขที่ค้างใน ovstdiag\n' +
+    '• ตั้งรหัสโรคหลักจากรหัสที่มีอยู่\n' +
+    '• สร้างรายการทันตกรรม (dtmain) ถ้ามีรหัสโรคฟันแต่ยังไม่มีรายการ\n\n' +
+    'ระบบแก้เฉพาะส่วนที่พบปัญหา ไม่เพิ่มรหัสวินิจฉัยใหม่ และย้อนกลับจากหน้านี้ไม่ได้';
+
   const handleSingleAutoFix = async (row: StmZeroRow) => {
     if (!row.vn && !row.an) return;
+    if (!window.confirm(`ยืนยันแก้ไขข้อมูลใน HOSxP ของ ${row.vn ? `VN ${row.vn}` : `AN ${row.an}`} (HN ${row.hn || 'ไม่พบ'})?\n\n${autoFixSteps}`)) return;
     const targetKey = row.vn || row.an;
     setFixingVn(targetKey);
     setFixNotification(null);
@@ -290,6 +299,8 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
         `ระบบจะตรวจและแก้ไขรหัส Claim/Authen Code, ลบรหัสหัตถการตัวเลขตกค้างใน ovstdiag, ตั้งรหัสโรคหลักจากรหัสที่มีอยู่ และตรวจสร้าง dtmain สำหรับทันตกรรมใน HOSxP ให้อัตโนมัติ (ไม่เพิ่มรหัสวินิจฉัยใหม่)`
       );
       if (!confirmRun) return;
+    } else if (!window.confirm(`ยืนยันแก้ไขข้อมูลใน HOSxP ของรายการที่เลือก ${eligible.length.toLocaleString('th-TH')} รายการ?\n\n${autoFixSteps}`)) {
+      return;
     }
 
     setBatchFixing(true);

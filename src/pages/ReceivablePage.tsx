@@ -133,6 +133,7 @@ export const ReceivablePage: React.FC = () => {
   const [memoDept] = useState<string>('กลุ่มงานประกันสุขภาพ ยุทธศาสตร์และสารสนเทศทางการแพทย์');
   const [memoReasonSummary, setMemoReasonSummary] = useState<string>('เนื่องจากมีการตรวจสอบและแก้ไขสิทธิการรักษาพยาบาลย้อนหลังในระบบ HOSxP หลังปิดงวดบัญชีประจำเดือนแล้ว');
   const [savingMemo, setSavingMemo] = useState(false);
+  const [cancellingMemoId, setCancellingMemoId] = useState<number | null>(null);
 
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -383,12 +384,49 @@ export const ReceivablePage: React.FC = () => {
     }
   };
 
+  const handleCancelMemo = async (memo: IssuedMemoSummary) => {
+    const reason = window.prompt(
+      `ยกเลิกหนังสือ ${memo.memo_no} (${memo.total_cases} รายการ) ยอดลูกหนี้จะกลับไปเป็นก่อนออกหนังสือ\nระบุเหตุผลการยกเลิก (3–255 ตัวอักษร):`,
+      ''
+    );
+    if (reason === null) return;
+    const cleanReason = reason.trim();
+    setMessage('');
+    if (cleanReason.length < 3 || cleanReason.length > 255) {
+      setError('ยังไม่ได้ยกเลิกหนังสือ กรุณาระบุเหตุผล 3–255 ตัวอักษร');
+      return;
+    }
+    setError('');
+    setCancellingMemoId(memo.id);
+    try {
+      const resp = await fetch(`/api/receivables/adjustment/memos/${memo.id}/cancel`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: cleanReason }),
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json.success) throw new Error(json.error || 'ยกเลิกหนังสือไม่สำเร็จ');
+      const reversal = json.data?.reversal;
+      // ผลเทียบเดิมคิดจากยอดก่อนยกเลิก จึงต้องตรวจเทียบใหม่
+      setDiffResult(null);
+      setMessage(
+        `ยกเลิกหนังสือ ${memo.memo_no} แล้ว${reversal ? ` งวดเดิมปิดแล้ว จึงลงรายการกลับในงวด${reversal.reversal_period_label}` : ''} หากต้องการออกใหม่ ให้กดตรวจเทียบกับ HOSxP อีกครั้ง`
+      );
+      await loadPeriodsAndMemos();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'ยกเลิกหนังสือไม่สำเร็จ');
+    } finally {
+      setCancellingMemoId(null);
+    }
+  };
+
   const handlePrintMemo = async (memoId: number) => {
     try {
       const resp = await fetch(`/api/receivables/adjustment/memos/${memoId}`, { credentials: 'include' });
       const json = await resp.json();
       if (!resp.ok || !json.success) throw new Error(json.error || 'โหลดข้อมูลบันทึกข้อความไม่สำเร็จ');
-      const m = json.data;
+      const m = json.data.memo;
       const accRows = (m.summary_by_account || [])
         .map(
           (a: any, i: number) => `<tr>
@@ -874,7 +912,7 @@ export const ReceivablePage: React.FC = () => {
             ) : (
               <div className="wp-table-wrap">
                 <table className="wp-table">
-                  <thead><tr><th>เลขที่</th><th>วันที่ออก</th><th>งวด</th><th className="is-right">รายการ</th><th className="is-right">ผลต่างสุทธิ</th><th>เอกสาร</th></tr></thead>
+                  <thead><tr><th>เลขที่</th><th>วันที่ออก</th><th>งวด</th><th className="is-right">รายการ</th><th className="is-right">ผลต่างสุทธิ</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
                   <tbody>
                     {memos.map((m) => (
                       <tr key={m.id}>
@@ -883,7 +921,23 @@ export const ReceivablePage: React.FC = () => {
                         <td data-label="งวด">{m.period_label || '-'}</td>
                         <td data-label="รายการ" className="is-right">{m.total_cases}</td>
                         <td data-label="ผลต่างสุทธิ" className="is-right">{formatMoney(m.net_diff_amount)}</td>
-                        <td data-label="เอกสาร"><button type="button" className="wp-button is-small" aria-label={`พิมพ์บันทึกข้อความ ${m.memo_no}`} onClick={() => handlePrintMemo(m.id)}>พิมพ์ A4</button></td>
+                        <td data-label="สถานะ">{m.status === 'CANCELLED' ? <Pill>ยกเลิกแล้ว</Pill> : <Pill tone="success">ใช้งาน</Pill>}</td>
+                        <td data-label="จัดการ">
+                          <div className="wp-actions">
+                            <button type="button" className="wp-button is-small" aria-label={`พิมพ์บันทึกข้อความ ${m.memo_no}`} onClick={() => handlePrintMemo(m.id)}>พิมพ์ A4</button>
+                            {m.status !== 'CANCELLED' && (
+                              <button
+                                type="button"
+                                className="wp-button is-small"
+                                aria-label={`ยกเลิกหนังสือ ${m.memo_no}`}
+                                disabled={cancellingMemoId !== null || savingMemo}
+                                onClick={() => void handleCancelMemo(m)}
+                              >
+                                {cancellingMemoId === m.id ? 'กำลังยกเลิก…' : 'ยกเลิก'}
+                              </button>
+                            )}
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>

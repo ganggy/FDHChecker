@@ -1,3 +1,4 @@
+import type { SubmissionLogRow, SubmissionReservation } from '../fdhSubmissionGuard.js';
 import crypto from 'crypto';
 import { isLgoRight, isOfcLgoRight, NHSO_CLOSE_ELIGIBLE_HIPDATA_CODES } from '../../src/utils/ofcApproveCode.js';
 import {
@@ -237,6 +238,55 @@ export const getFdhStatusImportLogs = async (limit = 50): Promise<Record<string,
   }
 };
 
+/** จองรหัสการส่งก่อนส่งข้อมูลออกไป FDH เพื่อให้รหัสเดิมส่งได้ครั้งเดียวแม้เซิร์ฟเวอร์เริ่มใหม่ */
+export const reserveFdhSubmission = async (entry: {
+  batchUid: string;
+  profile: string;
+  hcode: string;
+  environment: string;
+  requestCount: number;
+  recordCount: number;
+  requestDigest: string;
+}): Promise<SubmissionReservation> => {
+  let connection: Awaited<ReturnType<typeof getUTFConnection>> | undefined;
+  try {
+    connection = await getUTFConnection();
+    await connection.query(FDH_SUBMISSION_LOG_TABLE_SQL);
+    try {
+      await connection.query(
+        `INSERT INTO fdh_submission_log
+         (batch_uid, profile, hcode, environment, request_count, record_count, request_digest, response_status, success, response_payload)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)`,
+        [
+          entry.batchUid,
+          entry.profile,
+          entry.hcode,
+          entry.environment,
+          entry.requestCount,
+          entry.recordCount,
+          entry.requestDigest,
+          JSON.stringify({ state: 'SENDING' }),
+        ],
+      );
+      return { state: 'reserved' };
+    } catch (insertError) {
+      const [rows] = await connection.query(
+        `SELECT batch_uid, request_count, request_digest, response_status, success
+         FROM fdh_submission_log WHERE batch_uid = ? LIMIT 1`,
+        [entry.batchUid],
+      );
+      const row = Array.isArray(rows) ? rows[0] as SubmissionLogRow | undefined : undefined;
+      if (row) return { state: 'duplicate', row };
+      throw insertError;
+    }
+  } catch (error) {
+    console.error('Error reserving FDH submission:', error);
+    return { state: 'unavailable' };
+  } finally {
+    connection?.release();
+  }
+};
+
 export const saveFdhSubmissionLog = async (entry: {
   batchUid: string;
   profile: string;
@@ -255,7 +305,11 @@ export const saveFdhSubmissionLog = async (entry: {
     await connection.query(
       `INSERT INTO fdh_submission_log
        (batch_uid, profile, hcode, environment, request_count, record_count, request_digest, response_status, success, response_payload)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         response_status = VALUES(response_status),
+         success = VALUES(success),
+         response_payload = VALUES(response_payload)`,
       [
         entry.batchUid,
         entry.profile,

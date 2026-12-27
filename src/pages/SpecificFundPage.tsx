@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { postFdhSubmission } from '../services/fdhSubmission';
 import * as XLSX from 'xlsx';
 import { DetailModal } from '../components/DetailModal';
 import { RepStmVisitModal } from '../components/RepStmVisitModal';
@@ -2120,16 +2121,12 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
             for (let i = 0; i < visibleSelectedVns.length; i += batchSize) {
                 const chunkVns = visibleSelectedVns.slice(i, i + batchSize);
                 const uucByVn = Object.fromEntries(chunkVns.map((vn) => [vn, '1']));
-                const res = await fetch('/api/fdh/submit', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        vns: chunkVns,
-                        patientType: 'OPD',
-                        profile: 'standard',
-                        uucByVn,
-                        confirm: true,
-                    }),
+                const res = await postFdhSubmission({
+                    vns: chunkVns,
+                    patientType: 'OPD',
+                    profile: 'standard',
+                    uucByVn,
+                    confirm: true,
                 });
                 const json = await res.json().catch(() => ({}));
                 if (!res.ok || !json.success) {

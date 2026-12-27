@@ -62,7 +62,7 @@ export const StaffPage: React.FC = () => {
   }, [todayStr]);
 
   // ดึงข้อมูลทั้งหมดตามช่วงวันที่ (ไม่กรอง fund ฝั่ง server)
-  const { data, totalFromDB, loading, error, refresh } = useHOSxPData({
+  const { data, totalFromDB, loaded, loading, error, refresh } = useHOSxPData({
     startDate: startDate || undefined,
     endDate: endDate || undefined,
   });
@@ -223,8 +223,8 @@ export const StaffPage: React.FC = () => {
   return (
     <div className="page-container wp">
       <WorkHead title="รายการผู้ป่วยนอก (OPD)" subtitle="ตรวจความครบถ้วนของข้อมูลก่อนส่งเบิก กดที่แถวเพื่อดูรายละเอียด">
-        <button type="button" className="wp-button" onClick={handleExportCSV} disabled={loading}>CSV</button>
-        <button type="button" className="wp-button" onClick={handleExportExcel} disabled={loading}>Excel</button>
+        <button type="button" className="wp-button" onClick={handleExportCSV} disabled={loading || filtered.length === 0}>CSV</button>
+        <button type="button" className="wp-button" onClick={handleExportExcel} disabled={loading || filtered.length === 0}>Excel</button>
       </WorkHead>
 
       {dashboardContextItems.length > 0 && (
@@ -284,7 +284,7 @@ export const StaffPage: React.FC = () => {
         <FundSummaryBar data={data} selectedFund={selectedFund} onSelectFund={setSelectedFund} />
       )}
 
-      {!loading && <IssuesPanel items={filtered} />}
+      {!loading && filtered.length > 0 && <IssuesPanel items={filtered} />}
 
       <div className="wp-panel">
         {loading ? (
@@ -325,7 +325,7 @@ export const StaffPage: React.FC = () => {
               </>
             ) : (
               <div className="wp-empty">
-                {data.length === 0 ? 'ไม่มีข้อมูลในช่วงวันที่นี้ ลองเลือกวันที่อื่น' : 'ไม่พบรายการ ลองปรับตัวกรองใหม่'}
+                {!loaded ? 'ยังไม่มีข้อมูลของช่วงวันที่นี้ ตรวจวันที่แล้วกด “ดึงข้อมูลใหม่”' : data.length === 0 ? 'ไม่มีข้อมูลในช่วงวันที่นี้ ลองเลือกวันที่อื่น' : 'ไม่พบรายการ ลองปรับตัวกรองใหม่'}
               </div>
             )}
           </>

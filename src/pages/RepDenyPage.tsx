@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { postFdhSubmission } from '../services/fdhSubmission';
 import { fetchAppSettings, fetchRcmdbData, saveAppSettings } from '../services/hosxpService';
 import { loadRepErrorCatalog, type RepErrorCatalogEntry } from '../services/repErrorCatalogService';
 import { formatLocalDateStamp } from '../utils/dateUtils';
@@ -748,15 +749,11 @@ export const RepDenyPage: React.FC = () => {
       const sendByType = async (vns: string[], patientType: 'OPD' | 'IPD') => {
         for (let i = 0; i < vns.length; i += 50) {
           const chunk = vns.slice(i, i + 50);
-          const resp = await fetch('/api/fdh/submit', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              vns: chunk,
-              patientType,
-              profile: 'standard',
-              confirm: true,
-            }),
+          const resp = await postFdhSubmission({
+            vns: chunk,
+            patientType,
+            profile: 'standard',
+            confirm: true,
           });
           const json = await resp.json().catch(() => ({}));
           if (!resp.ok || !json.success) {

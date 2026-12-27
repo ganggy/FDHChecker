@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { postFdhSubmission } from '../services/fdhSubmission';
 import * as XLSX from 'xlsx';
 import { CountTabs, DateRangePicker, Field, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
 import { usePager } from '../hooks/usePager';
@@ -341,9 +342,7 @@ export const IpdFdhExportPage: React.FC = () => {
     if (!window.confirm(confirmation)) return;
     setSubmitting(true);
     try {
-      const response = await fetch('/api/fdh/submit', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...buildPayload(), confirm: true }),
-      });
+      const response = await postFdhSubmission({ ...buildPayload(), confirm: true });
       const payload = await response.json();
       if (!response.ok || !payload.success) {
         setValidation(payload.validation || validation);

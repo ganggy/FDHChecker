@@ -1,3 +1,4 @@
+import { postFdhSubmission } from '../services/fdhSubmission';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
@@ -434,16 +435,12 @@ export const EclaimCCodeUuc2Page: React.FC = () => {
         const chunk = vns.slice(i, i + 50);
         const uucByVn = Object.fromEntries(chunk.map((vn) => [vn, '2']));
         try {
-          const resp = await fetch('/api/fdh/submit', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              vns: chunk,
-              patientType,
-              profile: 'standard',
-              uucByVn,
-              confirm: true,
-            }),
+          const resp = await postFdhSubmission({
+            vns: chunk,
+            patientType,
+            profile: 'standard',
+            uucByVn,
+            confirm: true,
           });
           const json = await resp.json().catch(() => ({}));
           if (!resp.ok || !json.success) {

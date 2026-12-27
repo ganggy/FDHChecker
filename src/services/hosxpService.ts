@@ -5,7 +5,8 @@ import type { CheckRecord } from '../mockData';
 export const fetchHOSxPData = async (
   fundType?: string,
   startDate?: string,
-  endDate?: string
+  endDate?: string,
+  signal?: AbortSignal
 ): Promise<CheckRecord[]> => {
   try {
     // ตั้งค่า API endpoint สำหรับเรียกข้อมูลจากฐานข้อมูล HOSxP
@@ -20,6 +21,7 @@ export const fetchHOSxPData = async (
       headers: {
         'Content-Type': 'application/json',
       },
+      signal,
     });
 
     if (!response.ok) {
@@ -29,7 +31,7 @@ export const fetchHOSxPData = async (
     const data = await response.json();
     return data;
   } catch (error) {
-    console.error('Error fetching HOSxP data:', error);
+    if (!signal?.aborted) console.error('Error fetching HOSxP data:', error);
     throw error;
   }
 };

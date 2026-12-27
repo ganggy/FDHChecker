@@ -4,6 +4,7 @@ import './index.css'
 import App from './App.tsx'
 import ErrorBoundary from './ErrorBoundary.tsx'
 import { getEffectiveApiBaseUrl } from './services/apiEndpointService.ts'
+import { canTryNextServer, isReadOnlyMethod, UNKNOWN_WRITE_RESULT_MESSAGE } from './services/apiFallback.ts'
 
 const AUTH_TOKEN_KEY = 'fdh-auth-token';
 
@@ -50,6 +51,7 @@ const installApiFallbackFetch = () => {
       return nativeFetch(input, init);
     }
 
+    const method = init?.method || (input instanceof Request ? input.method : 'GET');
     const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
     const token = localStorage.getItem(AUTH_TOKEN_KEY);
     if (token && !headers.has('Authorization')) {
@@ -74,6 +76,9 @@ const installApiFallbackFetch = () => {
       if (isAbortError(error)) {
         throw error;
       }
+      if (!isReadOnlyMethod(method)) {
+        throw new Error(UNKNOWN_WRITE_RESULT_MESSAGE, { cause: error });
+      }
     }
     const contentType = firstResponse?.headers.get('content-type') || '';
     const looksLikeWrongServerHtml =
@@ -81,14 +86,7 @@ const installApiFallbackFetch = () => {
       firstResponse.ok &&
       contentType.toLowerCase().includes('text/html');
 
-    const shouldTryFallback =
-      !firstResponse ||
-      firstResponse.status === 404 ||
-      firstResponse.status === 502 ||
-      firstResponse.status === 503 ||
-      looksLikeWrongServerHtml;
-
-    if (!shouldTryFallback && firstResponse) {
+    if (firstResponse && !canTryNextServer(method, firstResponse)) {
       return handleUnauthorized(firstResponse);
     }
 
@@ -97,6 +95,10 @@ const installApiFallbackFetch = () => {
     for (const candidateUrl of candidates) {
       try {
         const response = await nativeFetch(candidateUrl, authorizedInit);
+        if (!isReadOnlyMethod(method)) {
+          if (!canTryNextServer(method, response)) return handleUnauthorized(response);
+          continue;
+        }
         if (response.ok) {
           return handleUnauthorized(response);
         }
@@ -108,6 +110,9 @@ const installApiFallbackFetch = () => {
       } catch (error) {
         if (isAbortError(error)) {
           throw error;
+        }
+        if (!isReadOnlyMethod(method)) {
+          throw new Error(UNKNOWN_WRITE_RESULT_MESSAGE, { cause: error });
         }
         // try next candidate
       }

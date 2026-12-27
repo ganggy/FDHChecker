@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { postFdhSubmission } from '../services/fdhSubmission';
 import * as XLSX from 'xlsx';
 import './DailyClaimMonitorPage.css';
 
@@ -460,16 +461,12 @@ export const DailyClaimMonitorPage: React.FC = () => {
     setFixFeedback(null);
     try {
       const uuc = resolveCatchupUuc(fixTarget);
-      const res = await fetch('/api/fdh/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          vns: [fixTarget.vn],
-          patientType: 'OPD',
-          profile: 'standard',
-          uucByVn: { [fixTarget.vn]: uuc },
-          confirm: true,
-        }),
+      const res = await postFdhSubmission({
+        vns: [fixTarget.vn],
+        patientType: 'OPD',
+        profile: 'standard',
+        uucByVn: { [fixTarget.vn]: uuc },
+        confirm: true,
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) {
@@ -840,16 +837,12 @@ export const DailyClaimMonitorPage: React.FC = () => {
             return [vn, enc ? resolveCatchupUuc(enc) : '1'];
           }),
         );
-        const res = await fetch('/api/fdh/submit', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            vns: vnsToSend,
-            patientType: 'OPD',
-            profile: 'standard',
-            uucByVn,
-            confirm: true,
-          }),
+        const res = await postFdhSubmission({
+          vns: vnsToSend,
+          patientType: 'OPD',
+          profile: 'standard',
+          uucByVn,
+          confirm: true,
         });
         const json = await res.json().catch(() => ({}));
         return { res, json };

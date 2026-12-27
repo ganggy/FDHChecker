@@ -8,36 +8,50 @@ interface UseHOSxPDataProps {
   endDate?: string;
 }
 
+const NO_RECORDS: CheckRecord[] = [];
+
 export const useHOSxPData = ({ fund, startDate, endDate }: UseHOSxPDataProps = {}) => {
-  const [data, setData] = useState<CheckRecord[]>([]);
-  const [totalFromDB, setTotalFromDB] = useState<number>(0);
+  const requestKey = [fund, startDate, endDate].join('|');
+  // เก็บคู่กับช่วงที่ขอ เพื่อไม่ให้แถวของช่วงเดิมแสดงใต้วันที่ใหม่
+  const [result, setResult] = useState<{ key: string; data: CheckRecord[]; total: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
 
   useEffect(() => {
+    const controller = new AbortController();
+
     const loadData = async () => {
-      if (startDate && startDate.length >= 4 && parseInt(startDate.substring(0, 4)) < 2000) return;
-      if (endDate && endDate.length >= 4 && parseInt(endDate.substring(0, 4)) < 2000) return;
+      const isIncompleteDate = [startDate, endDate].some(
+        (date) => date && date.length >= 4 && parseInt(date.substring(0, 4)) < 2000,
+      );
+      if (isIncompleteDate) {
+        setLoading(false);
+        setError(null);
+        return;
+      }
 
       setLoading(true);
       setError(null);
 
       try {
-        const apiResponse = await fetchHOSxPData(fund, startDate, endDate);
+        const apiResponse = await fetchHOSxPData(fund, startDate, endDate, controller.signal);
 
-        let result: CheckRecord[];
+        if (controller.signal.aborted) return;
+
+        let records: CheckRecord[];
+        let total: number;
         let dataSource = 'Unknown';
 
         if (apiResponse && typeof apiResponse === 'object') {
           if ('data' in apiResponse && Array.isArray(apiResponse.data)) {
-            result = apiResponse.data;
+            records = apiResponse.data;
             dataSource = (apiResponse as { dataSource?: string }).dataSource || 'Unknown';
-            setTotalFromDB((apiResponse as { totalRecords?: number }).totalRecords ?? result.length);
+            total = (apiResponse as { totalRecords?: number }).totalRecords ?? records.length;
             console.log(`Data received from: ${dataSource}`);
           } else if (Array.isArray(apiResponse)) {
-            result = apiResponse;
-            setTotalFromDB(apiResponse.length);
+            records = apiResponse;
+            total = records.length;
             dataSource = 'Legacy-Format';
           } else {
             throw new Error('Invalid API response format');
@@ -46,7 +60,7 @@ export const useHOSxPData = ({ fund, startDate, endDate }: UseHOSxPDataProps = {
           throw new Error('No data received from API');
         }
 
-        const validatedResult = result.map((record): CheckRecord => {
+        const validatedResult = records.map((record): CheckRecord => {
           if (record.status) {
             return {
               ...record,
@@ -70,19 +84,30 @@ export const useHOSxPData = ({ fund, startDate, endDate }: UseHOSxPDataProps = {
           };
         });
 
-        setData(validatedResult);
+        setResult({ key: requestKey, data: validatedResult, total });
       } catch (err) {
+        if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : 'Unknown error');
         console.error('Error loading HOSxP data:', err);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
     loadData();
-  }, [fund, startDate, endDate, refreshToken]);
+    return () => controller.abort();
+  }, [fund, startDate, endDate, requestKey, refreshToken]);
 
   const refresh = () => setRefreshToken((value) => value + 1);
 
-  return { data, totalFromDB, loading, error, refresh };
+  const current = result?.key === requestKey ? result : null;
+
+  return {
+    data: current?.data ?? NO_RECORDS,
+    totalFromDB: current?.total ?? 0,
+    loaded: current !== null,
+    loading,
+    error,
+    refresh,
+  };
 };

@@ -3,6 +3,8 @@ import { CountTabs, DateRangePicker, Field, Notice, Pager, Pill, WorkHead } from
 import { confirmAutoFix } from '../utils/autoFixConfirm';
 import { usePager } from '../hooks/usePager';
 import { formatThaiShortDate } from '../utils/thaiDate';
+import { postFdhSubmission } from '../services/fdhSubmission';
+import { UNKNOWN_WRITE_RESULT_MESSAGE } from '../services/apiFallback';
 import { FundEligibilityRules } from '../components/FundEligibilityRules';
 import * as XLSX from 'xlsx';
 import { evaluateBillingLogic } from '../utils/billingUtils';
@@ -833,11 +835,7 @@ export const FDHCheckerPage: React.FC = () => {
         if (!window.confirm(confirmationText)) return;
         setSubmitting(true);
         try {
-            const response = await fetch('/api/fdh/submit', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ...buildFdhPayload(vnsToSubmit), confirm: true }),
-            });
+            const response = await postFdhSubmission({ ...buildFdhPayload(vnsToSubmit), confirm: true });
             const result = await response.json();
             if (!response.ok || !result.success) {
                 setPreviewValidation(result.validation || previewValidation);
@@ -847,7 +845,7 @@ export const FDHCheckerPage: React.FC = () => {
             alert(`ส่ง FDH สำเร็จ\nBatch: ${result.batchUid}\n${result.submittedVisits} visits / ${result.submittedFiles?.length || 0} files`);
             setIsPreviewOpen(false);
         } catch {
-            alert('เชื่อมต่อเซิร์ฟเวอร์เพื่อส่ง FDH API ไม่สำเร็จ');
+            alert(UNKNOWN_WRITE_RESULT_MESSAGE);
         } finally {
             setSubmitting(false);
         }

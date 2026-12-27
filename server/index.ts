@@ -80,6 +80,7 @@ import {
   updateMemberUser,
   adminResetUserPassword,
   saveFdhStatusImportLog,
+  reserveFdhSubmission,
   saveFdhSubmissionLog,
   recordFdhExportSend,
   getFdhSubmissionLogs,
@@ -198,6 +199,13 @@ import {
   validateFdhData,
 } from './fdhExport.js';
 import {
+  createSubmissionGuard,
+  replyFromSubmissionLog,
+  resolveSubmissionId,
+  UNKNOWN_SUBMISSION_ERROR,
+  type SubmissionReply,
+} from './fdhSubmissionGuard.js';
+import {
   buildFdsV3PayloadFrom16Files,
   validateFdsV3Payload,
   generateFdsV3TransactionId,
@@ -277,6 +285,7 @@ const __dirname = path.dirname(__filename);
 dotenv.config();
 
 const app = express();
+const submitFdhOnce = createSubmissionGuard();
 app.use('/api', hospitalDatabaseResponseGuard);
 app.disable('x-powered-by');
 if (String(process.env.TRUST_PROXY || '') === '1') app.set('trust proxy', 1);
@@ -3844,14 +3853,25 @@ app.get('/api/fdh/download-batch-zip', async (req, res) => {
 
 // ส่ง multipart/form-data: type=txt และ file ซ้ำตามจำนวนแฟ้ม ไป FDH v1/v2 จริง
 app.post('/api/fdh/submit', async (req, res) => {
-  const batchUid = crypto.randomUUID();
+  if (req.body?.confirm !== true) {
+    return res.status(400).json({ success: false, error: 'ต้องยืนยันการส่งข้อมูลก่อน (confirm=true)' });
+  }
+  const batchUid = resolveSubmissionId(req.body.submissionId);
+  if (!batchUid) {
+    return res.status(400).json({ success: false, error: 'รหัสการส่ง (submissionId) ไม่ถูกต้อง' });
+  }
+  const reply = await submitFdhOnce(batchUid, req.body, () => submitFdhBatch(batchUid, req.body));
+  return res.status(reply.status).json(reply.body);
+});
+
+const submitFdhBatch = async (
+  batchUid: string,
+  body: Parameters<typeof prepareFdhExport>[0],
+): Promise<SubmissionReply> => {
   try {
-    if (req.body?.confirm !== true) {
-      return res.status(400).json({ success: false, error: 'ต้องยืนยันการส่งข้อมูลก่อน (confirm=true)' });
-    }
-    const prepared = await prepareFdhExport(req.body || {});
+    const prepared = await prepareFdhExport(body);
     if (!prepared.validation.valid) {
-      return res.status(422).json({ success: false, error: 'ข้อมูลยังไม่ผ่าน Preflight จึงไม่ถูกส่งไป FDH', validation: prepared.validation });
+      return { status: 422, body: { success: false, error: 'ข้อมูลยังไม่ผ่าน Preflight จึงไม่ถูกส่งไป FDH', validation: prepared.validation } };
     }
 
     const environment = String(prepared.config.environment || 'prd').toLowerCase() === 'uat' ? 'uat' : 'prd';
@@ -3873,14 +3893,39 @@ app.post('/api/fdh/submit', async (req, res) => {
     if (totalBytes > MAX_FDH_UPLOAD_BYTES) throw new Error('ขนาดข้อมูลรวมเกิน 50 MB');
 
     const token = await requestFdhAccessToken(prepared.config);
-    const upstream = await uploadFdhFiles(uploadUrl, token, files);
-    const success = upstream.ok && fdhPayloadSucceeded(upstream.payload);
     const requestDigest = crypto.createHash('sha256').update(JSON.stringify({
       vns: [...prepared.vns].sort(),
       profile: prepared.profile,
       patientType: prepared.patientType,
       counts: prepared.validation.counts,
     })).digest('hex');
+    const logEntry = {
+      batchUid,
+      profile: prepared.profile,
+      hcode: prepared.hcode,
+      environment,
+      requestCount: prepared.vns.length,
+      recordCount: prepared.validation.totalRows,
+      requestDigest,
+    };
+    const reservation = await reserveFdhSubmission(logEntry);
+    if (reservation.state === 'duplicate') return replyFromSubmissionLog(reservation.row, requestDigest);
+
+    let upstream: Awaited<ReturnType<typeof uploadFdhFiles>>;
+    try {
+      upstream = await uploadFdhFiles(uploadUrl, token, files);
+    } catch (error) {
+      // หมดเวลาหรือหลุดระหว่างส่ง FDH อาจรับไว้แล้ว จึงคงรหัสไว้ว่ายังไม่ทราบผล
+      console.error('FDH upload result unknown:', { batchUid, error: (error as Error).message });
+      await saveFdhSubmissionLog({
+        ...logEntry,
+        responseStatus: null,
+        success: false,
+        responsePayload: { state: 'UNKNOWN', error: (error as Error).message },
+      });
+      return { status: 504, body: { success: false, batchUid, error: UNKNOWN_SUBMISSION_ERROR } };
+    }
+    const success = upstream.ok && fdhPayloadSucceeded(upstream.payload);
     if (prepared.vns && prepared.vns.length > 0) {
       const isUuc2Batch =
         prepared.vns.every((vn) => prepared.uucByVn?.[vn] === '2');
@@ -3894,33 +3939,30 @@ app.post('/api/fdh/submit', async (req, res) => {
       });
     }
     await saveFdhSubmissionLog({
-      batchUid,
-      profile: prepared.profile,
-      hcode: prepared.hcode,
-      environment,
-      requestCount: prepared.vns.length,
-      recordCount: prepared.validation.totalRows,
-      requestDigest,
+      ...logEntry,
       responseStatus: upstream.status,
       success,
       responsePayload: upstream.payload,
     });
-    return res.status(success ? 200 : 502).json({
-      success,
-      batchUid,
-      profile: prepared.profile,
-      submittedVisits: prepared.vns.length,
-      submittedFiles: files.map((file) => ({ name: file.filename, rows: file.rowCount, bytes: file.content.length })),
-      validation: prepared.validation,
-      upstreamStatus: upstream.status,
-      upstream: upstream.payload,
-      message: success ? 'FDH รับคำขอแล้ว' : 'FDH ปฏิเสธคำขอหรือส่งผลลัพธ์ผิดพลาด',
-    });
+    return {
+      status: success ? 200 : 502,
+      body: {
+        success,
+        batchUid,
+        profile: prepared.profile,
+        submittedVisits: prepared.vns.length,
+        submittedFiles: files.map((file) => ({ name: file.filename, rows: file.rowCount, bytes: file.content.length })),
+        validation: prepared.validation,
+        upstreamStatus: upstream.status,
+        upstream: upstream.payload,
+        message: success ? 'FDH รับคำขอแล้ว' : 'FDH ปฏิเสธคำขอหรือส่งผลลัพธ์ผิดพลาด',
+      },
+    };
   } catch (error) {
     console.error('Error submitting data to FDH:', { batchUid, error: (error as Error).message });
-    res.status(400).json({ success: false, batchUid, error: (error as Error).message });
+    return { status: 400, body: { success: false, batchUid, error: (error as Error).message } };
   }
-});
+};
 
 app.get('/api/fdh/submission-logs', async (req, res) => {
   try {

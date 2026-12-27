@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
-import './VisitReconciliationPage.css';
+import { Metric, Metrics } from '../components/ArPage';
+import { DateRangePicker, Field, Filters, Notice, Pill, WorkHead } from '../components/WorkPage';
+import '../styles/repstm.css';
 import {
   fetchReceivableReconciliation,
   fetchReceivableFilterOptions,
@@ -36,48 +38,34 @@ const COMPARE_STATUS_OPTIONS = [
   { value: 'ไม่มีข้อมูล', label: 'ไม่มีข้อมูล' },
 ];
 
-const STATUS_COLOR: Record<string, string> = {
-  'เสร็จสิ้น (INV)': '#047857',
-  'ตรงกัน': '#15803d',
-  'ยอดต่าง': '#b91c1c',
-  'รอ REP': '#b45309',
-  'รอ STM/INV': '#7c3aed',
-  'ไม่มีข้อมูล': '#6b7280',
+const STATUS_TONE: Record<string, 'neutral' | 'info' | 'success' | 'warning' | 'danger'> = {
+  'เสร็จสิ้น (INV)': 'success',
+  'ตรงกัน': 'success',
+  'ยอดต่าง': 'danger',
+  'รอ REP': 'warning',
+  'รอ STM/INV': 'info',
 };
 
-const STATUS_BG: Record<string, string> = {
-  'เสร็จสิ้น (INV)': '#d1fae5',
-  'ตรงกัน': '#dcfce7',
-  'ยอดต่าง': '#fee2e2',
-  'รอ REP': '#fef3c7',
-  'รอ STM/INV': '#ede9fe',
-  'ไม่มีข้อมูล': '#f3f4f6',
-};
-
-const StatusBadge = ({ status }: { status: string }) => (
-  <span style={{
-    display: 'inline-block',
-    padding: '2px 8px',
-    borderRadius: 12,
-    fontSize: '0.78rem',
-    fontWeight: 600,
-    backgroundColor: STATUS_BG[status] || '#f3f4f6',
-    color: STATUS_COLOR[status] || '#374151',
-    whiteSpace: 'nowrap',
-  }}>
-    {status}
-  </span>
-);
-
-const SummaryCard = ({
-  label, value, sub, accent = 'blue',
-}: { label: string; value: string | number; sub?: string; accent?: string }) => (
-  <div className={`summary-metric-card accent-${accent}`}>
-    <div className="metric-label">{label}</div>
-    <div className="metric-value">{value}</div>
-    {sub && <div className="metric-subtext">{sub}</div>}
-  </div>
-);
+const SORT_OPTIONS: Array<{ value: keyof ReconciliationRow; label: string }> = [
+  { value: 'service_date', label: 'วันที่บริการ' },
+  { value: 'patient_type', label: 'ประเภทผู้ป่วย' },
+  { value: 'hn', label: 'HN' },
+  { value: 'patient_name', label: 'ชื่อผู้ป่วย' },
+  { value: 'pttype_name', label: 'สิทธิ' },
+  { value: 'vn', label: 'VN / AN' },
+  { value: 'claimable_amount', label: 'ยอดตั้งลูกหนี้' },
+  { value: 'rep_amount', label: 'ยอด REP' },
+  { value: 'stm_amount', label: 'ยอด STM' },
+  { value: 'stm_paid_amount', label: 'รับ STM' },
+  { value: 'inv_amount', label: 'รับสุทธิ INV' },
+  { value: 'diff_rep', label: 'ส่วนต่าง REP' },
+  { value: 'diff_stm_paid', label: 'ส่วนต่างรับ STM' },
+  { value: 'rep_no', label: 'เลขที่ REP' },
+  { value: 'stm_statement_no', label: 'เลขที่ STM' },
+  { value: 'issue_status', label: 'ประเด็น' },
+  { value: 'compare_status', label: 'สถานะ' },
+  { value: 'days_to_rep', label: 'วันถึง REP' },
+];
 
 const PAGE_SIZE_OPTIONS = [
   { value: 50, label: '50 รายการ' },
@@ -233,386 +221,180 @@ export const VisitReconciliationPage = () => {
     XLSX.writeFile(wb, `audit_visits_${auditScope.startDate}_${auditScope.endDate}.xlsx`);
   };
 
-  const SortIcon = ({ col }: { col: keyof ReconciliationRow }) => {
-    if (sortCol !== col) return <span style={{ opacity: 0.3 }}> ↕</span>;
-    return <span>{sortDir === 'asc' ? ' ↑' : ' ↓'}</span>;
-  };
-
-  const th = (label: string, col: keyof ReconciliationRow, align: 'left' | 'right' = 'left') => (
-    <th
-      onClick={() => handleSort(col)}
-      style={{
-        padding: '8px 10px',
-        background: '#f1f5f9',
-        borderBottom: '2px solid #e2e8f0',
-        cursor: 'pointer',
-        userSelect: 'none',
-        whiteSpace: 'nowrap',
-        textAlign: align,
-        fontSize: '0.8rem',
-        fontWeight: 600,
-        color: '#374151',
-      }}
-    >
-      {label}<SortIcon col={col} />
+  const sortHeader = (label: string, col: keyof ReconciliationRow, right = false) => (
+    <th className={right ? 'is-right' : undefined} aria-sort={sortCol === col ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" className="rs-sort" onClick={() => handleSort(col)}>{label}{sortCol === col && (sortDir === 'asc' ? ' ↑' : ' ↓')}</button>
     </th>
   );
 
+  const diffCell = (value: number | null) => (
+    value == null ? '-' : <span className={Math.abs(toNumber(value)) < 0.01 ? undefined : 'wp-no'}>{formatMoney(value)}</span>
+  );
+
+  const count = (value: number | undefined) => (value || 0).toLocaleString('th-TH');
+
   return (
-    <div className="reconciliation-page">
-      {/* Hero Section */}
-      <section className="reconciliation-hero">
-        <div className="reconciliation-hero-content">
-          <div className="reconciliation-badge">
-            <span>Audit & Reconciliation</span>
+    <div className="wp ar-page">
+      <WorkHead title="กระทบยอด REP / STM / INV" subtitle="เทียบยอดตั้งลูกหนี้ราย Visit กับผลตอบรับ REP, ยอดโอน STM และใบแจ้งหนี้ INV">
+        <button type="button" className="wp-button" onClick={() => navigateFromDashboard('stmZeroAudit', {})}>ตรวจ STM 0</button>
+        <button type="button" className="wp-button" onClick={() => navigateFromDashboard('repSheetZeroAudit', {})}>ตรวจ REP Data Sheet 0</button>
+      </WorkHead>
+
+      <section className="wp-panel" aria-label="เงื่อนไขการกระทบยอด">
+        <div className="wp-toolbar">
+          <DateRangePicker startDate={startDate} endDate={endDate} onChange={(range) => { setStartDate(range.startDate); setEndDate(range.endDate); }} />
+          <div className="wp-actions">
+            <button type="button" className="wp-button is-primary" onClick={() => handleLoad(1)} disabled={loading}>{loading ? 'กำลังโหลด...' : 'โหลดข้อมูล'}</button>
           </div>
-          <h1>
-            <span>🔄</span>
-            <span>กระทบยอด REP / STM / INV Visit</span>
-          </h1>
-          <p>
-            เปรียบเทียบยอดตั้งลูกหนี้กับข้อมูลผลตอบรับ REP, สลิปโอนเงิน STM และใบแจ้งหนี้ INV ราย Visit เพื่อความถูกต้องทางการเงิน
-          </p>
         </div>
-        <div className="reconciliation-hero-info">
-          <div className="reconciliation-hero-info-row">
-            <span className="reconciliation-hero-info-label">ช่วงวันที่ตรวจสอบ</span>
-            <span className="reconciliation-hero-info-val">{startDate} ถึง {endDate}</span>
-          </div>
-          <div className="reconciliation-hero-info-row">
-            <span className="reconciliation-hero-info-label">ประเภทผู้ป่วย</span>
-            <span className="reconciliation-hero-info-val">{patientType === 'ALL' ? 'ทั้งหมด (OPD + IPD)' : patientType}</span>
-          </div>
-          {summary && (
-            <div className="reconciliation-hero-info-row">
-              <span className="reconciliation-hero-info-label">อัตราตรงกัน/เสร็จสิ้น</span>
-              <span className="reconciliation-hero-info-val" style={{ color: '#059669' }}>
-                {summary.total_visits > 0
-                  ? `${Math.round(((summary.completed_inv + summary.matched) / summary.total_visits) * 100)}%`
-                  : '0%'}
-              </span>
-            </div>
-          )}
-        </div>
+        <Filters activeCount={(hosxpRight !== 'ALL' ? 1 : 0) + (compareStatus ? 1 : 0)}>
+          <Field label="ประเภทผู้ป่วย">
+            <select value={patientType} onChange={(e) => setPatientType(e.target.value)}>
+              <option value="ALL">ทั้งหมด (OPD / IPD)</option>
+              <option value="OPD">ผู้ป่วยนอก (OPD)</option>
+              <option value="IPD">ผู้ป่วยใน (IPD)</option>
+            </select>
+          </Field>
+          <Field label="สิทธิใน HOSxP">
+            <select value={hosxpRight} onChange={(e) => setHosxpRight(e.target.value)}>
+              <option value="ALL">ทุกสิทธิ</option>
+              {filterOptions.hosxpRights.map((r) => <option key={r.code} value={r.code}>{r.code}: {r.name}</option>)}
+            </select>
+          </Field>
+          <Field label="สถานะกระทบยอด">
+            <select value={compareStatus} onChange={(e) => setCompareStatus(e.target.value)}>
+              {COMPARE_STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </Field>
+          <Field label="แสดงต่อหน้า">
+            <select value={pageSize} onChange={(e) => handlePageSizeChange(Number(e.target.value))}>
+              {PAGE_SIZE_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+            </select>
+          </Field>
+        </Filters>
       </section>
 
-      <div style={{ marginBottom: 18, display: 'flex', gap: 10, flexWrap: 'wrap' }}><button className="rec-btn rec-btn-primary" onClick={() => navigateFromDashboard('stmZeroAudit', {})}>🔎 เปิดหน้าตรวจ STM 0</button><button className="rec-btn" onClick={() => navigateFromDashboard('repSheetZeroAudit', {})}>📄 ตรวจ REP Data Sheet 0</button></div>
-      {/* Filter Card */}
-      <section className="reconciliation-filter-card">
-        <div className="reconciliation-filter-grid">
-          <div className="reconciliation-form-group">
-            <label>📅 วันที่เริ่ม</label>
-            <input
-              type="date"
-              className="reconciliation-input"
-              value={startDate}
-              onChange={e => setStartDate(e.target.value)}
-            />
-          </div>
-          <div className="reconciliation-form-group">
-            <label>📅 วันที่สิ้นสุด</label>
-            <input
-              type="date"
-              className="reconciliation-input"
-              value={endDate}
-              onChange={e => setEndDate(e.target.value)}
-            />
-          </div>
-          <div className="reconciliation-form-group">
-            <label>🏥 ประเภทผู้ป่วย</label>
-            <select
-              className="reconciliation-select"
-              value={patientType}
-              onChange={e => setPatientType(e.target.value)}
-            >
-              <option value="ALL">ทั้งหมด (OPD/IPD)</option>
-              <option value="OPD">OPD (ผู้ป่วยนอก)</option>
-              <option value="IPD">IPD (ผู้ป่วยใน)</option>
-            </select>
-          </div>
-          <div className="reconciliation-form-group">
-            <label>🏷️ สิทธิ์ (HOSxP)</label>
-            <select
-              className="reconciliation-select"
-              value={hosxpRight}
-              onChange={e => setHosxpRight(e.target.value)}
-            >
-              <option value="ALL">ทั้งหมดทุกสิทธิ์</option>
-              {filterOptions.hosxpRights.map(r => (
-                <option key={r.code} value={r.code}>{r.code}: {r.name}</option>
-              ))}
-            </select>
-          </div>
-          <div className="reconciliation-form-group">
-            <label>📊 สถานะกระทบยอด</label>
-            <select
-              className="reconciliation-select"
-              value={compareStatus}
-              onChange={e => setCompareStatus(e.target.value)}
-            >
-              {COMPARE_STATUS_OPTIONS.map(o => (
-                <option key={o.value} value={o.value}>{o.label}</option>
-              ))}
-            </select>
-          </div>
-          <div className="reconciliation-form-group">
-            <label>📄 แสดงต่อหน้า</label>
-            <select
-              className="reconciliation-select"
-              value={pageSize}
-              onChange={e => handlePageSizeChange(Number(e.target.value))}
-            >
-              {PAGE_SIZE_OPTIONS.map(opt => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-          </div>
-          <div className="reconciliation-filter-actions">
-            <button
-              className="rec-btn rec-btn-primary"
-              onClick={() => handleLoad(1)}
-              disabled={loading}
-            >
-              {loading ? '⏳ กำลังโหลด...' : '🔍 โหลดข้อมูล'}
-            </button>
-            {rows.length > 0 && (
-              <button
-                className="rec-btn rec-btn-success"
-                onClick={handleExport}
-              >
-                📥 ส่งออก Excel ({rows.length.toLocaleString('th-TH')})
-              </button>
-            )}
-            {summary && <button className="rec-btn rec-btn-success" onClick={exportAuditSummary}>สรุป Audit ผู้บริหาร (ทุก Visit)</button>}
-          </div>
-        </div>
-      </section>
+      {error && <Notice tone="danger" title={error} />}
 
-      {/* Error Message */}
-      {error && (
-        <div style={{ padding: '12px 18px', background: '#fee2e2', color: '#991b1b', borderRadius: 14, marginBottom: 16, fontSize: '0.9rem', fontWeight: 600 }}>
-          ⚠️ {error}
-        </div>
-      )}
-
-      {/* Summary Dashboard */}
       {summary && (
-        <section className="reconciliation-summary-dashboard">
-          <p>ข้อมูลวันที่บริการ {auditScope.startDate}–{auditScope.endDate} · ประมวลผล {new Date(auditScope.snapshot).toLocaleString('th-TH')} · รวมทุก Visit ตามตัวกรองที่โหลด</p>
-          <div>
-            <div className="summary-group-title">
-              <span>👥 สรุปสถานะการจับคู่ Visit</span>
-            </div>
-            <div className="summary-cards-row">
-              <SummaryCard label="Visit ทั้งหมด" value={summary.total_visits.toLocaleString('th-TH')} accent="blue" />
-              <SummaryCard label="เสร็จสิ้นจาก INV" value={(summary.completed_inv || 0).toLocaleString('th-TH')} sub="มีเงิน INV เข้าแล้ว" accent="emerald" />
-              <SummaryCard label="ตรงกัน 100%" value={summary.matched.toLocaleString('th-TH')} sub="ยอดลูกหนี้ = REP/STM" accent="emerald" />
-              <SummaryCard label="ยอดต่าง" value={summary.mismatched.toLocaleString('th-TH')} sub="ยอดไม่ตรงกัน" accent="rose" />
-              <SummaryCard label="รอ REP" value={summary.pending_rep.toLocaleString('th-TH')} sub="ยังไม่พบผลตอบรับ" accent="amber" />
-              <SummaryCard label="รอ STM / INV" value={summary.pending_stm.toLocaleString('th-TH')} sub="รอรับชำระเงิน" accent="purple" />
-              <SummaryCard label="ไม่มีข้อมูล" value={summary.no_data.toLocaleString('th-TH')} sub="ยังไม่ส่งตรวจ" accent="gray" />
+        <>
+          <div className="wp-listbar rs-flush">
+            <span>
+              วันที่บริการ {auditScope.startDate} ถึง {auditScope.endDate} · ประมวลผล {new Date(auditScope.snapshot).toLocaleString('th-TH')} · ตัวเลขสรุปรวมทุก Visit ตามตัวกรอง
+            </span>
+            <div className="wp-actions">
+              <button type="button" className="wp-button is-small" onClick={exportAuditSummary}>Excel สรุปผู้บริหาร (ทุก Visit)</button>
+              {rows.length > 0 && <button type="button" className="wp-button is-small" onClick={handleExport}>Excel รายการที่แสดง ({count(rows.length)})</button>}
             </div>
           </div>
-
-          <div>
-            <div className="summary-group-title">
-              <span>💰 เปรียบเทียบยอดเงินทางบัญชี</span>
+          <section className="wp-panel" aria-label="ผลการจับคู่ Visit">
+            <div className="rs-tabs-pad wp-tabs">
+              <div><span>Visit ทั้งหมด<small>ตรงกันหรือเสร็จสิ้น {summary.total_visits > 0 ? Math.round(((summary.completed_inv + summary.matched) / summary.total_visits) * 100) : 0}%</small></span><strong>{count(summary.total_visits)}</strong></div>
+              <div><span>เสร็จสิ้นจาก INV<small>มีเงิน INV เข้าแล้ว</small></span><strong>{count(summary.completed_inv)}</strong></div>
+              <div><span>ยอดตรงกัน<small>ลูกหนี้ = REP / STM</small></span><strong>{count(summary.matched)}</strong></div>
+              <div className={summary.mismatched > 0 ? 'is-danger' : ''}><span>ยอดต่าง<small>ขาด {count(summary.underpaid)} · เกิน {count(summary.overpaid)}</small></span><strong>{count(summary.mismatched)}</strong></div>
+              <div className={summary.pending_rep > 0 ? 'is-warning' : ''}><span>รอ REP<small>ยังไม่พบผลตอบรับ</small></span><strong>{count(summary.pending_rep)}</strong></div>
+              <div className={summary.pending_stm > 0 ? 'is-warning' : ''}><span>รอ STM / INV<small>รอรับชำระเงิน</small></span><strong>{count(summary.pending_stm)}</strong></div>
+              <div><span>ไม่มีข้อมูล<small>ยังไม่ส่งตรวจ</small></span><strong>{count(summary.no_data)}</strong></div>
+              <div className={summary.rep_issue > 0 ? 'is-danger' : ''}><span>REP ติด C / Deny</span><strong>{count(summary.rep_issue)}</strong></div>
+              <div className={summary.stm_zero > 0 ? 'is-danger' : ''}><span>STM จ่าย 0 บาท</span><strong>{count(summary.stm_zero)}</strong></div>
+              <div className={summary.stm_unknown ? 'is-warning' : ''}><span>STM ไม่ระบุยอดจ่าย<small>ไม่นับเป็น 0 และไม่รวมในยอดจ่าย</small></span><strong>{count(summary.stm_unknown)}</strong></div>
             </div>
-            <div className="summary-cards-row">
-              <SummaryCard label="ยอดตั้งลูกหนี้รวม" value={`฿${formatMoney(summary.total_claimable)}`} sub="ยอดเรียกเก็บตามสิทธิ์" accent="blue" />
-              <SummaryCard label="ยอด REP รวม" value={`฿${formatMoney(summary.total_rep)}`} sub="ตอบรับจากกองทุน" accent="teal" />
-              <SummaryCard label="ยอด STM รวม" value={`฿${formatMoney(summary.total_stm)}`} sub="ยอดแจ้งโอน" accent="purple" />
-              <SummaryCard label="ยอดชดเชย STM ที่ระบุครบ" value={`฿${formatMoney(summary.total_stm_paid)}`} sub="ผลชดเชยนำเข้า ต้องเทียบหลักฐานโอน" accent="emerald" />
-              <SummaryCard label="ยอดรับสุทธิ INV" value={`฿${formatMoney(summary.total_inv)}`} sub="เงินตามใบเสร็จ INV" accent="teal" />
-            </div>
-          </div>
-
-          <div>
-            <div className="summary-group-title">
-              <span>⚠️ รายการที่ต้องติดตาม / ตรวจสอบ</span>
-            </div>
-            <div className="summary-cards-row">
-              <SummaryCard label="REP C / Deny" value={summary.rep_issue.toLocaleString('th-TH')} sub="ติดปัญหา C หรือปฏิเสธ" accent="rose" />
-              <SummaryCard label="STM = 0 บาท" value={summary.stm_zero.toLocaleString('th-TH')} sub="ชดเชย 0 บาท" accent="rose" />
-              <SummaryCard label="STM ยอดจ่ายไม่ครบ/ไม่ระบุ" value={(summary.stm_unknown || 0).toLocaleString('th-TH')} sub="แยกจากยอดศูนย์ ไม่รวมในยอดจ่าย" accent="amber" />
-              <SummaryCard label="รับขาด / รับเกิน" value={`${summary.underpaid.toLocaleString('th-TH')} / ${summary.overpaid.toLocaleString('th-TH')}`} sub="รายการขาด / เกิน" accent="amber" />
-            </div>
-          </div>
-        </section>
+          </section>
+          <Metrics>
+            <Metric label="ยอดตั้งลูกหนี้" value={formatMoney(summary.total_claimable)} unit="บาท" />
+            <Metric label="ยอด REP" value={formatMoney(summary.total_rep)} unit="บาท" />
+            <Metric label="ยอด STM ที่แจ้งโอน" value={formatMoney(summary.total_stm)} unit="บาท" />
+            <Metric label="ยอดชดเชย STM ที่ระบุครบ" value={formatMoney(summary.total_stm_paid)} unit="บาท" note="ต้องเทียบกับหลักฐานโอน" />
+            <Metric label="ยอดรับสุทธิ INV" value={formatMoney(summary.total_inv)} unit="บาท" note="อาจเป็นเงินก้อนเดียวกับ STM ห้ามบวกรวม" />
+          </Metrics>
+        </>
       )}
 
-      {/* Table Section */}
-      {rows.length > 0 && (
-        <section className="reconciliation-table-card">
-          <div className="reconciliation-table-header">
-            <div className="rec-count-badge">
-              <span>
-                📋 {isAll
-                  ? `แสดงทั้งหมด ${total.toLocaleString('th-TH')} รายการ (${startDate} ถึง ${endDate})`
-                  : `แสดง ${((page - 1) * pageSize) + 1}–${Math.min(page * pageSize, total)} จาก ${total.toLocaleString('th-TH')} รายการ`}
-              </span>
-            </div>
-            {!isAll && (
-              <div className="rec-pagination">
-                <button
-                  className="rec-page-btn"
-                  onClick={() => handleLoad(1)}
-                  disabled={page === 1 || loading}
-                  title="หน้าแรก"
-                >«</button>
-                <button
-                  className="rec-page-btn"
-                  onClick={() => handleLoad(page - 1)}
-                  disabled={page === 1 || loading}
-                  title="ก่อนหน้า"
-                >‹ ก่อนหน้า</button>
-                <span className="rec-page-indicator">หน้า {page} / {totalPages}</span>
-                <button
-                  className="rec-page-btn"
-                  onClick={() => handleLoad(page + 1)}
-                  disabled={page >= totalPages || loading}
-                  title="ถัดไป"
-                >ถัดไป ›</button>
-                <button
-                  className="rec-page-btn"
-                  onClick={() => handleLoad(totalPages)}
-                  disabled={page >= totalPages || loading}
-                  title="หน้าสุดท้าย"
-                >»</button>
-              </div>
-            )}
-            {isAll && (
-              <span style={{ fontSize: '0.82rem', color: '#166534', fontWeight: 600, background: '#dcfce7', padding: '4px 12px', borderRadius: 999 }}>
-                ✓ โหมดแสดงผลครบทุก Visit ในหน้าเดียว ({rows.length.toLocaleString('th-TH')} รายการ)
-              </span>
-            )}
-          </div>
+      {loading && <div className="wp-panel"><div className="wp-empty rs-flat" role="status">กำลังดึงข้อมูลกระทบยอด...</div></div>}
 
-          <div className="reconciliation-table-wrap">
-            <table className="rec-table">
+      {rows.length > 0 && (
+        <section className="wp-panel" aria-label="รายการกระทบยอด">
+          <div className="wp-listbar">
+            <span>
+              {isAll
+                ? <>แสดงทั้งหมด <strong>{total.toLocaleString('th-TH')}</strong> รายการ</>
+                : <>แสดง <strong>{((page - 1) * pageSize) + 1}–{Math.min(page * pageSize, total)}</strong> จาก {total.toLocaleString('th-TH')} รายการ</>}
+            </span>
+            <div className="wp-actions">
+              <select aria-label="เรียงรายการในหน้านี้ตาม" value={sortCol} onChange={(e) => setSortCol(e.target.value as keyof ReconciliationRow)}>
+                {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>เรียงตาม {o.label}</option>)}
+              </select>
+              <button type="button" className="wp-button is-small" onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}>{sortDir === 'asc' ? 'น้อยไปมาก' : 'มากไปน้อย'}</button>
+            </div>
+          </div>
+          <div className="wp-table-wrap">
+            <table className="wp-table">
               <thead>
                 <tr>
-                  {th('ประเภท', 'patient_type')}
-                  {th('วันที่', 'service_date')}
-                  {th('HN', 'hn')}
-                  {th('ชื่อผู้ป่วย', 'patient_name')}
-                  {th('สิทธิ์', 'pttype_name')}
-                  {th('VN/AN', 'vn')}
-                  {th('ยอดตั้งลูกหนี้', 'claimable_amount', 'right')}
-                  {th('ยอด REP', 'rep_amount', 'right')}
-                  {th('ยอด STM', 'stm_amount', 'right')}
-                  {th('รับ STM', 'stm_paid_amount', 'right')}
-                  {th('รับสุทธิ INV', 'inv_amount', 'right')}
-                  {th('ส่วนต่าง REP', 'diff_rep', 'right')}
-                  {th('ต่างรับ STM', 'diff_stm_paid', 'right')}
-                  {th('เลขที่ REP', 'rep_no')}
-                  {th('เลขที่ STM', 'stm_statement_no')}
-                  {th('ประเด็น', 'issue_status')}
-                  {th('สถานะ', 'compare_status')}
-                  {th('วัน REP/STM', 'days_to_rep')}
+                  {sortHeader('วันที่ / Visit', 'service_date')}
+                  {sortHeader('ผู้ป่วย', 'patient_name')}
+                  {sortHeader('สิทธิ', 'pttype_name')}
+                  {sortHeader('ตั้งลูกหนี้', 'claimable_amount', true)}
+                  {sortHeader('REP', 'rep_amount', true)}
+                  {sortHeader('STM', 'stm_amount', true)}
+                  {sortHeader('รับ STM', 'stm_paid_amount', true)}
+                  {sortHeader('รับสุทธิ INV', 'inv_amount', true)}
+                  {sortHeader('ต่าง REP', 'diff_rep', true)}
+                  {sortHeader('ต่างรับ STM', 'diff_stm_paid', true)}
+                  {sortHeader('สถานะ', 'compare_status')}
                 </tr>
               </thead>
               <tbody>
-                {sortedRows.map((row, idx) => {
-                  return (
-                    <tr key={`${row.visit_key}:${idx}`}>
-                      <td>
-                        <span style={{
-                          padding: '2px 8px', borderRadius: 10, fontSize: '0.75rem', fontWeight: 700,
-                          background: row.patient_type === 'IPD' ? '#dbeafe' : '#dcfce7',
-                          color: row.patient_type === 'IPD' ? '#1d4ed8' : '#15803d',
-                        }}>
-                          {row.patient_type}
-                        </span>
-                      </td>
-                      <td style={{ whiteSpace: 'nowrap' }}>{row.service_date || '-'}</td>
-                      <td className="rec-td-mono">{row.hn}</td>
-                      <td style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>
-                        {row.patient_name}
-                      </td>
-                      <td style={{ maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {row.pttype_name || row.pttype}
-                      </td>
-                      <td className="rec-td-mono" style={{ fontSize: '0.78rem' }}>
-                        {row.vn || row.an || '-'}
-                      </td>
-                      <td className="rec-td-num" style={{ color: '#1e40af' }}>
-                        {formatMoney(row.claimable_amount)}
-                      </td>
-                      <td className="rec-td-num" style={{ color: row.has_rep ? '#166534' : '#94a3b8' }}>
-                        {row.has_rep ? formatMoney(row.rep_amount) : '-'}
-                      </td>
-                      <td className="rec-td-num" style={{ color: row.has_stm ? '#166534' : '#94a3b8' }}>
-                        {row.has_stm ? formatMoney(row.stm_amount) : '-'}
-                      </td>
-                      <td className="rec-td-num" style={{ color: row.has_stm ? '#166534' : '#94a3b8', fontWeight: 700 }}>
-                        {row.has_stm ? formatMoney(row.stm_paid_amount) : '-'}
-                      </td>
-                      <td className="rec-td-num" style={{ color: row.has_inv ? '#166534' : '#94a3b8' }}>
-                        {row.has_inv ? formatMoney(row.inv_amount) : '-'}
-                      </td>
-                      <td className="rec-td-num">
-                        {row.diff_rep == null ? '-' : Math.abs(toNumber(row.diff_rep)) < 0.01 ? (
-                          <span className="rec-diff-zero">{formatMoney(row.diff_rep)}</span>
-                        ) : (
-                          <span className="rec-diff-nonzero">{formatMoney(row.diff_rep)}</span>
-                        )}
-                      </td>
-                      <td className="rec-td-num">
-                        {row.diff_stm_paid == null ? '-' : Math.abs(toNumber(row.diff_stm_paid)) < 0.01 ? (
-                          <span className="rec-diff-zero">{formatMoney(row.diff_stm_paid)}</span>
-                        ) : (
-                          <span className="rec-diff-nonzero">{formatMoney(row.diff_stm_paid)}</span>
-                        )}
-                      </td>
-                      <td style={{ fontSize: '0.76rem', color: '#64748b', maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        <div>{row.rep_no || '-'}</div>
-                        {row.rep_senddate && <small>{row.rep_senddate}</small>}
-                      </td>
-                      <td style={{ fontSize: '0.76rem', color: '#64748b', maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        <div>{row.stm_statement_no || '-'}</div>
-                        {row.stm_imported_at && <small>{row.stm_imported_at}</small>}
-                      </td>
-                      <td style={{ maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: row.issue_status === 'ปกติ' ? '#166534' : '#b91c1c', fontWeight: 700 }}>
-                        {row.issue_status || '-'}
-                      </td>
-                      <td>
-                        <StatusBadge status={row.compare_status} />
-                      </td>
-                      <td style={{ color: '#64748b', whiteSpace: 'nowrap' }}>
-                        {row.days_to_rep ?? '-'} / {row.days_to_stm ?? '-'}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {sortedRows.map((row, idx) => (
+                  <tr key={`${row.visit_key}:${idx}`}>
+                    <td data-label="Visit" className="is-nowrap">{row.service_date || '-'}<small>{row.patient_type} · {row.vn || row.an || '-'}</small></td>
+                    <td data-label="ผู้ป่วย" className="is-name">{row.patient_name}<small>HN {row.hn}</small></td>
+                    <td data-label="สิทธิ">{row.pttype_name || row.pttype}</td>
+                    <td data-label="ตั้งลูกหนี้" className="is-right">{formatMoney(row.claimable_amount)}</td>
+                    <td data-label="REP" className="is-right">
+                      {row.has_rep ? formatMoney(row.rep_amount) : '-'}
+                      {row.rep_no && <small>{row.rep_no}</small>}
+                      {row.rep_senddate && <small>ส่ง {row.rep_senddate}</small>}
+                    </td>
+                    <td data-label="STM" className="is-right">
+                      {row.has_stm ? formatMoney(row.stm_amount) : '-'}
+                      {row.stm_statement_no && <small>{row.stm_statement_no}</small>}
+                      {row.stm_imported_at && <small>นำเข้า {row.stm_imported_at}</small>}
+                    </td>
+                    <td data-label="รับ STM" className="is-right"><strong>{row.has_stm ? formatMoney(row.stm_paid_amount) : '-'}</strong></td>
+                    <td data-label="รับสุทธิ INV" className="is-right">{row.has_inv ? formatMoney(row.inv_amount) : '-'}</td>
+                    <td data-label="ต่าง REP" className="is-right">{diffCell(row.diff_rep)}</td>
+                    <td data-label="ต่างรับ STM" className="is-right">{diffCell(row.diff_stm_paid)}</td>
+                    <td data-label="สถานะ">
+                      <Pill tone={STATUS_TONE[row.compare_status]}>{row.compare_status}</Pill>
+                      {row.issue_status && row.issue_status !== 'ปกติ' && <small className="is-danger">{row.issue_status}</small>}
+                      <small>ถึง REP {row.days_to_rep ?? '-'} วัน · STM {row.days_to_stm ?? '-'} วัน</small>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
+          {!isAll && totalPages > 1 && (
+            <div className="wp-pager">
+              <button type="button" className="wp-button is-small" onClick={() => handleLoad(1)} disabled={page === 1 || loading}>หน้าแรก</button>
+              <button type="button" className="wp-button is-small" onClick={() => handleLoad(page - 1)} disabled={page === 1 || loading}>ก่อนหน้า</button>
+              <span>หน้า {page} จาก {totalPages}</span>
+              <button type="button" className="wp-button is-small" onClick={() => handleLoad(page + 1)} disabled={page >= totalPages || loading}>ถัดไป</button>
+              <button type="button" className="wp-button is-small" onClick={() => handleLoad(totalPages)} disabled={page >= totalPages || loading}>หน้าสุดท้าย</button>
+            </div>
+          )}
         </section>
       )}
 
-      {/* Empty State when searched but nothing found */}
-      {!loading && rows.length === 0 && summary && (
-        <div className="reconciliation-empty-container">
-          <div className="rec-empty-icon">🔍</div>
-          <div className="rec-empty-title">ไม่พบรายการที่ตรงกับเงื่อนไข</div>
-          <div className="rec-empty-desc">
-            ไม่พบข้อมูลการกระทบยอดในช่วงวันที่ <strong>{startDate}</strong> ถึง <strong>{endDate}</strong> สำหรับเงื่อนไขที่เลือก กรุณาลองปรับช่วงวันที่หรือตัวกรองสถานะ
+      {!loading && rows.length === 0 && (
+        <div className="wp-panel">
+          <div className="wp-empty rs-flat">
+            {summary
+              ? `ไม่พบรายการของวันที่ ${auditScope.startDate} ถึง ${auditScope.endDate} ตามเงื่อนไขที่เลือก ลองปรับช่วงวันที่หรือสถานะ`
+              : 'เลือกช่วงวันที่และสิทธิ แล้วกด “โหลดข้อมูล” เพื่อหายอดต่างและรายการที่ยังไม่ได้รับชดเชย'}
           </div>
-        </div>
-      )}
-
-      {/* Empty State before search */}
-      {!loading && !summary && (
-        <div className="reconciliation-empty-container">
-          <div className="rec-empty-icon">🗂️</div>
-          <div className="rec-empty-title">เริ่มต้นตรวจสอบการกระทบยอด REP / STM / INV</div>
-          <div className="rec-empty-desc">
-            เลือกช่วงวันที่และสิทธิ์ที่ต้องการตรวจสอบ แล้วกดปุ่ม <strong>โหลดข้อมูล</strong> ระบบจะดึงยอดตั้งลูกหนี้สิทธิ์มาเปรียบเทียบกับผลตอบรับ REP, สลิปโอนเงิน STM และใบเสร็จ INV เพื่อตรวจหายอดต่างและรายการค้างชดเชย
-          </div>
-          <button className="rec-btn rec-btn-primary" onClick={() => handleLoad(1)} disabled={loading}>
-            {loading ? 'กำลังโหลด...' : '🔍 โหลดข้อมูลทันที'}
-          </button>
         </div>
       )}
     </div>

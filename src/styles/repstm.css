@@ -1,0 +1,115 @@
+/* หน้ากลุ่ม REP / STM ใช้คู่กับ workPage.css และ arPage.css */
+.rs-body { display: grid; gap: 12px; padding: 0 16px 16px; }
+.rs-body > * { min-width: 0; margin: 0; }
+.rs-divided { padding-top: 14px; border-top: 1px solid var(--border); }
+.rs-note { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
+.rs-checks { display: flex; flex-wrap: wrap; gap: 2px 20px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.rs-checks legend { float: left; padding: 0; margin-right: 20px; color: var(--text-secondary); font-size: 13px; font-weight: 600; line-height: 38px; }
+.rs-scroll { max-height: 440px; overflow: auto; }
+.rs-scroll thead th { position: sticky; top: 0; z-index: 1; }
+.rs-scroll:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.rs-file { max-width: 460px; overflow-wrap: anywhere; font-weight: 600; }
+.rs-file .row-open { font-weight: 600; text-align: left; overflow-wrap: anywhere; white-space: normal; }
+.rs-stop { white-space: normal; }
+
+.rs-progress { height: 8px; overflow: hidden; border-radius: 99px; background: #e2e8f0; }
+.rs-progress > div { height: 100%; border-radius: 99px; background: var(--primary); transition: width 0.3s ease; }
+.rs-progress.is-danger > div { background: #b91c1c; }
+.rs-progress.is-success > div { background: #15803d; }
+.wp-table .rs-progress { width: 90px; margin-top: 6px; }
+
+.rs-shot { display: block; width: 100%; max-width: 860px; max-height: 580px; padding: 0; border: 1px solid var(--border-control); border-radius: 10px; background: #fff; cursor: zoom-in; }
+.rs-shot img { display: block; width: 100%; max-height: 578px; object-fit: contain; }
+.rs-debug { display: grid; gap: 10px; max-height: 400px; overflow: auto; padding: 12px; border-radius: 10px; background: #1e293b; color: #e2e8f0; font-family: ui-monospace, monospace; font-size: 12px; }
+.rs-debug pre { max-height: 120px; margin: 4px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.rs-float { position: fixed; bottom: 24px; left: 24px; z-index: 95; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 9px 18px; border: 1px solid var(--border-control); border-radius: 12px; background: var(--surface); color: var(--text-primary); box-shadow: 0 10px 30px rgba(15, 23, 42, 0.22); font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+.rs-float.is-danger { border-color: #b91c1c; color: #991b1b; }
+.rs-float.is-working { border-color: var(--primary); background: var(--primary); color: #fff; }
+
+/* กล่องซ้อนหน้า */
+.rs-dialog { display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, 0.55); }
+.wp.rs-dialog-box { display: flex; flex-direction: column; gap: 0; width: 100%; max-width: 920px; max-height: calc(100dvh - 32px); overflow: hidden; border-radius: 16px; background: var(--surface); color: var(--text-primary); box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35); }
+.wp.rs-dialog-box.is-small { max-width: 520px; }
+.wp.rs-dialog-box.is-wide { max-width: 1180px; }
+.rs-dialog-head { display: flex; flex: none; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 20px; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.rs-dialog-head > div:first-child { flex: 1 1 280px; min-width: 0; }
+.rs-dialog-head h2 { margin: 0; color: var(--text-primary); font-size: 19px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.rs-dialog-head p { margin: 2px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+.rs-dialog-body { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; padding: 16px 20px 20px; }
+/* กันไม่ให้ตารางถูกบีบจนหายเมื่อเนื้อหาในกล่องยาว */
+.rs-dialog-body > * { flex: none; min-width: 0; margin: 0; }
+.rs-dialog-foot { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border); }
+.rs-dialog-body h3 { margin: 0; color: var(--text-primary); font-size: 16px; font-weight: 700; }
+.rs-dialog-body .wp-tabs { padding: 0 0 12px; }
+.rs-qr { display: grid; justify-items: center; gap: 10px; text-align: center; font-size: 14px; }
+.rs-qr img { width: 280px; max-width: 100%; aspect-ratio: 1; object-fit: contain; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+.rs-qr img.is-shot { width: auto; max-height: 66vh; aspect-ratio: auto; }
+.rs-overall { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--text-secondary); font-size: 13px; }
+.rs-overall strong { color: var(--text-primary); font-size: 24px; font-variant-numeric: tabular-nums; }
+.rs-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 12px; }
+.rs-split > * { min-width: 0; }
+.rs-card { display: grid; align-content: start; gap: 8px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; font-size: 13px; }
+.rs-card > div:first-child { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+
+.rs-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 18px; margin: 0; }
+.rs-facts div { min-width: 0; }
+.rs-facts dt { color: var(--text-muted); font-size: 12px; }
+.rs-facts dd { margin: 1px 0 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .rs-dialog { padding: 0; align-items: stretch; }
+  .wp.rs-dialog-box.rs-dialog-box { max-width: none; max-height: none; border-radius: 0; }
+  .rs-dialog-head .wp-actions, .rs-dialog-foot { width: 100%; }
+  .rs-dialog-head .wp-actions > .wp-button, .rs-dialog-foot > .wp-button { flex: 1; white-space: normal; }
+  .rs-dialog-foot { box-sizing: border-box; }
+  .rs-dialog-body { flex: 1; }
+  .rs-checks legend { width: 100%; }
+  .rs-body > .wp-actions > .wp-button { flex: 1 1 100%; white-space: normal; }
+  .rs-scroll { max-height: none; }
+  .rs-file { max-width: none; }
+  .rs-float { right: 84px; bottom: 16px; left: 16px; }
+  /* ตารางที่หัวคอลัมน์มาจากไฟล์ เลื่อนข้างแทนการแปลงเป็นการ์ด */
+  .rs-raw .wp-table { display: table; }
+  .rs-raw .wp-table thead { display: table-header-group; }
+  .rs-raw .wp-table tbody { display: table-row-group; }
+  .rs-raw .wp-table tr { display: table-row; }
+  .rs-raw .wp-table td, .rs-raw .wp-table td:is(:first-child, :last-child) { display: table-cell; padding: 8px 10px; border-bottom: 1px solid var(--border-light); white-space: nowrap; }
+}
+
+/* คลังไฟล์ */
+.rs-archive { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 14px; align-items: start; }
+.rs-months { display: grid; gap: 4px; max-height: 640px; padding: 0 10px 12px; overflow-y: auto; }
+.rs-months h2 { margin: 10px 6px 2px; color: var(--text-muted); font-size: 13px; font-weight: 600; }
+.rs-months > div { display: flex; align-items: center; gap: 6px; }
+.rs-months > div > button:first-child { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 8px 10px; border: 1px solid transparent; border-radius: 9px; background: none; color: var(--text-primary); font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+.rs-months > div > button:first-child:hover { background: var(--surface-2); }
+.rs-months > div > button[aria-pressed='true'] { border-color: var(--primary); background: var(--primary-light); color: var(--primary-dark); }
+.rs-months small { display: block; color: var(--text-secondary); font-size: 12px; font-weight: 400; }
+.rs-months strong { font-variant-numeric: tabular-nums; }
+.rs-filter-gap .wp-filters { border-top: 0; }
+.wp-table small.rs-path { overflow-wrap: anywhere; }
+
+/* กระทบยอด */
+.wp-listbar.rs-flush { padding: 0 2px; }
+.wp-tabs.rs-tabs-pad { padding: 14px 16px; }
+.wp-empty.rs-flat { border-top: 0; }
+.rs-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.rs-sort:hover { color: var(--primary-dark); text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 1100px) { .rs-archive { grid-template-columns: minmax(0, 1fr); } .rs-months { max-height: 260px; } }
+
+/* ตรวจยอด 0 */
+.rs-tabs-end .wp-tabs { padding: 0 16px 14px; }
+.rs-list { flex-basis: 100%; margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.7; }
+.rs-reasons { display: grid; gap: 5px; font-size: 13px; line-height: 1.5; }
+.rs-reasons p { margin: 0; overflow-wrap: anywhere; }
+.rs-reasons small { display: block; color: var(--text-secondary); font-size: 12px; }
+.rs-path { overflow-wrap: anywhere; }
+.rs-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.rs-anchor { scroll-margin-top: 80px; }
+.rs-dialog-box .wp-pill, .rs-scroll .wp-pill { white-space: nowrap; }
+@media (max-width: 760px) {
+  .rs-dates { flex-wrap: wrap; }
+  .rs-dates > span:first-child { flex: 1 0 100%; }
+}

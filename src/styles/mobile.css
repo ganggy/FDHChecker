@@ -417,7 +417,6 @@ textarea {
   .workflow-table-card,
   .specific-fund-table-wrap,
   .repdeny-table-wrap,
-  .repstm-table-shell,
   .receivable-table-wrap,
   .modal-table-wrap {
     max-width: calc(100vw - max(20px, var(--safe-left)) - max(20px, var(--safe-right)));

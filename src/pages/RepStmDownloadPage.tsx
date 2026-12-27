@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import './RepStmDownloadPage.css';
+import { Metric, Metrics } from '../components/ArPage';
+import { CountTabs, Field, Filters, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
+import '../styles/repstm.css';
 
 type ArchiveFileType = 'REP' | 'STM' | 'INV' | 'OTHER';
 
@@ -246,169 +248,70 @@ export const RepStmDownloadPage: React.FC = () => {
   };
 
   const summary = data?.summary;
+  const activeFilterCount = [schemeCode, patientType].filter((value) => value !== 'ALL').length + (importStatus !== 'all' ? 1 : 0);
 
   return (
-    <div className="rsd-page">
-      <div className="rsd-header">
-        <div>
-          <h2 className="rsd-header-title">
-            <span>📂</span>
-            <span>คลังดาวน์โหลดไฟล์ REP / STM / INV จากเซิร์ฟเวอร์</span>
-          </h2>
-          <p className="rsd-header-sub">
-            จัดหมวดหมู่ตามปีงบประมาณ เดือน ประเภทไฟล์ และสิทธิการรักษา พร้อมดาวน์โหลดรายไฟล์หรือรวมเป็น ZIP ได้ทันที
-          </p>
-        </div>
-        <div className="rsd-header-actions">
-          {summary?.latestModifiedAt && (
-            <span style={{ fontSize: '0.8rem', opacity: 0.9 }}>
-              อัปเดตล่าสุด: {formatThaiDateTime(summary.latestModifiedAt)}
-            </span>
-          )}
-          <button
-            type="button"
-            className="rsd-btn-light"
-            onClick={() => void loadArchive()}
-            disabled={loading}
-          >
-            {loading ? '⏳ กำลังโหลด...' : '🔄 รีเฟรชรายการ'}
-          </button>
-        </div>
-      </div>
-
-      <div className="rsd-kpi-grid">
-        <div className="rsd-kpi-card">
-          <div className="rsd-kpi-label">
-            <span>ไฟล์ทั้งหมดบนเซิร์ฟเวอร์</span>
-            <span>🗂️</span>
-          </div>
-          <div className="rsd-kpi-value">{(summary?.totalFiles ?? 0).toLocaleString()}</div>
-          <div className="rsd-kpi-sub">
-            {summary?.monthCount ?? 0} เดือน • {formatBytes(summary?.totalBytes ?? 0)}
-          </div>
-        </div>
-        <div className="rsd-kpi-card is-rep">
-          <div className="rsd-kpi-label">
-            <span>ไฟล์ REP</span>
-            <span>📄</span>
-          </div>
-          <div className="rsd-kpi-value">{(summary?.repCount ?? 0).toLocaleString()}</div>
-          <div className="rsd-kpi-sub">รายงานผลการประมวลผล e-Claim</div>
-        </div>
-        <div className="rsd-kpi-card is-stm">
-          <div className="rsd-kpi-label">
-            <span>ไฟล์ STM</span>
-            <span>💰</span>
-          </div>
-          <div className="rsd-kpi-value">{(summary?.stmCount ?? 0).toLocaleString()}</div>
-          <div className="rsd-kpi-sub">Statement สรุปโอนเงินชดเชย</div>
-        </div>
-        <div className="rsd-kpi-card is-inv">
-          <div className="rsd-kpi-label">
-            <span>ไฟล์ INV</span>
-            <span>🧾</span>
-          </div>
-          <div className="rsd-kpi-value">{(summary?.invCount ?? 0).toLocaleString()}</div>
-          <div className="rsd-kpi-sub">ใบแจ้งหนี้ / ใบสำคัญรับเงิน</div>
-        </div>
-        <div className="rsd-kpi-card is-imported">
-          <div className="rsd-kpi-label">
-            <span>นำเข้าฐานข้อมูลแล้ว</span>
-            <span>✅</span>
-          </div>
-          <div className="rsd-kpi-value">{(summary?.importedCount ?? 0).toLocaleString()}</div>
-          <div className="rsd-kpi-sub">
-            {summary?.totalFiles
-              ? `${Math.round(((summary.importedCount || 0) / summary.totalFiles) * 100)}% ของไฟล์ทั้งหมด`
-              : '-'}
-          </div>
-        </div>
-      </div>
+    <div className="wp ar-page">
+      <WorkHead title="คลังไฟล์ REP / STM / INV" subtitle={`ไฟล์ต้นฉบับที่เก็บไว้บนเซิร์ฟเวอร์${summary?.latestModifiedAt ? ` อัปเดตล่าสุด ${formatThaiDateTime(summary.latestModifiedAt)}` : ''}`}>
+        <button type="button" className="wp-button" onClick={() => void loadArchive()} disabled={loading}>{loading ? 'กำลังโหลด...' : 'รีเฟรชรายการ'}</button>
+      </WorkHead>
 
       {banner && (
-        <div className={`rsd-status-banner ${banner.kind}`}>
-          <span>{banner.text}</span>
-          <button
-            type="button"
-            onClick={() => setBanner(null)}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', fontWeight: 800, color: 'inherit' }}
-          >
-            ✕
-          </button>
-        </div>
+        <Notice
+          tone={banner.kind === 'error' ? 'danger' : banner.kind}
+          title={banner.text}
+          actions={<button type="button" className="wp-button is-small" onClick={() => setBanner(null)}>ปิดข้อความ</button>}
+        />
       )}
 
-      <div className="rsd-workspace">
-        <aside className="rsd-sidebar">
-          <div className="rsd-sidebar-head">
-            <span className="rsd-sidebar-title">📅 โฟลเดอร์รายเดือน</span>
-            <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 700 }}>
-              {data?.months.length ?? 0} เดือน
-            </span>
-          </div>
-          <div className="rsd-sidebar-list">
-            <button
-              type="button"
-              className={`rsd-month-item ${selectedMonth === 'ALL' ? 'active' : ''}`}
-              onClick={() => setSelectedMonth('ALL')}
-            >
-              <div className="rsd-month-main">
-                <div className="rsd-month-name">🗂️ ทุกเดือนทั้งหมด</div>
-                <div className="rsd-month-meta">
-                  <span>{formatBytes(summary?.totalBytes ?? 0)}</span>
-                </div>
-              </div>
-              <span className="rsd-month-count">{(summary?.totalFiles ?? 0).toLocaleString()}</span>
-            </button>
+      <Metrics>
+        <Metric label="ไฟล์ทั้งหมด" value={(summary?.totalFiles ?? 0).toLocaleString()} unit="ไฟล์" note={`${summary?.monthCount ?? 0} เดือน · ${formatBytes(summary?.totalBytes ?? 0)}`} />
+        <Metric
+          label="นำเข้าฐานข้อมูลแล้ว"
+          value={(summary?.importedCount ?? 0).toLocaleString()}
+          unit="ไฟล์"
+          note={summary?.totalFiles ? `${Math.round(((summary.importedCount || 0) / summary.totalFiles) * 100)}% ของไฟล์ทั้งหมด` : '-'}
+        />
+      </Metrics>
 
+      <div className="rs-archive">
+        <aside className="wp-panel" aria-label="เลือกเดือน">
+          <div className="wp-listbar"><strong>เดือน</strong><span>{(data?.months.length ?? 0).toLocaleString()} เดือน</span></div>
+          <div className="rs-months">
+            <div>
+              <button type="button" aria-pressed={selectedMonth === 'ALL'} onClick={() => setSelectedMonth('ALL')}>
+                <span>ทุกเดือน<small>{formatBytes(summary?.totalBytes ?? 0)}</small></span>
+                <strong>{(summary?.totalFiles ?? 0).toLocaleString()}</strong>
+              </button>
+            </div>
             {groupedMonths.map(([fyLabel, monthItems]) => (
               <React.Fragment key={fyLabel}>
-                <div className="rsd-fy-divider">{fyLabel}</div>
+                <h2>{fyLabel}</h2>
                 {monthItems.map((m) => (
-                  <div
-                    key={m.yearMonth}
-                    role="button"
-                    tabIndex={0}
-                    className={`rsd-month-item ${selectedMonth === m.yearMonth ? 'active' : ''}`}
-                    onClick={() => setSelectedMonth(m.yearMonth)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setSelectedMonth(m.yearMonth);
-                      }
-                    }}
-                  >
-                    <div className="rsd-month-main">
-                      <div className="rsd-month-name">
-                        <span>📁</span>
-                        <span>{m.monthLabel}</span>
-                      </div>
-                      <div className="rsd-month-meta">
-                        {m.repCount > 0 && <span className="rsd-mini-pill rep">REP {m.repCount}</span>}
-                        {m.stmCount > 0 && <span className="rsd-mini-pill stm">STM {m.stmCount}</span>}
-                        {m.invCount > 0 && <span className="rsd-mini-pill inv">INV {m.invCount}</span>}
-                        <span>{formatBytes(m.totalBytes)}</span>
-                      </div>
-                    </div>
-                    <div className="rsd-month-right">
-                      <span className="rsd-month-count">{m.totalCount}</span>
-                      <button
-                        type="button"
-                        className="rsd-month-zip-btn"
-                        title={`ดาวน์โหลดไฟล์ทั้งหมดของเดือน ${m.monthLabel} เป็น ZIP`}
-                        disabled={Boolean(downloadingKey) || m.totalCount > 500}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleDownloadZip({
-                            yearMonth: m.yearMonth,
-                            fileType: fileType === 'ALL' ? undefined : fileType,
-                            label: m.yearMonth,
-                          });
-                        }}
-                      >
-                        ZIP
-                      </button>
-                    </div>
+                  <div key={m.yearMonth}>
+                    <button type="button" aria-pressed={selectedMonth === m.yearMonth} onClick={() => setSelectedMonth(m.yearMonth)}>
+                      <span>
+                        {m.monthLabel}
+                        <small>
+                          {[m.repCount > 0 && `REP ${m.repCount}`, m.stmCount > 0 && `STM ${m.stmCount}`, m.invCount > 0 && `INV ${m.invCount}`, formatBytes(m.totalBytes)].filter(Boolean).join(' · ')}
+                        </small>
+                      </span>
+                      <strong>{m.totalCount.toLocaleString()}</strong>
+                    </button>
+                    <button
+                      type="button"
+                      className="wp-button is-small"
+                      aria-label={`ดาวน์โหลดไฟล์ของเดือน ${m.monthLabel} เป็น ZIP`}
+                      title={m.totalCount > 500 ? 'เกิน 500 ไฟล์ ให้เลือกไฟล์แล้วดาวน์โหลดทีละชุด' : undefined}
+                      disabled={Boolean(downloadingKey) || m.totalCount > 500}
+                      onClick={() => void handleDownloadZip({
+                        yearMonth: m.yearMonth,
+                        fileType: fileType === 'ALL' ? undefined : fileType,
+                        label: m.yearMonth,
+                      })}
+                    >
+                      ZIP
+                    </button>
                   </div>
                 ))}
               </React.Fragment>
@@ -416,98 +319,64 @@ export const RepStmDownloadPage: React.FC = () => {
           </div>
         </aside>
 
-        <section className="rsd-main">
-          <div className="rsd-toolbar">
-            <div className="rsd-type-tabs">
-              <div className="rsd-tab-group">
-                {(['ALL', 'REP', 'STM', 'INV'] as const).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    className={`rsd-tab-btn ${fileType === t ? 'active' : ''}`}
-                    onClick={() => setFileType(t)}
-                  >
-                    {t === 'ALL' ? 'ทั้งหมด' : t === 'REP' ? '📄 REP' : t === 'STM' ? '💰 STM' : '🧾 INV'}
-                  </button>
-                ))}
-              </div>
-              <div style={{ fontSize: '0.82rem', color: '#475569', fontWeight: 700 }}>
-                {activeMonthMeta ? `เดือน ${activeMonthMeta.monthLabel}` : 'ทุกเดือน'} • พบ{' '}
-                <span style={{ color: '#1d4ed8' }}>{filteredFiles.length.toLocaleString()}</span> ไฟล์
-              </div>
-            </div>
-
-            <div className="rsd-filter-row">
-              <input
-                type="text"
-                className="rsd-input"
-                placeholder="🔍 ค้นหาชื่อไฟล์ เช่น OPCS, LGO, STM_รหัส รพ. ..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <select className="rsd-select" value={schemeCode} onChange={(e) => setSchemeCode(e.target.value)}>
-                <option value="ALL">ทุกสิทธิกองทุน</option>
-                <option value="UCS">บัตรทอง (UCS)</option>
-                <option value="OFC">ข้าราชการ (OFC)</option>
-                <option value="LGO">อปท. (LGO)</option>
-                <option value="BKK">กทม. (BKK)</option>
-                <option value="SSS">ประกันสังคม (SSS)</option>
-                <option value="OTHER">อื่นๆ</option>
-              </select>
-              <select className="rsd-select" value={patientType} onChange={(e) => setPatientType(e.target.value)}>
-                <option value="ALL">OPD + IPD</option>
-                <option value="OPD">ผู้ป่วยนอก (OPD)</option>
-                <option value="IPD">ผู้ป่วยใน (IPD)</option>
-              </select>
-              <select className="rsd-select" value={importStatus} onChange={(e) => setImportStatus(e.target.value)}>
-                <option value="all">ทุกสถานะนำเข้า</option>
-                <option value="imported">✅ นำเข้าฐานข้อมูลแล้ว</option>
-                <option value="not_imported">⏳ ยังไม่ได้นำเข้า</option>
-              </select>
-            </div>
+        <section className="wp-panel" aria-label="รายการไฟล์">
+          <CountTabs
+            label="ประเภทไฟล์"
+            items={[
+              { key: 'ALL', label: 'ทุกประเภท', count: summary?.totalFiles ?? 0 },
+              { key: 'REP', label: 'REP', count: summary?.repCount ?? 0, note: 'ผลการประมวลผล e-Claim' },
+              { key: 'STM', label: 'STM', count: summary?.stmCount ?? 0, note: 'Statement โอนเงินชดเชย' },
+              { key: 'INV', label: 'INV', count: summary?.invCount ?? 0, note: 'ใบแจ้งหนี้ / ใบสำคัญรับเงิน' },
+            ]}
+            value={fileType}
+            onChange={setFileType}
+          />
+          <div className="rs-filter-gap">
+            <Filters activeCount={activeFilterCount}>
+              <Field label="ค้นหาชื่อไฟล์">
+                <input type="text" placeholder="เช่น OPCS, LGO, STM_รหัส รพ." value={search} onChange={(e) => setSearch(e.target.value)} />
+              </Field>
+              <Field label="สิทธิกองทุน">
+                <select value={schemeCode} onChange={(e) => setSchemeCode(e.target.value)}>
+                  <option value="ALL">ทุกสิทธิกองทุน</option>
+                  <option value="UCS">บัตรทอง (UCS)</option>
+                  <option value="OFC">ข้าราชการ (OFC)</option>
+                  <option value="LGO">อปท. (LGO)</option>
+                  <option value="BKK">กทม. (BKK)</option>
+                  <option value="SSS">ประกันสังคม (SSS)</option>
+                  <option value="OTHER">อื่นๆ</option>
+                </select>
+              </Field>
+              <Field label="ประเภทผู้ป่วย">
+                <select value={patientType} onChange={(e) => setPatientType(e.target.value)}>
+                  <option value="ALL">OPD + IPD</option>
+                  <option value="OPD">ผู้ป่วยนอก (OPD)</option>
+                  <option value="IPD">ผู้ป่วยใน (IPD)</option>
+                </select>
+              </Field>
+              <Field label="การนำเข้า">
+                <select value={importStatus} onChange={(e) => setImportStatus(e.target.value)}>
+                  <option value="all">ทุกสถานะนำเข้า</option>
+                  <option value="imported">นำเข้าฐานข้อมูลแล้ว</option>
+                  <option value="not_imported">ยังไม่ได้นำเข้า</option>
+                </select>
+              </Field>
+            </Filters>
           </div>
 
-          <div className="rsd-batch-bar">
-            <div>
-              {selectedPaths.size > 0 ? (
-                <span>
-                  เลือกแล้ว <strong>{selectedPaths.size.toLocaleString()}</strong> ไฟล์ (สูงสุด 500 ไฟล์ต่อ ZIP)
-                </span>
-              ) : (
-                <span>ติ๊กเลือกไฟล์เพื่อดาวน์โหลดรวมเป็น ZIP หรือกดดาวน์โหลดทีละไฟล์จากตารางด้านล่าง</span>
-              )}
-            </div>
-            <div className="rsd-batch-actions">
+          <div className="wp-listbar">
+            <span className="wp-facts">
+              <span><strong>{filteredFiles.length.toLocaleString()}</strong> ไฟล์ · {activeMonthMeta ? activeMonthMeta.monthLabel : 'ทุกเดือน'}</span>
+              <span>{selectedPaths.size > 0 ? `เลือกแล้ว ${selectedPaths.size.toLocaleString()} ไฟล์` : 'ติ๊กเลือกไฟล์เพื่อรวมเป็น ZIP'} (ครั้งละไม่เกิน 500 ไฟล์)</span>
+            </span>
+            <div className="wp-actions">
               {selectedPaths.size > 0 && (
-                <>
-                  <button
-                    type="button"
-                    className="rsd-btn-secondary"
-                    onClick={() => setSelectedPaths(new Set())}
-                  >
-                    ล้างที่เลือก
-                  </button>
-                  <button
-                    type="button"
-                    className="rsd-btn-primary"
-                    disabled={Boolean(downloadingKey) || selectedPaths.size > 500}
-                    onClick={() =>
-                      void handleDownloadZip({
-                        paths: [...selectedPaths],
-                        label: `selected_${selectedPaths.size}`,
-                      })
-                    }
-                  >
-                    {downloadingKey?.startsWith('zip:selected_')
-                      ? '⏳ กำลังสร้าง ZIP...'
-                      : `📦 ดาวน์โหลดที่เลือกเป็น ZIP (${selectedPaths.size})`}
-                  </button>
-                </>
+                <button type="button" className="wp-button is-small" onClick={() => setSelectedPaths(new Set())}>ล้างที่เลือก</button>
               )}
               {selectedMonth !== 'ALL' && filteredFiles.length > 0 && filteredFiles.length <= 500 && (
                 <button
                   type="button"
-                  className="rsd-btn-secondary"
+                  className="wp-button is-small"
                   disabled={Boolean(downloadingKey)}
                   onClick={() =>
                     void handleDownloadZip({
@@ -518,95 +387,69 @@ export const RepStmDownloadPage: React.FC = () => {
                     })
                   }
                 >
-                  📁 ดาวน์โหลดชุดที่กรองเป็น ZIP ({filteredFiles.length})
+                  ZIP ตามตัวกรอง ({filteredFiles.length.toLocaleString()})
+                </button>
+              )}
+              {selectedPaths.size > 0 && (
+                <button
+                  type="button"
+                  className="wp-button is-small is-primary"
+                  disabled={Boolean(downloadingKey) || selectedPaths.size > 500}
+                  onClick={() =>
+                    void handleDownloadZip({
+                      paths: [...selectedPaths],
+                      label: `selected_${selectedPaths.size}`,
+                    })
+                  }
+                >
+                  {downloadingKey?.startsWith('zip:selected_') ? 'กำลังสร้าง ZIP...' : `ดาวน์โหลดที่เลือกเป็น ZIP (${selectedPaths.size.toLocaleString()})`}
                 </button>
               )}
             </div>
           </div>
 
-          <div className="rsd-table-wrap">
-            {loading ? (
-              <div className="rsd-empty">⏳ กำลังอ่านรายการไฟล์ REP / STM / INV จากเซิร์ฟเวอร์...</div>
-            ) : pagedFiles.length === 0 ? (
-              <div className="rsd-empty">
-                ไม่พบไฟล์ตามเงื่อนไขที่เลือก ลองเปลี่ยนเดือน ประเภทไฟล์ หรือล้างคำค้นหาครับ
-              </div>
-            ) : (
-              <table className="rsd-table">
+          {loading ? (
+            <div className="wp-empty" role="status">กำลังอ่านรายการไฟล์จากเซิร์ฟเวอร์...</div>
+          ) : pagedFiles.length === 0 ? (
+            <div className="wp-empty">ไม่พบไฟล์ตามเงื่อนไข ลองเปลี่ยนเดือน ประเภทไฟล์ หรือล้างคำค้นหา</div>
+          ) : (
+            <div className="wp-table-wrap">
+              <table className="wp-table">
                 <thead>
                   <tr>
-                    <th style={{ width: 38, textAlign: 'center' }}>
-                      <input
-                        type="checkbox"
-                        checked={allOnPageSelected}
-                        onChange={toggleSelectPage}
-                        title="เลือกทั้งหมดในหน้านี้"
-                      />
-                    </th>
-                    <th>ชื่อไฟล์ / รายละเอียด</th>
-                    <th style={{ width: 82 }}>ประเภท</th>
-                    <th style={{ width: 105 }}>เดือน/ปี</th>
-                    <th style={{ width: 95, textAlign: 'right' }}>ขนาด</th>
-                    <th style={{ width: 150 }}>วันที่บนเซิร์ฟเวอร์</th>
-                    <th style={{ width: 125 }}>สถานะนำเข้า</th>
-                    <th style={{ width: 115, textAlign: 'center' }}>ดาวน์โหลด</th>
+                    <th><input type="checkbox" aria-label="เลือกทุกไฟล์ในหน้านี้" checked={allOnPageSelected} onChange={toggleSelectPage} /></th>
+                    <th>ชื่อไฟล์</th>
+                    <th>ประเภท</th>
+                    <th>เดือน</th>
+                    <th className="is-right">ขนาด</th>
+                    <th>วันที่บนเซิร์ฟเวอร์</th>
+                    <th>การนำเข้า</th>
+                    <th aria-label="ดาวน์โหลด" />
                   </tr>
                 </thead>
                 <tbody>
                   {pagedFiles.map((file) => {
                     const checked = selectedPaths.has(file.relativePath);
                     return (
-                      <tr key={file.relativePath} className={checked ? 'selected' : ''}>
-                        <td style={{ textAlign: 'center' }}>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleSelectOne(file.relativePath)}
-                          />
+                      <tr key={file.relativePath} className={checked ? 'is-selected' : ''}>
+                        <td data-label="เลือก"><input type="checkbox" aria-label={`เลือก ${file.filename}`} checked={checked} onChange={() => toggleSelectOne(file.relativePath)} /></td>
+                        <td data-label="ชื่อไฟล์">
+                          <div className="rs-file">{file.filename}</div>
+                          <small>{file.schemeLabel}{file.patientType !== 'ALL' && ` · ${file.patientType}`}</small>
+                          <small className="rs-path">{file.relativePath}</small>
                         </td>
-                        <td>
-                          <div className="rsd-filename">{file.filename}</div>
-                          <div className="rsd-file-meta">
-                            <span className="rsd-badge scheme">{file.schemeLabel}</span>
-                            {file.patientType !== 'ALL' && (
-                              <span className={`rsd-badge ${file.patientType.toLowerCase()}`}>
-                                {file.patientType}
-                              </span>
-                            )}
-                            <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
-                              {file.relativePath}
-                            </span>
-                          </div>
+                        <td data-label="ประเภท"><Pill>{file.fileType === 'OTHER' ? 'อื่นๆ' : file.fileType}</Pill></td>
+                        <td data-label="เดือน" className="is-nowrap">{file.monthLabel}</td>
+                        <td data-label="ขนาด" className="is-right">{formatBytes(file.sizeBytes)}</td>
+                        <td data-label="วันที่" className="is-nowrap">{formatThaiDateTime(file.modifiedAt)}</td>
+                        <td data-label="การนำเข้า">
+                          {file.importStatus === 'imported'
+                            ? <Pill tone="success">นำเข้าแล้ว</Pill>
+                            : file.importStatus === 'not_imported' ? <Pill tone="warning">ยังไม่นำเข้า</Pill> : '-'}
                         </td>
-                        <td>
-                          <span className={`rsd-badge ${file.fileType.toLowerCase()}`}>
-                            {file.fileType}
-                          </span>
-                        </td>
-                        <td style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{file.monthLabel}</td>
-                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                          {formatBytes(file.sizeBytes)}
-                        </td>
-                        <td style={{ whiteSpace: 'nowrap', fontSize: '0.79rem', color: '#475569' }}>
-                          {formatThaiDateTime(file.modifiedAt)}
-                        </td>
-                        <td>
-                          {file.importStatus === 'imported' ? (
-                            <span className="rsd-badge imported">✅ นำเข้าแล้ว</span>
-                          ) : file.importStatus === 'not_imported' ? (
-                            <span className="rsd-badge pending">⏳ ยังไม่นำเข้า</span>
-                          ) : (
-                            <span className="rsd-badge other">-</span>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <button
-                            type="button"
-                            className="rsd-dl-btn"
-                            disabled={downloadingKey === file.relativePath}
-                            onClick={() => void handleDownloadSingle(file)}
-                          >
-                            {downloadingKey === file.relativePath ? '⏳...' : '⬇️ โหลด'}
+                        <td data-label="">
+                          <button type="button" className="wp-button is-small" aria-label={`ดาวน์โหลด ${file.filename}`} disabled={downloadingKey === file.relativePath} onClick={() => void handleDownloadSingle(file)}>
+                            {downloadingKey === file.relativePath ? 'กำลังโหลด...' : 'ดาวน์โหลด'}
                           </button>
                         </td>
                       </tr>
@@ -614,36 +457,9 @@ export const RepStmDownloadPage: React.FC = () => {
                   })}
                 </tbody>
               </table>
-            )}
-          </div>
-
-          {filteredFiles.length > PAGE_SIZE && (
-            <div className="rsd-pagination">
-              <span>
-                แสดง {((page - 1) * PAGE_SIZE + 1).toLocaleString()}–
-                {Math.min(page * PAGE_SIZE, filteredFiles.length).toLocaleString()} จาก{' '}
-                {filteredFiles.length.toLocaleString()} ไฟล์ (หน้า {page}/{totalPages})
-              </span>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  className="rsd-btn-secondary"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  ◀ ก่อนหน้า
-                </button>
-                <button
-                  type="button"
-                  className="rsd-btn-secondary"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  ถัดไป ▶
-                </button>
-              </div>
             </div>
           )}
+          <Pager page={page - 1} pageCount={totalPages} setPage={(next) => setPage(next + 1)} />
         </section>
       </div>
     </div>

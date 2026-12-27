@@ -108,6 +108,8 @@ export const GlobalEclaimSyncWidget: React.FC = () => {
         className={`nav-global-eclaim-pill ${
           isFgRunning || isRunning
             ? 'is-running'
+            : isFgCompleted && fgStatus.waitingCount > 0
+            ? 'is-incomplete'
             : isFgCompleted || isCompleted
             ? 'is-completed'
             : isIncomplete
@@ -126,6 +128,8 @@ export const GlobalEclaimSyncWidget: React.FC = () => {
         title={
           isFgRunning
             ? `e-Claim Auto Sync (${fgStatus.progress}%): คลิกเพื่อเปิด/ย่อหน้าต่าง`
+            : isFgCompleted && fgStatus.waitingCount > 0
+            ? `e-Claim รอดำเนินการ ${fgStatus.waitingCount} ไฟล์: คลิกเพื่อดูรายการ`
             : isFgCompleted
             ? `e-Claim สำเร็จ (+${fgStatus.importedCount || fgStatus.downloadedCount} ไฟล์): คลิกเพื่อดูสรุป`
             : isRunning
@@ -148,6 +152,8 @@ export const GlobalEclaimSyncWidget: React.FC = () => {
               e-Claim: นำเข้าหน้า {status?.currentPage || 1}/{status?.totalPages || '...'} (+{status?.importedCount || 0})
             </span>
           </>
+        ) : isFgCompleted && fgStatus.waitingCount > 0 ? (
+          <span className="eclaim-pill-text">e-Claim รอดำเนินการ {fgStatus.waitingCount} ไฟล์</span>
         ) : isFgCompleted ? (
           <>
             <span>✅</span>

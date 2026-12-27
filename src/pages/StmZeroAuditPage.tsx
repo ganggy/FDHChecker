@@ -1,53 +1,20 @@
 import { useState } from 'react';
+import { ArTabs } from '../components/ArPage';
 import { StmZeroAuditPanel } from '../components/StmZeroAuditPanel';
 
 export default function StmZeroAuditPage() {
   const [mode, setMode] = useState<'stm' | 'rep-sheet-zero'>('stm');
 
   return (
-    <div className="stm-zero-page">
-      <div
-        style={{
-          display: 'flex',
-          gap: '0.5rem',
-          padding: '0.75rem 1.5rem 0',
-          maxWidth: '1440px',
-          margin: '0 auto',
-          flexWrap: 'wrap',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setMode('stm')}
-          style={{
-            padding: '0.5rem 1rem',
-            borderRadius: '8px',
-            border: '1px solid #cbd5e1',
-            fontWeight: 600,
-            cursor: 'pointer',
-            background: mode === 'stm' ? '#2563eb' : '#f8fafc',
-            color: mode === 'stm' ? '#ffffff' : '#334155',
-          }}
-        >
-          🔎 ตรวจ STM ยอด 0
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode('rep-sheet-zero')}
-          style={{
-            padding: '0.5rem 1rem',
-            borderRadius: '8px',
-            border: '1px solid #cbd5e1',
-            fontWeight: 600,
-            cursor: 'pointer',
-            background: mode === 'rep-sheet-zero' ? '#2563eb' : '#f8fafc',
-            color: mode === 'rep-sheet-zero' ? '#ffffff' : '#334155',
-          }}
-        >
-          📄 ตรวจ REP Data Sheet 0
-        </button>
-      </div>
-      <StmZeroAuditPanel mode={mode} />
+    <div className="wp ar-page">
+      <ArTabs
+        label="แหล่งข้อมูลที่ตรวจ"
+        items={[{ key: 'stm', label: 'STM จ่าย 0' }, { key: 'rep-sheet-zero', label: 'REP Data Sheet 0' }]}
+        value={mode}
+        onChange={setMode}
+      />
+      {/* key ล้างผลค้นหาเดิมเมื่อสลับแหล่ง ไม่ให้แถว STM ค้างอยู่ใต้ปุ่มแก้ไขของ REP */}
+      <StmZeroAuditPanel key={mode} mode={mode} />
     </div>
   );
 }

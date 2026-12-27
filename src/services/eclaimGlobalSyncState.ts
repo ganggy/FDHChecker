@@ -5,6 +5,8 @@ export interface EclaimForegroundStatus {
   currentFile: string | null;
   totalFiles: number;
   newFilesCount: number;
+  /** ไฟล์ที่พบแล้วแต่ยังไม่ได้ดาวน์โหลดหรือนำเข้า */
+  waitingCount: number;
   downloadedCount: number;
   importedCount: number;
   alreadyCount: number;
@@ -23,6 +25,7 @@ let currentStatus: EclaimForegroundStatus = {
   currentFile: null,
   totalFiles: 0,
   newFilesCount: 0,
+  waitingCount: 0,
   downloadedCount: 0,
   importedCount: 0,
   alreadyCount: 0,

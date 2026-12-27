@@ -4217,191 +4217,6 @@ p {
 }
 
 /* ========== REP / STM Import ========== */
-.repstm-hero {
-  background:
-    radial-gradient(circle at top left, rgba(37,99,235,0.14), transparent 28%),
-    radial-gradient(circle at bottom right, rgba(34,197,94,0.12), transparent 30%),
-    linear-gradient(135deg, rgba(255,255,255,0.96) 0%, rgba(247,250,255,0.98) 100%);
-}
-
-.repstm-control-card,
-.repstm-status-card {
-  overflow: hidden;
-}
-
-.repstm-alert {
-  border-radius: 16px;
-  background: linear-gradient(135deg, rgba(219,234,254,0.7), rgba(240,249,255,0.94));
-}
-
-.repstm-form-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.repstm-picker-group {
-  padding: 16px;
-  border-radius: 18px;
-  background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
-  border: 1px solid rgba(203,213,225,0.75);
-}
-
-.repstm-picker-actions,
-.repstm-toolbar,
-.repstm-chip-row {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.repstm-progress-hero {
-  padding: 20px;
-  border-radius: 20px;
-  background:
-    radial-gradient(circle at top left, rgba(96,165,250,0.18), transparent 26%),
-    linear-gradient(135deg, rgba(255,255,255,0.94), rgba(248,250,252,0.98));
-  border: 1px solid rgba(148,163,184,0.2);
-  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.08);
-  margin-bottom: 16px;
-}
-
-.repstm-progress-top {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-  align-items: flex-end;
-}
-
-.repstm-progress-label {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-}
-
-.repstm-progress-value {
-  font-size: 32px;
-  font-weight: 800;
-  color: var(--primary);
-  letter-spacing: -0.04em;
-}
-
-.repstm-progress-track {
-  height: 16px;
-  background: rgba(255,255,255,0.72);
-  border-radius: 999px;
-  overflow: hidden;
-  box-shadow: inset 0 1px 4px rgba(15,23,42,0.12);
-}
-
-.repstm-progress-track > div,
-.repstm-row-progress-track > div {
-  height: 100%;
-  border-radius: 999px;
-  transition: width 240ms ease;
-}
-
-.repstm-table-shell {
-  border-radius: 18px;
-  border: 1px solid rgba(226,232,240,0.92);
-  background: linear-gradient(180deg, rgba(248,250,252,0.72), rgba(255,255,255,0.96));
-}
-
-.repstm-queue-table {
-  min-width: 1080px;
-}
-
-.repstm-history-table {
-  min-width: 860px;
-}
-
-.repstm-row,
-.repstm-row-active {
-  cursor: pointer;
-  transition: background-color 0.18s ease;
-}
-
-.repstm-row:hover {
-  background-color: rgba(59, 130, 246, 0.04);
-}
-
-.repstm-row-active {
-  background:
-    linear-gradient(90deg, rgba(59,130,246,0.08), rgba(255,255,255,0.4));
-}
-
-.repstm-file-name {
-  font-weight: 700;
-  line-height: 1.35;
-  max-width: 280px;
-  word-break: break-word;
-}
-
-.repstm-file-subpath {
-  font-size: 12px;
-  color: var(--text-muted);
-  max-width: 320px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.repstm-progress-cell {
-  min-width: 180px;
-}
-
-.repstm-row-progress {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.repstm-row-progress-track {
-  flex: 1;
-  height: 10px;
-  background: rgba(148,163,184,0.18);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.repstm-progress-percent {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-muted);
-}
-
-.repstm-message-cell {
-  min-width: 220px;
-}
-
-.repstm-history-table tbody tr:hover {
-  background-color: rgba(37, 99, 235, 0.035);
-}
-
-.repstm-preview-meta {
-  padding: 12px 16px;
-  font-size: 12px;
-  color: var(--text-muted);
-  border-top: 1px solid rgba(226,232,240,0.92);
-  background: linear-gradient(180deg, rgba(248,250,252,0.8), rgba(255,255,255,0.98));
-}
-
-@media (max-width: 768px) {
-  .repstm-progress-value {
-    font-size: 26px;
-  }
-
-  .repstm-file-name {
-    max-width: 180px;
-  }
-
-  .repstm-file-subpath {
-    max-width: 180px;
-  }
-}
 
 /* ========== Visual Polish Layer ========== */
 :root {
@@ -4444,7 +4259,6 @@ body {
 .page-container .table-card,
 .page-container .specific-fund-table-wrap,
 .page-container .repdeny-table-wrap,
-.page-container .repstm-table-shell,
 .page-container .modal-table-wrap,
 .page-container .receivable-table-wrap {
   width: 100%;
@@ -4454,7 +4268,6 @@ body {
 .page-container .table-card .data-table,
 .page-container .specific-fund-table-wrap .data-table,
 .page-container .repdeny-table-wrap .data-table,
-.page-container .repstm-table-shell .data-table,
 .page-container .receivable-table-wrap .data-table {
   min-width: max(100%, var(--table-readable-min));
 }
@@ -4790,8 +4603,6 @@ body:has(:is(.modal-overlay, [class*='modal-backdrop'], [class*='modal-overlay']
 .stat-card,
 .fund-summary-card,
 .modal-table-card,
-.repstm-picker-group,
-.repstm-table-shell,
 .specific-fund-empty {
   border-color: var(--border-soft);
   background: linear-gradient(180deg, var(--surface-glass-strong), rgba(248, 251, 255, 0.96));
@@ -4888,7 +4699,6 @@ textarea:focus {
 .table-card,
 .specific-fund-table-wrap,
 .repdeny-table-wrap,
-.repstm-table-shell,
 .modal-table-wrap {
   scrollbar-color: rgba(37, 99, 235, 0.45) rgba(226, 232, 240, 0.7);
   scrollbar-width: thin;
@@ -4897,7 +4707,6 @@ textarea:focus {
 .table-card::-webkit-scrollbar,
 .specific-fund-table-wrap::-webkit-scrollbar,
 .repdeny-table-wrap::-webkit-scrollbar,
-.repstm-table-shell::-webkit-scrollbar,
 .modal-table-wrap::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -4906,7 +4715,6 @@ textarea:focus {
 .table-card::-webkit-scrollbar-thumb,
 .specific-fund-table-wrap::-webkit-scrollbar-thumb,
 .repdeny-table-wrap::-webkit-scrollbar-thumb,
-.repstm-table-shell::-webkit-scrollbar-thumb,
 .modal-table-wrap::-webkit-scrollbar-thumb {
   background: linear-gradient(135deg, rgba(37, 99, 235, 0.55), rgba(14, 165, 233, 0.45));
   border-radius: 999px;

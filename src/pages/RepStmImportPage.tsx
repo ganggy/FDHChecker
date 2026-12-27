@@ -22,6 +22,9 @@ import {
   type RepstmImportType,
 } from '../utils/repstmImportClassification';
 import { RepStmImportDetail } from '../components/RepStmImportDetail';
+import { ArTabs } from '../components/ArPage';
+import { Progress, RsDialog } from '../components/RepStmParts';
+import { CountTabs, Field, Notice, Pill, WorkHead } from '../components/WorkPage';
 import { collectRowHeaders, parseWorksheetRows } from '../utils/repstmWorksheetParsing';
 
 type ImportType = RepstmImportType;
@@ -169,13 +172,41 @@ const statusPercentMap: Record<QueueStatus, number> = {
   error: 100,
 };
 
-const statusColorMap: Record<QueueStatus, string> = {
-  parsing: 'linear-gradient(90deg, #60a5fa, #38bdf8)',
-  ready: 'linear-gradient(90deg, #34d399, #22c55e)',
-  importing: 'linear-gradient(90deg, #f59e0b, #fb7185)',
-  success: 'linear-gradient(90deg, #16a34a, #22c55e)',
-  duplicate: 'linear-gradient(90deg, #64748b, #94a3b8)',
-  error: 'linear-gradient(90deg, #ef4444, #f97316)',
+type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+
+const queueTone: Record<QueueStatus, Tone> = {
+  parsing: 'warning',
+  ready: 'info',
+  importing: 'warning',
+  success: 'success',
+  duplicate: 'neutral',
+  error: 'danger',
+};
+
+const pipelineTone: Record<EclaimPipelineStatus, Tone> = {
+  downloading: 'warning',
+  downloaded: 'info',
+  importing: 'warning',
+  success: 'success',
+  duplicate: 'neutral',
+  error: 'danger',
+};
+
+const pipelineLabel: Record<EclaimPipelineStatus, string> = {
+  downloading: 'กำลังดาวน์โหลด',
+  downloaded: 'ดาวน์โหลดแล้ว',
+  importing: 'กำลังนำเข้า',
+  success: 'นำเข้าแล้ว',
+  duplicate: 'มีข้อมูลแล้ว',
+  error: 'ผิดพลาด',
+};
+
+const categoryTone: Record<'active' | 'ready' | 'success' | 'duplicate' | 'error', Tone> = {
+  active: 'warning',
+  ready: 'info',
+  success: 'success',
+  duplicate: 'neutral',
+  error: 'danger',
 };
 
 interface ParsedSheet {
@@ -322,7 +353,6 @@ export const RepStmImportPage: React.FC = () => {
   const firstOfMonth = bangkokMonthRange(0, today).start;
   const todayStr = bangkokDate(today);
   const [importSourceTab, setImportSourceTab] = useState<'eclaim' | 'manual'>('eclaim');
-  const [eclaimOpen, setEclaimOpen] = useState(true);
   const [eclaimShowSettings, setEclaimShowSettings] = useState(false);
   const [eclaimShowArchive, setEclaimShowArchive] = useState(false);
   const [eclaimUsername, setEclaimUsername] = useState('');
@@ -499,7 +529,7 @@ export const RepStmImportPage: React.FC = () => {
         }
 
         let category: UnifiedItem['category'] = 'ready';
-        let badgeLabel = alreadyImported ? '☑️ มีในระบบแล้ว' : '🆕 รอดำเนินการ';
+        let badgeLabel = alreadyImported ? 'มีในระบบแล้ว' : 'รอดำเนินการ';
         const detail = pipe?.message || (alreadyImported ? `มีในระบบแล้ว #${String(file.importedBatchId || '-')}` : 'พร้อมดาวน์โหลด');
 
         if (pipe) {
@@ -507,28 +537,28 @@ export const RepStmImportPage: React.FC = () => {
             category = 'active';
             downloadingCount += 1;
             activeCount += 1;
-            badgeLabel = pipe.status === 'downloading' ? '⬇️ กำลังโหลด' : '📥 โหลดแล้ว/รอตรวจ';
+            badgeLabel = pipe.status === 'downloading' ? 'กำลังโหลด' : 'โหลดแล้ว/รอตรวจ';
             if (fType !== 'OTHER') byType[fType].active += 1;
           } else if (pipe.status === 'importing') {
             category = 'active';
             importingCount += 1;
             activeCount += 1;
-            badgeLabel = '⟳ กำลังนำเข้า';
+            badgeLabel = 'กำลังนำเข้า';
             if (fType !== 'OTHER') byType[fType].active += 1;
           } else if (pipe.status === 'success') {
             category = 'success';
             successCount += 1;
-            badgeLabel = '✅ นำเข้าสำเร็จ';
+            badgeLabel = 'นำเข้าสำเร็จ';
             if (fType !== 'OTHER') byType[fType].success += 1;
           } else if (pipe.status === 'duplicate') {
             category = 'duplicate';
             duplicateCount += 1;
-            badgeLabel = '☑️ มีข้อมูลแล้ว';
+            badgeLabel = 'มีข้อมูลแล้ว';
             if (fType !== 'OTHER') byType[fType].duplicate += 1;
           } else if (pipe.status === 'error') {
             category = 'error';
             errorCount += 1;
-            badgeLabel = '❌ ผิดพลาด';
+            badgeLabel = 'ผิดพลาด';
             if (fType !== 'OTHER') byType[fType].error += 1;
           }
         } else if (alreadyImported) {
@@ -565,22 +595,22 @@ export const RepStmImportPage: React.FC = () => {
           activeCount += 1;
           if (item.status === 'parsing') downloadingCount += 1;
           else importingCount += 1;
-          badgeLabel = item.status === 'parsing' ? '🔍 กำลังอ่านไฟล์' : '⟳ กำลังนำเข้า';
+          badgeLabel = item.status === 'parsing' ? 'กำลังอ่านไฟล์' : 'กำลังนำเข้า';
           if (fType !== 'OTHER') byType[fType].active += 1;
         } else if (item.status === 'success') {
           category = 'success';
           successCount += 1;
-          badgeLabel = '✅ นำเข้าสำเร็จ';
+          badgeLabel = 'นำเข้าสำเร็จ';
           if (fType !== 'OTHER') byType[fType].success += 1;
         } else if (item.status === 'duplicate') {
           category = 'duplicate';
           duplicateCount += 1;
-          badgeLabel = '☑️ มีข้อมูลแล้ว';
+          badgeLabel = 'มีข้อมูลแล้ว';
           if (fType !== 'OTHER') byType[fType].duplicate += 1;
         } else if (item.status === 'error') {
           category = 'error';
           errorCount += 1;
-          badgeLabel = '❌ ผิดพลาด';
+          badgeLabel = 'ผิดพลาด';
           if (fType !== 'OTHER') byType[fType].error += 1;
         }
 
@@ -598,6 +628,9 @@ export const RepStmImportPage: React.FC = () => {
       });
     }
 
+    // ไฟล์ที่พบหรืออ่านแล้วแต่ยังไม่ได้ดาวน์โหลดหรือนำเข้า ถ้ายังมีอยู่จะไม่แสดงว่าเสร็จ
+    const waitingCount = unifiedItems.filter((item) => item.category === 'ready').length;
+
     // Calculate smooth overall progress percentage
     let progressPercent = overallProgress;
     if (eclaimFiles.length > 0 || eclaimLoading || eclaimDownloading) {
@@ -609,6 +642,8 @@ export const RepStmImportPage: React.FC = () => {
         progressPercent = Math.min(98, Math.max(5, Math.round((periodRatio * 0.55 + fileRatio * 0.45) * 100)));
       } else if (eclaimDownloading || importing) {
         progressPercent = Math.min(98, Math.max(10, Math.round(fileRatio * 100)));
+      } else if (waitingCount > 0) {
+        progressPercent = Math.round((finishedWorkCount / targetWorkCount) * 100);
       } else if (finishedWorkCount > 0 || duplicateCount > 0) {
         progressPercent = 100;
       } else {
@@ -631,6 +666,7 @@ export const RepStmImportPage: React.FC = () => {
       byType,
       totalFiles,
       newFilesCount,
+      waitingCount,
       downloadingCount,
       importingCount,
       activeCount,
@@ -650,6 +686,7 @@ export const RepStmImportPage: React.FC = () => {
       currentStep: currentActiveStepLabel || eclaimSearchProgress || null,
       totalFiles: liveDashboardStats.totalFiles,
       newFilesCount: liveDashboardStats.newFilesCount,
+      waitingCount: liveDashboardStats.waitingCount,
       downloadedCount: liveDashboardStats.successCount,
       importedCount: liveDashboardStats.successCount,
       alreadyCount: liveDashboardStats.duplicateCount,
@@ -770,7 +807,6 @@ export const RepStmImportPage: React.FC = () => {
   const eclaimLoginInFlightRef = useRef(false);
 
   useEffect(() => {
-    if (!eclaimOpen && importSourceTab !== 'eclaim') return;
     let active = true;
     const pollStatus = async () => {
       try {
@@ -819,7 +855,7 @@ export const RepStmImportPage: React.FC = () => {
     void pollStatus();
     const timer = window.setInterval(() => void pollStatus(), 1500);
     return () => { active = false; window.clearInterval(timer); };
-  }, [eclaimOpen, importSourceTab]);
+  }, []);
 
   const resetQueue = () => {
     setQueueItems([]);
@@ -1017,7 +1053,7 @@ export const RepStmImportPage: React.FC = () => {
       let totalSynced = 0;
       const syncedYears: string[] = [];
       for (const budgetYear of fiscalYears) {
-        setEclaimSmtSyncMessage(`⟳ กำลังซิงค์ข้อมูลงบโอนเงิน สปสช. (SMT Budget) ปีงบประมาณ ${budgetYear}...`);
+        setEclaimSmtSyncMessage(`กำลังซิงค์ข้อมูลงบโอนเงิน สปสช. (SMT Budget) ปีงบประมาณ ${budgetYear}...`);
         const res = await fetch('/api/smt-budget/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1036,13 +1072,13 @@ export const RepStmImportPage: React.FC = () => {
       }
       if (syncedYears.length > 0) {
         setEclaimSmtSyncMessage(
-          `✅ ซิงค์งบโอนเงิน สปสช. (SMT Budget ปีงบ ${syncedYears.join(', ')}) สำเร็จ (${totalSynced.toLocaleString()} รายการ)`
+          `ซิงค์งบโอนเงิน สปสช. (SMT Budget ปีงบ ${syncedYears.join(', ')}) สำเร็จ (${totalSynced.toLocaleString()} รายการ)`
         );
       } else {
-        setEclaimSmtSyncMessage('⚠️ ซิงค์ SMT Budget ไม่สำเร็จ: ไม่สามารถเชื่อมต่อ SMT ได้');
+        setEclaimSmtSyncMessage('ซิงค์ SMT Budget ไม่สำเร็จ: ไม่สามารถเชื่อมต่อ SMT ได้');
       }
     } catch (err) {
-      setEclaimSmtSyncMessage(`⚠️ ซิงค์ SMT Budget ไม่สำเร็จ: ${err instanceof Error ? err.message : 'เกิดข้อผิดพลาด'}`);
+      setEclaimSmtSyncMessage(`ซิงค์ SMT Budget ไม่สำเร็จ: ${err instanceof Error ? err.message : 'เกิดข้อผิดพลาด'}`);
     }
   };
 
@@ -1130,7 +1166,7 @@ export const RepStmImportPage: React.FC = () => {
             setEclaimBrowserPhase('waiting_thaid');
             setEclaimBrowserMessage('สแกน QR Code ด้านล่างด้วยแอป ThaID บนมือถือเพื่อยืนยันตัวตน');
             setEclaimQrModalOpen(true);
-            setEclaimSearchProgress(`⚠️ เซสชันหมดอายุที่งวด ${period} — กรุณาสแกน QR ThaID บนหน้าจอเพื่อทำงานต่ออัตโนมัติ...`);
+            setEclaimSearchProgress(`เซสชันหมดอายุที่งวด ${period} — กรุณาสแกน QR ThaID บนหน้าจอเพื่อทำงานต่ออัตโนมัติ...`);
 
             // Wait for user to scan QR Code (poll status up to 3 minutes)
             const deadline = Date.now() + 180000;
@@ -1150,7 +1186,7 @@ export const RepStmImportPage: React.FC = () => {
             if (reloggedIn) {
               setEclaimQrModalOpen(false);
               setEclaimBrowserReady(true);
-              setEclaimSearchProgress(`✅ ยืนยันตัวตนสำเร็จ! กำลังสแกนงวด ${period} ต่อทันที...`);
+              setEclaimSearchProgress(`ยืนยันตัวตนสำเร็จ! กำลังสแกนงวด ${period} ต่อทันที...`);
               idx -= 1; // Retry the same period!
               continue;
             } else {
@@ -1958,422 +1994,288 @@ export const RepStmImportPage: React.FC = () => {
     await importQueueItems(targetItems, forceReimport, true);
   };
 
+  const queueFilterStatuses: Record<typeof queueTableFilter, QueueStatus[] | null> = {
+    all: null,
+    ready: ['ready', 'parsing', 'importing'],
+    success: ['success'],
+    duplicate: ['duplicate'],
+    error: ['error'],
+  };
+  const visibleQueueItems = queueItems.filter((item) => queueFilterStatuses[queueTableFilter]?.includes(item.status) ?? true);
+  const eclaimRows = eclaimFiles
+    .map((file, idx) => ({ file, idx, key: getEclaimFileKey(file, idx) }))
+    .filter(({ file, key }) => {
+      const pipe = eclaimPipeline[key];
+      const already = Boolean(file.alreadyImported);
+      if (eclaimTableFilter === 'new') return !already || (pipe && pipe.status !== 'duplicate');
+      if (eclaimTableFilter === 'success') return pipe?.status === 'success';
+      if (eclaimTableFilter === 'error') return pipe?.status === 'error';
+      if (eclaimTableFilter === 'duplicate') return already || pipe?.status === 'duplicate';
+      return true;
+    });
+  const toggleEclaimFile = (key: string) => setEclaimSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+  const popupRows = liveDashboardStats.unifiedItems
+    .filter((item) => {
+      if (importModalTab === 'active') return item.category === 'active' || item.category === 'ready';
+      if (importModalTab === 'success') return item.category === 'success';
+      if (importModalTab === 'error') return item.category === 'error';
+      if (importModalTab === 'duplicate') return item.category === 'duplicate';
+      return true;
+    })
+    .slice(0, 150);
+
+  const handleBackgroundSync = async () => {
+    try {
+      const res = await fetch('/api/nhso-eclaim/worker-start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ maxPages: workerMaxPages, importedBy }),
+      });
+      const data = await res.json() as { success: boolean; message: string };
+      if (data.success) {
+        alert(`เริ่มซิงค์เบื้องหลัง ${workerMaxPages} หน้าแล้ว\nเปลี่ยนไปทำงานหน้าอื่นได้ทันที และดูความคืบหน้าได้ที่แถบมุมบนขวา`);
+      } else {
+        alert(data.message || 'เริ่มงานไม่สำเร็จ');
+      }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'เริ่มงานไม่สำเร็จ');
+    }
+  };
+
+  const eclaimErrorNotice = eclaimError ? <Notice tone="danger" title={eclaimError} /> : null;
+  const { isWorking, errorCount } = liveDashboardStats;
+  const importButton = (
+    <button type="button" className="wp-button is-primary" onClick={() => void handleImport(false)} disabled={importing || readyItems.length === 0}>
+      {importing ? 'กำลังนำเข้า...' : `นำเข้ารายการที่พร้อม (${readyItems.length.toLocaleString()})`}
+    </button>
+  );
+  const smtSyncTone = eclaimSmtSyncMessage?.includes('ไม่สำเร็จ') ? 'warning' : 'info';
+
   return (
-    <div className="page-container">
-      <div className="page-header repstm-hero">
-        <h1 className="page-title">📥 นำเข้า REP / STM</h1>
-        <p className="page-subtitle">
-          อัปโหลดหลายไฟล์หรือทั้งโฟลเดอร์จาก NHSO แล้วให้ระบบตรวจชนิดไฟล์ <code>REP / STM</code> อัตโนมัติ พร้อมเก็บลงฐาน <code>repstminv</code> เพื่อใช้ตรวจสอบและต่อยอดงาน reconciliation
-        </p>
-      </div>
+    <div className="wp ar-page">
+      <WorkHead title="นำเข้า REP / STM" subtitle="ดึงไฟล์จาก e-Claim สปสช. หรืออัปโหลดเอง ระบบตรวจชนิดไฟล์แล้วบันทึกเข้าฐาน repstminv">
+        <button type="button" className="wp-button" onClick={() => navigateFromDashboard('repDeny', { source: 'dashboard', contextLabel: 'จากหน้ารับ REP/STM' })}>ตรวจ C / Deny</button>
+        <button type="button" className="wp-button" onClick={() => navigateFromDashboard('reconciliation', { source: 'dashboard', contextLabel: 'จากหน้ารับ REP/STM' })}>กระทบยอด Visit</button>
+        <button type="button" className="wp-button" onClick={() => navigateFromDashboard('stmZeroAudit', {})}>ตรวจ STM 0</button>
+        <button type="button" className="wp-button" onClick={() => navigateFromDashboard('repSheetZeroAudit', {})}>ตรวจ REP Data Sheet 0</button>
+      </WorkHead>
 
-      {/* 3 Source Switcher Tabs */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-          gap: 12,
-          marginBottom: 16,
-        }}
-      >
-        {/* Tab 1: NHSO e-Claim */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => {
-            setImportSourceTab('eclaim');
-            setEclaimOpen(true);
-          }}
-          style={{
-            padding: '14px 18px',
-            borderRadius: 12,
-            border: importSourceTab === 'eclaim' ? '2px solid #2563eb' : '1px solid #e2e8f0',
-            background: importSourceTab === 'eclaim' ? 'linear-gradient(145deg, #eff6ff, #dbeafe)' : '#ffffff',
-            boxShadow: importSourceTab === 'eclaim' ? '0 4px 12px rgba(37,99,235,0.15)' : '0 1px 3px rgba(0,0,0,0.05)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 14,
-            transition: 'all 0.2s ease',
-          }}
-        >
-          <div
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 10,
-              background: importSourceTab === 'eclaim' ? '#2563eb' : '#f1f5f9',
-              color: importSourceTab === 'eclaim' ? '#ffffff' : '#64748b',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 22,
-              flexShrink: 0,
-            }}
-          >
-            🌐
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-              <strong style={{ fontSize: 14, color: importSourceTab === 'eclaim' ? '#1e40af' : '#1e293b' }}>
-                NHSO e-Claim Sync
-              </strong>
-              {eclaimBrowserReady ? (
-                <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 6px', borderRadius: 99, background: '#dcfce7', color: '#15803d' }}>
-                  ● ออนไลน์
-                </span>
-              ) : null}
-            </div>
-            <div style={{ fontSize: 12, color: '#64748b', marginTop: 2, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-              ดึงไฟล์ REP / STM อัตโนมัติ (ทุกกองทุน)
-            </div>
-          </div>
-        </div>
+      <ArTabs
+        label="แหล่งไฟล์"
+        items={[
+          { key: 'eclaim', label: 'ดึงจาก e-Claim สปสช.' },
+          { key: 'manual', label: `อัปโหลดไฟล์เอง${queueItems.length > 0 ? ` (ในคิว ${queueItems.length.toLocaleString()})` : ''}` },
+        ]}
+        value={importSourceTab}
+        onChange={setImportSourceTab}
+      />
 
-        {/* Tab 2: Manual Upload */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => setImportSourceTab('manual')}
-          style={{
-            padding: '14px 18px',
-            borderRadius: 12,
-            border: importSourceTab === 'manual' ? '2px solid #6366f1' : '1px solid #e2e8f0',
-            background: importSourceTab === 'manual' ? 'linear-gradient(145deg, #eef2ff, #e0e7ff)' : '#ffffff',
-            boxShadow: importSourceTab === 'manual' ? '0 4px 12px rgba(99,102,241,0.15)' : '0 1px 3px rgba(0,0,0,0.05)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 14,
-            transition: 'all 0.2s ease',
-          }}
-        >
-          <div
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 10,
-              background: importSourceTab === 'manual' ? '#6366f1' : '#f1f5f9',
-              color: importSourceTab === 'manual' ? '#ffffff' : '#64748b',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 22,
-              flexShrink: 0,
-            }}
-          >
-            📁
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-              <strong style={{ fontSize: 14, color: importSourceTab === 'manual' ? '#4338ca' : '#1e293b' }}>
-                นำเข้าไฟล์ด้วยตนเอง
-              </strong>
-              {queueItems.length > 0 ? (
-                <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 99, background: '#fee2e2', color: '#b91c1c' }}>
-                  คิว: {queueItems.length}
-                </span>
-              ) : null}
-            </div>
-            <div style={{ fontSize: 12, color: '#64748b', marginTop: 2, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-              อัปโหลดไฟล์ Excel / CSV / ZIP จากเครื่อง
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Manual Upload Workspace */}
       {importSourceTab === 'manual' && (
-        <div className="card repstm-control-card" style={{ marginBottom: 16 }}>
-          <div className="card-body">
-            <div className="alert alert-info repstm-alert" style={{ marginBottom: 16 }}>
-              <span>ℹ️</span>
-              <span>
-                รองรับ <code>UCS / LGO / OFC (CSMBS)</code> จาก Excel/CSV, <code>REP ไต CHI</code> จาก ZIP ที่มี BIL+DBF และ ZIP/XML เช่น <code>COCDSTM</code> ระบบจะตรวจชื่อ ขนาด และเนื้อหา แนะนำตัวนำเข้าให้ และให้ผู้ใช้เปลี่ยนเป็น REP/STM/INV ก่อนยืนยันได้
-              </span>
+        <section className="wp-panel" aria-label="อัปโหลดไฟล์เอง">
+          <div className="ar-panel-head">
+            <div>
+              <h2>เลือกไฟล์จากเครื่อง</h2>
+              <p>รองรับ Excel, CSV และ ZIP ของ UCS, LGO, OFC (CSMBS), REP ไต CHI (BIL+DBF) และ COCDSTM (XML)</p>
             </div>
-
-            <div className="repstm-form-grid">
-              <div className="form-group">
-                <label className="form-label">มุมมองข้อมูลล่าสุด</label>
-                <select className="form-control" value={dataType} onChange={(e) => setDataType(e.target.value as ImportType)}>
-                  <option value="REP">REP</option>
-                  <option value="STM">STM</option>
-                  <option value="INV">INV</option>
-                </select>
-              </div>
-              <div className="form-group">
-                <label className="form-label">ผู้นำเข้า</label>
-                <input className="form-control" value={importedBy} onChange={(e) => setImportedBy(e.target.value)} />
-              </div>
-              <div className="form-group">
-                <label className="form-label">หมายเหตุ</label>
-                <input className="form-control" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="เช่น งวดมีนาคม 2569" />
-              </div>
-            </div>
-
-            <div className="form-group repstm-picker-group">
-              <label className="form-label">เลือกไฟล์หรือโฟลเดอร์</label>
-              <div className="repstm-picker-actions">
-                <button className="btn btn-primary" type="button" onClick={() => fileInputRef.current?.click()}>
-                  เลือกหลายไฟล์
-                </button>
-                <button className="btn btn-secondary" type="button" onClick={() => folderInputRef.current?.click()}>
-                  เลือกทั้งโฟลเดอร์
-                </button>
-              </div>
-              <input
-                ref={fileInputRef}
-                style={{ display: 'none' }}
-                type="file"
-                multiple
-                accept=".xlsx,.xls,.csv,.zip,application/zip"
-                onChange={(e) => {
-                  void handleFileChange(e.target.files);
-                  if (e.target) e.target.value = '';
-                }}
-              />
-              <input
-                ref={folderInputRef}
-                style={{ display: 'none' }}
-                type="file"
-                multiple
-                {...({ webkitdirectory: '', directory: '' } as unknown as React.InputHTMLAttributes<HTMLInputElement>)}
-                accept=".xlsx,.xls,.csv,.zip,application/zip"
-                onChange={(e) => {
-                  void handleFileChange(e.target.files);
-                  if (e.target) e.target.value = '';
-                }}
-              />
-              <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-muted)' }}>
-                ระบบจะตรวจชนิดจากชื่อไฟล์ หัวตาราง หรือโครงสร้าง BIL+DBF/XML ภายใน ZIP รองรับหลายไฟล์และทั้งโฟลเดอร์ เช่น <code>C:\TEMP\FDH_STAT</code>
-              </div>
-              <label className="repstm-subfile-option">
-                <input
-                  type="checkbox"
-                  checked={includeSubfiles}
-                  onChange={(event) => {
-                    setIncludeSubfiles(event.target.checked);
-                    resetQueue();
-                  }}
-                />
-                <span>
-                  <strong>รวม Sub file / ชีตข้อมูลประกอบ</strong>
-                  <small>เช่น Data Drug, Data Instrument, ข้อมูลอุทธรณ์ และผู้พิการ D1 — Data Sheet 0 ใน REP จะเก็บอัตโนมัติ แม้ไม่เลือกช่องนี้ และไม่บวกยอดซ้ำกับไฟล์หลัก</small>
-                </span>
-              </label>
-            </div>
-
-            <div className="repstm-toolbar">
-              <button className="btn btn-primary" onClick={() => void handleImport(false)} disabled={importing || readyItems.length === 0}>
-                {importing ? 'กำลังนำเข้าหลายไฟล์...' : `นำเข้ารายการที่พร้อม (${readyItems.length.toLocaleString()})`}
-              </button>
-              {duplicateItems.length > 0 && (
-                <button className="btn btn-warning" onClick={() => void handleImport(true)} disabled={importing}>
-                  นำเข้าซ้ำ ({duplicateItems.length.toLocaleString()} ไฟล์)
-                </button>
-              )}
-              <button
-                className="btn btn-secondary"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={importing}
-              >
-                เพิ่มไฟล์เข้าคิว
-              </button>
-              <button
-                className="btn btn-secondary"
-                onClick={resetQueue}
-                disabled={importing}
-              >
-                ล้างคิว
-              </button>
+            <div className="wp-actions">
+              <button type="button" className="wp-button is-primary" onClick={() => fileInputRef.current?.click()}>เลือกไฟล์</button>
+              <button type="button" className="wp-button" onClick={() => folderInputRef.current?.click()}>เลือกทั้งโฟลเดอร์</button>
             </div>
           </div>
-        </div>
+          <input
+            ref={fileInputRef}
+            aria-label="เลือกไฟล์ REP / STM / INV"
+            hidden
+            type="file"
+            multiple
+            accept=".xlsx,.xls,.csv,.zip,application/zip"
+            onChange={(e) => {
+              void handleFileChange(e.target.files);
+              if (e.target) e.target.value = '';
+            }}
+          />
+          <input
+            ref={folderInputRef}
+            aria-label="เลือกโฟลเดอร์ REP / STM / INV"
+            hidden
+            type="file"
+            multiple
+            {...({ webkitdirectory: '', directory: '' } as unknown as React.InputHTMLAttributes<HTMLInputElement>)}
+            accept=".xlsx,.xls,.csv,.zip,application/zip"
+            onChange={(e) => {
+              void handleFileChange(e.target.files);
+              if (e.target) e.target.value = '';
+            }}
+          />
+          <div className="ar-fields">
+            <Field label="ผู้นำเข้า">
+              <input value={importedBy} onChange={(e) => setImportedBy(e.target.value)} />
+            </Field>
+            <Field label="หมายเหตุ">
+              <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="เช่น งวดมีนาคม 2569" />
+            </Field>
+          </div>
+          <div className="rs-body">
+            <label className="wp-check">
+              <input
+                type="checkbox"
+                checked={includeSubfiles}
+                onChange={(event) => {
+                  setIncludeSubfiles(event.target.checked);
+                  resetQueue();
+                }}
+              />
+              รวม Sub file / ชีตข้อมูลประกอบ (เปลี่ยนตัวเลือกนี้แล้วคิวเดิมจะถูกล้าง)
+            </label>
+            <p className="rs-note">
+              ชีตประกอบ เช่น Data Drug, Data Instrument, ข้อมูลอุทธรณ์ และผู้พิการ D1 ส่วน Data Sheet 0 ใน REP เก็บให้อัตโนมัติแม้ไม่เลือกช่องนี้ และไม่บวกยอดซ้ำกับไฟล์หลัก
+              ระบบแนะนำชนิดไฟล์ให้ และเปลี่ยนเป็น REP / STM / INV ได้ก่อนยืนยันนำเข้า
+            </p>
+          </div>
+        </section>
       )}
 
-      {/* NHSO All-in-One Auto Download (REP / STM / INV / SMT) */}
       {importSourceTab === 'eclaim' && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <div className="card-header" style={{ cursor: 'pointer' }} onClick={() => setEclaimOpen((v) => !v)}>
-          <div className="card-title">
-            🚀 NHSO All-in-One Auto Download (ดึงไฟล์ REP / STM + ซิงค์งบโอนเงิน e-Budget อัตโนมัติ)
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {eclaimBrowserReady && (
-              <span className="badge badge-success" style={{ fontSize: 11 }}>
-                ✅ เชื่อมต่อ e-Claim พร้อมใช้งาน
-              </span>
-            )}
-            {eclaimAutoSyncInterval > 0 && eclaimBrowserReady && (
-              <span className="badge badge-info" style={{ fontSize: 11 }}>
-                ⏱️ Auto-Sync ทุก {eclaimAutoSyncInterval} นาที
-              </span>
-            )}
-            <span style={{ fontSize: 18 }}>{eclaimOpen ? '▲' : '▼'}</span>
-          </div>
-        </div>
-        {eclaimOpen && (
-          <div className="card-body">
-            <div className="alert alert-info" style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <>
+          <section className="wp-panel" aria-label="เชื่อมต่อ e-Claim">
+            <div className="ar-panel-head">
               <div>
-                <span>ℹ️ </span>
-                <span>
-                  ระบบ <strong>NHSO All-in-One Auto Download</strong> ในตัวเว็บ FDH Checker:
-                  รองรับล็อกอินอัตโนมัติ (Username/Password หรือ ThaID QR), กวาดไฟล์ครบทุกกองทุน (<strong>UCS, OFC, LGO, BKK, SSS</strong>) ข้ามหลายหน้าอัตโนมัติ,
-                  เช็คไฟล์ที่มีในฐานข้อมูลแล้วเพื่อดึงเฉพาะไฟล์ใหม่, สำรองไฟล์เก็บไว้บน Server และนำเข้าฐานข้อมูลพร้อมซิงค์งบโอนเงิน (SMT) จบในคลิกเดียว
-                </span>
+                <h2>1. เชื่อมต่อ e-Claim</h2>
+                <p>{eclaimLoginMode === 'password' ? 'เข้าสู่ระบบด้วยรหัสผ่านที่บันทึกไว้' : eclaimLoginMode === 'thaid' ? 'เข้าสู่ระบบด้วยการสแกน QR ThaID' : 'ใช้รหัสผ่านที่บันทึกไว้ก่อน ถ้าเข้าไม่ได้ให้สแกน QR ThaID'}</p>
               </div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ fontSize: 12, padding: '4px 10px' }}
-                  onClick={() => setEclaimShowSettings((v) => !v)}
-                >
-                  ⚙️ {eclaimShowSettings ? 'ซ่อนตั้งค่า Auto-Login' : 'ตั้งค่าบัญชี / Auto-Download'}
+              <div className="wp-actions">
+                <button type="button" className="wp-button is-small" aria-expanded={eclaimShowSettings} onClick={() => setEclaimShowSettings((v) => !v)}>
+                  ตั้งค่าบัญชีและการดึงอัตโนมัติ
                 </button>
                 <button
                   type="button"
-                  className="btn btn-secondary"
-                  style={{ fontSize: 12, padding: '4px 10px' }}
+                  className="wp-button is-small"
+                  aria-expanded={eclaimShowArchive}
                   onClick={() => {
                     setEclaimShowArchive((v) => !v);
                     void loadEclaimArchiveFiles();
                   }}
                 >
-                  📁 ไฟล์สำรองบน Server ({eclaimArchiveFiles.length})
+                  ไฟล์สำรองบน Server ({eclaimArchiveFiles.length.toLocaleString()})
                 </button>
               </div>
             </div>
 
-            {/* Collapsible Settings Drawer */}
+            <div className="rs-body">
+              <div className="wp-facts" role="status">
+                <Pill tone={eclaimBrowserReady ? 'success' : eclaimBrowserAlive ? 'warning' : 'neutral'}>
+                  {eclaimBrowserReady ? 'พร้อมใช้งาน' : eclaimBrowserAlive ? 'รอยืนยันตัวตน' : 'ยังไม่เชื่อมต่อ'}
+                </Pill>
+                <span className="rs-note">{eclaimBrowserMessage} ({eclaimBrowserPhase})</span>
+                {eclaimAutoSyncInterval > 0 && eclaimBrowserReady && <Pill tone="info">ดึงอัตโนมัติทุก {eclaimAutoSyncInterval} นาที</Pill>}
+              </div>
+              <div className="wp-actions">
+                <button type="button" className={`wp-button ${eclaimBrowserReady ? '' : 'is-primary'}`} onClick={handleBrowserLogin} disabled={eclaimBrowserLoading}>
+                  {eclaimBrowserLoading
+                    ? 'กำลังเตรียมหน้าจอ Login...'
+                    : eclaimBrowserAlive && !eclaimBrowserReady
+                      ? 'เปิดหน้า Login / ขอ QR ใหม่'
+                      : eclaimBrowserReady
+                        ? 'เชื่อมต่อใหม่'
+                        : eclaimLoginMode !== 'thaid' && (eclaimUsername || eclaimHasPassword)
+                          ? 'เชื่อมต่อ e-Claim'
+                          : 'เข้าสู่ระบบด้วย ThaID'}
+                </button>
+                {eclaimBrowserAlive && !eclaimBrowserReady && (
+                  <>
+                    <button type="button" className="wp-button" onClick={() => setEclaimQrModalOpen(true)}>เปิดหน้าต่างสแกน QR</button>
+                    <button type="button" className="wp-button" onClick={() => void handleThaIdSelect()}>สลับไปใช้ QR ThaID</button>
+                    <button type="button" className="wp-button is-quiet-danger" onClick={handleBrowserClose}>ยกเลิกการเชื่อมต่อ</button>
+                  </>
+                )}
+                {eclaimBrowserReady && !eclaimBrowserLoading && (
+                  <button type="button" className="wp-button" onClick={handleBrowserClose}>ปิดการเชื่อมต่อ</button>
+                )}
+              </div>
+              {eclaimBrowserAlive && !eclaimBrowserReady && eclaimScreenshotDataUrl && (
+                <button type="button" className="rs-shot" aria-label="ขยายภาพหน้าจอเข้าสู่ระบบ" onClick={() => setEclaimQrModalOpen(true)}>
+                  <img src={eclaimScreenshotDataUrl} alt="หน้าจอสแกน QR ThaID ของ e-Claim" />
+                </button>
+              )}
+            </div>
+
             {eclaimShowSettings && (
-              <div style={{ background: 'var(--bg-secondary,#f8fafc)', border: '1px solid var(--border-color,#cbd5e1)', borderRadius: 8, padding: 14, marginBottom: 14, fontSize: 12 }}>
-                <div style={{ fontWeight: 700, marginBottom: 10, fontSize: 13 }}>
-                  ⚙️ ตั้งค่าระบบ NHSO All-in-One Auto Download
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginBottom: 10 }}>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">โหมดการเข้าสู่ระบบ (Login Mode)</label>
-                    <select
-                      className="form-control"
-                      value={eclaimLoginMode}
-                      onChange={(e) => setEclaimLoginMode(e.target.value as 'auto' | 'password' | 'thaid')}
-                    >
-                      <option value="auto">อัตโนมัติ (ใช้รหัสผ่านก่อน ถ้าติดให้ใช้ ThaID)</option>
-                      <option value="password">ใช้ Username / Password ของ e-Claim</option>
-                      <option value="thaid">สแกน QR แอป ThaID เท่านั้น</option>
+              <div className="rs-body rs-divided">
+                <h3 className="wp-code">ตั้งค่าบัญชีและการดึงอัตโนมัติ</h3>
+                <div className="ar-fields" style={{ padding: 0 }}>
+                  <Field label="วิธีเข้าสู่ระบบ">
+                    <select value={eclaimLoginMode} onChange={(e) => setEclaimLoginMode(e.target.value as 'auto' | 'password' | 'thaid')}>
+                      <option value="auto">อัตโนมัติ (รหัสผ่านก่อน แล้วจึง ThaID)</option>
+                      <option value="password">ชื่อผู้ใช้และรหัสผ่าน e-Claim</option>
+                      <option value="thaid">สแกน QR ThaID เท่านั้น</option>
                     </select>
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">Username (NHSO e-Claim)</label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      placeholder="ระบุ Username สำหรับ Auto-Login"
-                      value={eclaimUsername}
-                      onChange={(e) => setEclaimUsername(e.target.value)}
-                    />
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">
-                      Password {eclaimHasPassword ? <span style={{ color: '#16a34a', fontWeight: 600 }}>(บันทึกไว้แล้ว)</span> : null}
-                    </label>
+                  </Field>
+                  <Field label="ชื่อผู้ใช้ e-Claim">
+                    <input type="text" autoComplete="off" value={eclaimUsername} onChange={(e) => setEclaimUsername(e.target.value)} />
+                  </Field>
+                  <Field label={eclaimHasPassword ? 'รหัสผ่าน (บันทึกไว้แล้ว)' : 'รหัสผ่าน'}>
                     <input
                       type="password"
-                      className="form-control"
-                      placeholder={eclaimHasPassword ? '•••••••• (เว้นว่างหากไม่เปลี่ยน)' : 'ระบุรหัสผ่าน e-Claim'}
+                      autoComplete="new-password"
+                      placeholder={eclaimHasPassword ? 'เว้นว่างหากไม่เปลี่ยน' : ''}
                       value={eclaimPassword}
                       onChange={(e) => setEclaimPassword(e.target.value)}
                     />
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">ตั้งเวลาดึงอัตโนมัติ (ขณะเปิด Session)</label>
-                    <select
-                      className="form-control"
-                      value={eclaimAutoSyncInterval}
-                      onChange={(e) => setEclaimAutoSyncInterval(Number(e.target.value) || 0)}
-                    >
-                      <option value={0}>ปิด (กดดึงด้วยตนเอง)</option>
+                  </Field>
+                  <Field label="ดึงอัตโนมัติขณะเชื่อมต่ออยู่">
+                    <select value={eclaimAutoSyncInterval} onChange={(e) => setEclaimAutoSyncInterval(Number(e.target.value) || 0)}>
+                      <option value={0}>ปิด (กดดึงเอง)</option>
                       <option value={30}>ทุก 30 นาที</option>
                       <option value={60}>ทุก 1 ชั่วโมง</option>
                       <option value={120}>ทุก 2 ชั่วโมง</option>
                     </select>
-                  </div>
+                  </Field>
                 </div>
-                <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={eclaimSkipExisting}
-                      onChange={(e) => setEclaimSkipExisting(e.target.checked)}
-                    />
-                    <span>ข้ามไฟล์ที่มีในระบบแล้วอัตโนมัติ (ดึงเฉพาะไฟล์ใหม่)</span>
+                <div className="rs-checks">
+                  <label className="wp-check">
+                    <input type="checkbox" checked={eclaimSkipExisting} onChange={(e) => setEclaimSkipExisting(e.target.checked)} />
+                    ข้ามไฟล์ที่มีในระบบแล้ว
                   </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={eclaimSaveLocalArchive}
-                      onChange={(e) => setEclaimSaveLocalArchive(e.target.checked)}
-                    />
-                    <span>สำรองไฟล์ต้นฉบับเก็บไว้บน Server (<code>downloads/nhso-repstm/</code>)</span>
+                  <label className="wp-check">
+                    <input type="checkbox" checked={eclaimSaveLocalArchive} onChange={(e) => setEclaimSaveLocalArchive(e.target.checked)} />
+                    เก็บไฟล์ต้นฉบับไว้บน Server
                   </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={eclaimSyncSmtBudget}
-                      onChange={(e) => setEclaimSyncSmtBudget(e.target.checked)}
-                    />
-                    <span>ซิงค์ข้อมูลงบโอนเงิน สปสช. (SMT Budget) พร้อมกันอัตโนมัติ</span>
+                  <label className="wp-check">
+                    <input type="checkbox" checked={eclaimSyncSmtBudget} onChange={(e) => setEclaimSyncSmtBudget(e.target.checked)} />
+                    ซิงค์งบโอนเงิน สปสช. (SMT Budget) พร้อมกัน
                   </label>
                 </div>
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => void handleSaveEclaimSettings()}
-                    disabled={eclaimSavingSettings}
-                  >
-                    {eclaimSavingSettings ? '⟳ กำลังบันทึก...' : '💾 บันทึกการตั้งค่า'}
+                <div className="wp-actions">
+                  <button type="button" className="wp-button is-primary" onClick={() => void handleSaveEclaimSettings()} disabled={eclaimSavingSettings}>
+                    {eclaimSavingSettings ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่า'}
                   </button>
-                  {eclaimSettingsMsg && (
-                    <span style={{ color: '#15803d', fontWeight: 600 }}>{eclaimSettingsMsg}</span>
-                  )}
+                  {eclaimSettingsMsg && <span className="wp-yes" role="status">{eclaimSettingsMsg}</span>}
                 </div>
               </div>
             )}
 
-            {/* Collapsible Local Archive Drawer */}
             {eclaimShowArchive && (
-              <div style={{ background: 'var(--bg-secondary,#f8fafc)', border: '1px solid var(--border-color,#cbd5e1)', borderRadius: 8, padding: 12, marginBottom: 14, fontSize: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <div style={{ fontWeight: 700 }}>
-                    📁 ไฟล์สำรองที่ดาวน์โหลดเก็บไว้บน Server ({eclaimArchiveFiles.length} ไฟล์ล่าสุด)
-                    {eclaimArchiveDir && <span style={{ fontWeight: 400, marginLeft: 8, color: 'var(--text-muted)' }}>({eclaimArchiveDir})</span>}
-                  </div>
-                  <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '2px 8px' }} onClick={() => void loadEclaimArchiveFiles()}>
-                    🔄 รีเฟรช
-                  </button>
+              <div className="rs-divided">
+                <div className="wp-listbar">
+                  <span><strong>ไฟล์สำรองล่าสุด {eclaimArchiveFiles.length.toLocaleString()} ไฟล์</strong>{eclaimArchiveDir && ` · ${eclaimArchiveDir}`}</span>
+                  <button type="button" className="wp-button is-small" onClick={() => void loadEclaimArchiveFiles()}>รีเฟรช</button>
                 </div>
                 {eclaimArchiveFiles.length === 0 ? (
-                  <div style={{ color: 'var(--text-muted)', padding: '6px 0' }}>ยังไม่มีไฟล์ในโฟลเดอร์สำรองบน Server</div>
+                  <div className="wp-empty">ยังไม่มีไฟล์สำรองบน Server</div>
                 ) : (
-                  <div style={{ maxHeight: 180, overflowY: 'auto' }}>
-                    <table className="data-table" style={{ fontSize: 11 }}>
-                      <thead>
-                        <tr>
-                          <th>Path ย่อย (งวด/ประเภท/ชื่อไฟล์)</th>
-                          <th>ขนาดไฟล์</th>
-                          <th>เวลาที่บันทึก</th>
-                        </tr>
-                      </thead>
+                  <div className="wp-table-wrap rs-scroll" tabIndex={0} role="region" aria-label="ไฟล์สำรองบน Server">
+                    <table className="wp-table">
+                      <thead><tr><th>งวด / ประเภท / ชื่อไฟล์</th><th className="is-right">ขนาด</th><th>เวลาที่บันทึก</th></tr></thead>
                       <tbody>
                         {eclaimArchiveFiles.map((f) => (
                           <tr key={f.relativePath}>
-                            <td><code>{f.relativePath}</code></td>
-                            <td>{(f.size / 1024).toFixed(1)} KB</td>
-                            <td>{new Date(f.modifiedAt).toLocaleString('th-TH')}</td>
+                            <td data-label="ไฟล์"><span className="rs-file">{f.relativePath}</span></td>
+                            <td data-label="ขนาด" className="is-right">{(f.size / 1024).toFixed(1)} KB</td>
+                            <td data-label="เวลาที่บันทึก" className="is-nowrap">{new Date(f.modifiedAt).toLocaleString('th-TH')}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -2382,257 +2284,65 @@ export const RepStmImportPage: React.FC = () => {
                 )}
               </div>
             )}
+          </section>
 
-            {/* Step 1: Login Session (Auto Password or ThaID QR) */}
-            <div style={{ background: 'var(--bg-secondary,#f0f4ff)', border: '1px solid var(--border-color,#c7d2fe)', borderRadius: 8, padding: 12, marginBottom: 12, fontSize: 12 }}>
-              <div style={{ fontWeight: 600, marginBottom: 6 }}>
-                📋 ขั้นตอนที่ 1 — เชื่อมต่อ NHSO e-Claim ({eclaimLoginMode === 'password' ? 'โหมดรหัสผ่านอัตโนมัติ' : eclaimLoginMode === 'thaid' ? 'โหมดสแกน QR ThaID' : 'โหมดอัตโนมัติ: รหัสผ่าน / ThaID'})
-              </div>
-              <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <button
-                  className="btn btn-primary"
-                  onClick={handleBrowserLogin}
-                  disabled={eclaimBrowserLoading}
-                  style={{ flexShrink: 0 }}
-                >
-                  {eclaimBrowserLoading
-                    ? '⏳ กำลังเตรียมหน้าจอ Login...'
-                    : eclaimBrowserAlive && !eclaimBrowserReady
-                      ? '🔄 เปิดหน้า Login / ขอ QR ใหม่'
-                      : eclaimLoginMode !== 'thaid' && (eclaimUsername || eclaimHasPassword)
-                        ? '🔐 เชื่อมต่อ / Auto-Login e-Claim'
-                        : '🔐 เริ่ม Login NHSO e-Claim (ThaID)'}
-                </button>
-                {eclaimBrowserAlive && !eclaimBrowserReady && (
-                  <>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      style={{ background: '#2563eb', color: '#fff', border: 'none' }}
-                      onClick={() => setEclaimQrModalOpen(true)}
-                    >
-                      🔍 เปิด Popup สแกน QR ThaID
-                    </button>
-                    <button type="button" className="btn btn-secondary" onClick={() => void handleThaIdSelect()}>
-                      📱 สลับไปแสดง QR ThaID
-                    </button>
-                    <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '2px 10px' }} onClick={handleBrowserClose}>
-                      ❌ ยกเลิก / ปิด Browser
-                    </button>
-                  </>
-                )}
-                {eclaimBrowserReady && !eclaimBrowserLoading && (
-                  <>
-                    <span style={{ color: '#16a34a', fontWeight: 600, fontSize: 13 }}>
-                      ✅ เชื่อมต่อ NHSO e-Claim พร้อมแล้ว — กดปุ่ม All-in-One Auto Sync ด้านล่างได้เลย
-                    </span>
-                    <button className="btn btn-secondary" style={{ fontSize: 11, padding: '2px 10px' }} onClick={handleBrowserClose}>
-                      ❌ ปิด Session Browser
-                    </button>
-                  </>
-                )}
-              </div>
-              <div style={{ marginTop: 8, color: eclaimBrowserReady ? '#15803d' : '#92400e', fontWeight: 600 }}>
-                สถานะ: {eclaimBrowserMessage} <span style={{ opacity: 0.65 }}>({eclaimBrowserPhase})</span>
-              </div>
-              {eclaimBrowserAlive && !eclaimBrowserReady && eclaimScreenshotDataUrl && (
-                <div style={{ marginTop: 10, maxWidth: 860 }}>
-                  <img
-                    src={eclaimScreenshotDataUrl}
-                    alt="หน้าจอสแกน QR ThaID NHSO e-Claim"
-                    style={{ display: 'block', width: '100%', maxHeight: 580, objectFit: 'contain', background: '#fff', border: '1px solid #cbd5e1', borderRadius: 8, cursor: 'pointer' }}
-                    onClick={() => setEclaimQrModalOpen(true)}
-                  />
-                </div>
-              )}
-            </div>
+          {!eclaimBrowserReady && eclaimErrorNotice}
 
-            {/* Centered Popup Modal for scanning ThaID QR Code */}
-            {eclaimQrModalOpen && eclaimBrowserAlive && !eclaimBrowserReady && typeof document !== 'undefined' && createPortal(
-              <div
-                style={{
-                  position: 'fixed',
-                  inset: 0,
-                  zIndex: 9999,
-                  background: 'rgba(15, 23, 42, 0.72)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: 16,
-                }}
-                onClick={() => setEclaimQrModalOpen(false)}
-              >
-                <div
-                  style={{
-                    background: '#ffffff',
-                    borderRadius: 14,
-                    maxWidth: 880,
-                    width: '100%',
-                    maxHeight: '92vh',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    boxShadow: '0 25px 50px -12px rgba(0,0,0,0.45)',
-                    overflow: 'hidden',
-                  }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div
-                    style={{
-                      padding: '14px 18px',
-                      background: 'linear-gradient(135deg, #1e3a8a, #2563eb)',
-                      color: '#fff',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 12,
+          <section className="wp-panel" aria-label="ดึงไฟล์">
+            <div className="ar-panel-head">
+              <div>
+                <h2>2. เลือกช่วงและดึงไฟล์</h2>
+                <p>ค้นจากเดือนล่าสุดย้อนหลังทีละเดือน รวม {eclaimPeriods.length.toLocaleString()} งวด{eclaimPeriods.length > 0 && ` (${eclaimPeriods[0]} ถึง ${eclaimPeriods[eclaimPeriods.length - 1]})`}</p>
+              </div>
+              <div className="wp-presets" role="group" aria-label="ช่วงวันที่">
+                {[
+                  { label: 'ปีงบนี้และปีก่อน', start: prevFiscalStart },
+                  { label: 'ปีงบนี้', start: currentFiscalStart },
+                  { label: 'เดือนนี้', start: firstOfMonth },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    aria-pressed={eclaimStartDate === preset.start && eclaimEndDate === todayStr}
+                    onClick={() => {
+                      setEclaimStartDate(preset.start);
+                      setEclaimEndDate(todayStr);
                     }}
                   >
-                    <div>
-                      <div style={{ fontWeight: 700, fontSize: 16 }}>
-                        📱 สแกน QR Code แอป ThaID เพื่อเข้าสู่ระบบ NHSO e-Claim
-                      </div>
-                      <div style={{ fontSize: 12, opacity: 0.9, marginTop: 2 }}>
-                        {eclaimBrowserMessage} ({eclaimBrowserPhase}) — เมื่อสแกนสำเร็จ หน้าต่างนี้จะปิดและพร้อมดึงข้อมูลอัตโนมัติทันที
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ fontSize: 12, padding: '4px 10px', background: '#fff', color: '#1e3a8a', border: 'none', fontWeight: 600 }}
-                        onClick={() => void handleThaIdSelect()}
-                      >
-                        🔄 สลับ/รีเฟรชหน้า QR ThaID
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ fontSize: 12, padding: '4px 10px', background: 'rgba(255,255,255,0.2)', color: '#fff', border: 'none' }}
-                        onClick={() => setEclaimQrModalOpen(false)}
-                      >
-                        ย่อหน้าต่าง ✕
-                      </button>
-                    </div>
-                  </div>
-                  <div style={{ padding: 20, overflowY: 'auto', background: '#f8fafc', textAlign: 'center' }}>
-                    {eclaimQrCodeDataUrl ? (
-                      <div
-                        style={{
-                          display: 'inline-flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          background: 'linear-gradient(145deg, #2563eb, #1e40af)',
-                          color: '#fff',
-                          padding: '20px 28px',
-                          borderRadius: 16,
-                          boxShadow: '0 10px 25px rgba(30, 64, 175, 0.3)',
-                          maxWidth: 420,
-                          width: '100%',
-                        }}
-                      >
-                        <div style={{ fontSize: 18, fontWeight: 700 }}>เข้าสู่ระบบด้วยแอป ThaID</div>
-                        <div style={{ fontSize: 13, opacity: 0.9, marginTop: 2 }}>ระบบยืนยันตัวตนแบบรวมศูนย์ (DOPA / สปสช.)</div>
-                        {eclaimQrTimerText && (
-                          <div
-                            style={{
-                              marginTop: 8,
-                              background: 'rgba(255,255,255,0.18)',
-                              padding: '4px 14px',
-                              borderRadius: 999,
-                              fontWeight: 700,
-                              fontSize: 14,
-                            }}
-                          >
-                            ⏱️ หมดเวลาใน : {eclaimQrTimerText} (รีเฟรชอัตโนมัติเมื่อครบเวลา)
-                          </div>
-                        )}
-                        <div
-                          style={{
-                            marginTop: 14,
-                            background: '#ffffff',
-                            padding: 12,
-                            borderRadius: 12,
-                            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-                          }}
-                        >
-                          <img
-                            src={eclaimQrCodeDataUrl}
-                            alt="ThaID QR Code"
-                            style={{ display: 'block', width: 280, height: 280, objectFit: 'contain' }}
-                          />
-                        </div>
-                        {eclaimQrRefCode && (
-                          <div style={{ marginTop: 10, fontSize: 13, fontWeight: 600 }}>
-                            หมายเลขอ้างอิง : <span style={{ letterSpacing: 1, background: 'rgba(0,0,0,0.2)', padding: '2px 8px', borderRadius: 6 }}>{eclaimQrRefCode}</span>
-                          </div>
-                        )}
-                        <div style={{ marginTop: 8, fontSize: 11, opacity: 0.85 }}>
-                          เปิดแอป ThaID บนมือถือ → กดสแกน QR Code ด้านบน
-                        </div>
-                      </div>
-                    ) : eclaimScreenshotDataUrl ? (
-                      <img
-                        src={eclaimScreenshotDataUrl}
-                        alt="QR Code ThaID NHSO e-Claim"
-                        style={{
-                          display: 'inline-block',
-                          maxWidth: '100%',
-                          maxHeight: '72vh',
-                          objectFit: 'contain',
-                          background: '#fff',
-                          border: '1px solid #cbd5e1',
-                          borderRadius: 10,
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                        }}
-                      />
-                    ) : (
-                      <div style={{ padding: '48px 20px', color: '#475569', fontSize: 14 }}>
-                        ⏳ กำลังโหลดภาพหน้าจอ QR Code ของแอป ThaID...
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>,
-              document.body
-            )}
-
-            {/* Step 2: Date range, File type, and Fund filters */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 10 }}>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label">วันที่เริ่มต้น</label>
-                <input type="date" className="form-control" value={eclaimStartDate} onChange={(e) => setEclaimStartDate(e.target.value)} />
+                    {preset.label}
+                  </button>
+                ))}
               </div>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label">วันที่สิ้นสุด</label>
-                <input type="date" className="form-control" value={eclaimEndDate} onChange={(e) => setEclaimEndDate(e.target.value)} />
-              </div>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label">ประเภทไฟล์</label>
-                <select className="form-control" value={eclaimFileType} onChange={(e) => setEclaimFileType(e.target.value as typeof eclaimFileType)}>
+            </div>
+            <div className="ar-fields">
+              <Field label="วันที่เริ่มต้น">
+                <input type="date" value={eclaimStartDate} onChange={(e) => setEclaimStartDate(e.target.value)} />
+              </Field>
+              <Field label="วันที่สิ้นสุด">
+                <input type="date" value={eclaimEndDate} onChange={(e) => setEclaimEndDate(e.target.value)} />
+              </Field>
+              <Field label="ประเภทไฟล์">
+                <select value={eclaimFileType} onChange={(e) => setEclaimFileType(e.target.value as typeof eclaimFileType)}>
                   <option value="ALL">ทุกประเภท (REP + STM)</option>
                   <option value="REP">REP (ผลการตรวจข้อมูล)</option>
                   <option value="STM">STM (Statement โอนเงิน)</option>
-                  
                 </select>
-              </div>
+              </Field>
             </div>
-
-            {/* Fund filter checkboxes */}
-            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12, fontSize: 12 }}>
-              <span style={{ fontWeight: 600 }}>กองทุนที่ต้องการดึง:</span>
-              {[
-                { code: 'UCS', label: 'UCS (บัตรทอง)' },
-                { code: 'OFC', label: 'OFC (ข้าราชการ)' },
-                { code: 'LGO', label: 'LGO (อปท.)' },
-                { code: 'BKK', label: 'BKK (กทม.)' },
-                { code: 'SSS', label: 'SSS (ประกันสังคม)' },
-              ].map((fundItem) => {
-                const checked = eclaimFunds.includes(fundItem.code);
-                return (
-                  <label key={fundItem.code} style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+            <div className="rs-body">
+              <fieldset className="rs-checks">
+                <legend>กองทุน</legend>
+                {[
+                  { code: 'UCS', label: 'บัตรทอง (UCS)' },
+                  { code: 'OFC', label: 'ข้าราชการ (OFC)' },
+                  { code: 'LGO', label: 'อปท. (LGO)' },
+                  { code: 'BKK', label: 'กทม. (BKK)' },
+                  { code: 'SSS', label: 'ประกันสังคม (SSS)' },
+                ].map((fundItem) => (
+                  <label key={fundItem.code} className="wp-check">
                     <input
                       type="checkbox"
-                      checked={checked}
+                      checked={eclaimFunds.includes(fundItem.code)}
                       onChange={(e) => {
                         if (e.target.checked) {
                           setEclaimFunds((prev) => Array.from(new Set([...prev, fundItem.code])));
@@ -2641,1439 +2351,606 @@ export const RepStmImportPage: React.FC = () => {
                         }
                       }}
                     />
-                    <span>{fundItem.label}</span>
+                    {fundItem.label}
                   </label>
-                );
-              })}
-            </div>
-
-            <div style={{ display: 'flex', gap: 10, marginBottom: 12, alignItems: 'flex-end' }}>
-              <div style={{ flex: 1 }}>
-                {eclaimPeriods.length > 0 && (
-                  <div style={{ marginBottom: 8, fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span>งวดที่จะดึง ({eclaimPeriods.length} งวด · ดึงและนำเข้าจากเดือนล่าสุดย้อนหลังไปทีละเดือน):</span>
-                    {[...eclaimPeriods].reverse().slice(0, 14).map((p) => (
-                      <span key={p} className="badge badge-info" style={{ marginRight: 2 }}>{p}</span>
-                    ))}
-                    {eclaimPeriods.length > 14 && <span style={{ fontSize: 11 }}>+{eclaimPeriods.length - 14} งวด</span>}
-                    <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ fontSize: 11, padding: '2px 8px' }}
-                        onClick={() => {
-                          setEclaimStartDate(prevFiscalStart);
-                          setEclaimEndDate(todayStr);
-                        }}
-                      >
-                        ปีงบนี้ + ปีงบก่อนหน้า (ค่าเริ่มต้น)
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ fontSize: 11, padding: '2px 8px' }}
-                        onClick={() => {
-                          setEclaimStartDate(currentFiscalStart);
-                          setEclaimEndDate(todayStr);
-                        }}
-                      >
-                        ปีงบนี้
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ fontSize: 11, padding: '2px 8px' }}
-                        onClick={() => {
-                          setEclaimStartDate(firstOfMonth);
-                          setEclaimEndDate(todayStr);
-                        }}
-                      >
-                        เฉพาะเดือนนี้
-                      </button>
-                    </span>
-                  </div>
-                )}
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <button
-                    className="btn btn-primary"
-                    onClick={handleEclaimSearch}
-                    disabled={eclaimLoading || eclaimDownloading || !eclaimBrowserReady}
-                  >
-                    {eclaimLoading
-                      ? `⟳ ${eclaimSearchProgress || 'กำลังกวาดค้นหาไฟล์ทุกหน้า...'}`
-                      : eclaimAutoDownload && eclaimAutoImport
-                        ? '🚀 All-in-One Auto Sync (ดึงไฟล์ใหม่ + นำเข้า REP/STM + ซิงค์ SMT)'
-                        : '🔍 ค้นหาไฟล์จาก NHSO e-Claim'}
-                  </button>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <select
-                      className="form-control"
-                      style={{ width: 'auto', fontSize: 13, height: 38 }}
-                      value={workerMaxPages}
-                      onChange={(e) => setWorkerMaxPages(Number(e.target.value))}
-                      title="จำนวนหน้าที่ต้องการให้ Background Worker สแกน"
-                    >
-                      <option value={5}>ตรวจ 5 หน้าล่าสุด (100 รายการ)</option>
-                      <option value={15}>ตรวจ 15 หน้าล่าสุด (300 รายการ)</option>
-                      <option value={30}>ตรวจ 30 หน้าล่าสุด (600 รายการ)</option>
-                      <option value={50}>ตรวจ 50 หน้าล่าสุด (1,000 รายการ)</option>
-                      <option value={100}>ตรวจ 100 หน้า (2,000 รายการ)</option>
-                    </select>
-                    <button
-                      type="button"
-                      className="btn btn-success"
-                      disabled={!eclaimBrowserReady || eclaimLoading || eclaimDownloading}
-                      onClick={async () => {
-                        try {
-                          const res = await fetch('/api/nhso-eclaim/worker-start', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ maxPages: workerMaxPages, importedBy }),
-                          });
-                          const data = await res.json() as { success: boolean; message: string };
-                          if (data.success) {
-                            alert(`🚀 เริ่มการซิงค์ข้อมูลในพื้นหลัง ${workerMaxPages} หน้าแล้ว!\nคุณสามารถคลิกเปลี่ยนไปทำงานหน้าอื่นได้ทันที และดูความคืบหน้าสดได้ที่แถบมุมบนขวา`);
-                          } else {
-                            alert(data.message || 'เริ่มงานไม่สำเร็จ');
-                          }
-                        } catch (err: any) {
-                          alert(err.message);
-                        }
-                      }}
-                      title="สั่งให้ระบบทำงานในพื้นหลัง คุณสามารถสลับไปทำงานหน้าอื่นได้ทันที"
-                    >
-                      ⚡ เริ่มซิงค์ในพื้นหลัง (Background Sync)
-                    </button>
-                  </div>
-                  {eclaimLoading && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      style={{ background: '#f59e0b', color: '#fff', border: 'none' }}
-                      onClick={() => {
-                        eclaimStopSearchRef.current = true;
-                        setEclaimSearchProgress('กำลังหยุดค้นหางวดถัดไป และดึงไฟล์ที่พบแล้ว...');
-                      }}
-                    >
-                      ⏹️ หยุดค้นหางวดถัดไป (ดึงไฟล์ที่พบแล้ว {eclaimFiles.length} ไฟล์ทันที)
-                    </button>
-                  )}
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 13 }}>
-                    <input
-                      type="checkbox"
-                      checked={eclaimSkipExisting}
-                      onChange={(e) => setEclaimSkipExisting(e.target.checked)}
-                    />
-                    ดึงเฉพาะไฟล์ใหม่ที่ยังไม่มีในระบบ
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 13 }}>
-                    <input
-                      type="checkbox"
-                      checked={eclaimAutoDownload}
-                      onChange={(e) => setEclaimAutoDownload(e.target.checked)}
-                    />
-                    ดาวน์โหลดอัตโนมัติทันทีที่พบ
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 13 }}>
-                    <input
-                      type="checkbox"
-                      checked={eclaimAutoImport}
-                      onChange={(e) => setEclaimAutoImport(e.target.checked)}
-                    />
-                    นำเข้า REP/STM เข้าฐานข้อมูลทันที
-                  </label>
-                  {eclaimFiles.length > 0 && (
-                    <button
-                      className="btn btn-success"
-                      onClick={handleEclaimDownload}
-                      disabled={eclaimDownloading || eclaimSelected.size === 0 || !eclaimBrowserReady}
-                    >
-                      {eclaimDownloading
-                        ? (importing ? '⟳ กำลังนำเข้าข้อมูล...' : '⟳ กำลังดาวน์โหลด/ตรวจไฟล์...')
-                        : `⬇️ ดาวน์โหลดไฟล์ที่เลือก${eclaimAutoImport ? 'และนำเข้า' : 'เข้าคิว'} (${eclaimSelected.size} ไฟล์)`}
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {eclaimSmtSyncMessage && (
-              <div className="alert alert-info" style={{ marginBottom: 12, padding: '8px 12px', fontSize: 12 }}>
-                <span>{eclaimSmtSyncMessage}</span>
-              </div>
-            )}
-
-            {eclaimError && (
-              <div className="alert alert-danger" style={{ marginBottom: 12 }}>
-                <span>⚠️</span><span>{eclaimError}</span>
-              </div>
-            )}
-
-            {/* Debug panel */}
-            {eclaimDebugLog.length > 0 && (
-              <div style={{ marginBottom: 12 }}>
-                <button
-                  className="btn btn-secondary"
-                  style={{ fontSize: 11, padding: '2px 10px' }}
-                  onClick={() => setEclaimShowDebug((v) => !v)}
-                >
-                  🔧 {eclaimShowDebug ? 'ซ่อน' : 'แสดง'} Debug Info ({eclaimDebugLog.length} งวด)
+                ))}
+              </fieldset>
+              <fieldset className="rs-checks">
+                <legend>เมื่อพบไฟล์</legend>
+                <label className="wp-check">
+                  <input type="checkbox" checked={eclaimSkipExisting} onChange={(e) => setEclaimSkipExisting(e.target.checked)} />
+                  เฉพาะไฟล์ที่ยังไม่มีในระบบ
+                </label>
+                <label className="wp-check">
+                  <input type="checkbox" checked={eclaimAutoDownload} onChange={(e) => setEclaimAutoDownload(e.target.checked)} />
+                  ดาวน์โหลดอัตโนมัติ
+                </label>
+                <label className="wp-check">
+                  <input type="checkbox" checked={eclaimAutoImport} onChange={(e) => setEclaimAutoImport(e.target.checked)} />
+                  นำเข้าฐานข้อมูลทันที
+                </label>
+              </fieldset>
+              <div className="wp-actions">
+                <button type="button" className="wp-button is-primary" onClick={handleEclaimSearch} disabled={eclaimLoading || eclaimDownloading || !eclaimBrowserReady}>
+                  {eclaimLoading ? 'กำลังค้นหาไฟล์...' : eclaimAutoDownload && eclaimAutoImport ? 'ดึงไฟล์และนำเข้า' : 'ค้นหาไฟล์'}
                 </button>
-                {eclaimShowDebug && (
-                  <div style={{ marginTop: 8, background: '#1e1e2e', color: '#cdd6f4', borderRadius: 8, padding: 12, fontSize: 11, fontFamily: 'monospace', maxHeight: 400, overflowY: 'auto' }}>
-                    {eclaimDebugLog.map((d, i) => (
-                      <div key={i} style={{ marginBottom: 12, borderLeft: '2px solid #45475a', paddingLeft: 8 }}>
-                        <div>
-                          <span style={{ color: '#fab387' }}>งวด {d.period}</span>{' '}
-                          <span style={{ color: '#cba6f7' }}>rows={d.rowCount}</span>{' '}
-                          <span style={{ color: '#89b4fa' }}>{d.url}</span>
-                        </div>
-                        {d.title && <div style={{ color: '#f38ba8', fontSize: 10 }}>title: {d.title}</div>}
-                        {d.htmlSnippet && (
-                          <pre style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 120, overflowY: 'auto', fontSize: 10, color: '#cdd6f4' }}>
-                            {d.htmlSnippet.slice(0, 1200)}
-                          </pre>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {eclaimFiles.length > 0 && (() => {
-              const filteredEclaimRows = eclaimFiles
-                .map((file, idx) => ({ file, idx, key: getEclaimFileKey(file, idx) }))
-                .filter(({ file, key }) => {
-                  const pipe = eclaimPipeline[key];
-                  const already = Boolean(file.alreadyImported);
-                  if (eclaimTableFilter === 'new') return !already || (pipe && pipe.status !== 'duplicate');
-                  if (eclaimTableFilter === 'success') return pipe?.status === 'success';
-                  if (eclaimTableFilter === 'error') return pipe?.status === 'error';
-                  if (eclaimTableFilter === 'duplicate') return already || pipe?.status === 'duplicate';
-                  return true;
-                });
-              return (
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10, fontSize: 12 }}>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                      {(
-                        [
-                          { id: 'new', label: `🆕 ไฟล์ใหม่ (${eclaimFiles.filter((f) => !f.alreadyImported).length})` },
-                          { id: 'success', label: `✅ นำเข้าแล้ว (${liveDashboardStats.successCount})` },
-                          { id: 'error', label: `❌ ผิดพลาด (${liveDashboardStats.errorCount})` },
-                          { id: 'duplicate', label: `☑️ มีในระบบแล้ว (${liveDashboardStats.duplicateCount})` },
-                          { id: 'all', label: `📋 ทั้งหมด (${eclaimFiles.length})` },
-                        ] as const
-                      ).map((tab) => {
-                        const active = eclaimTableFilter === tab.id;
-                        return (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => setEclaimTableFilter(tab.id)}
-                            style={{
-                              padding: '4px 10px',
-                              borderRadius: 999,
-                              fontSize: 11,
-                              fontWeight: active ? 700 : 500,
-                              border: active ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
-                              background: active ? '#eff6ff' : '#fff',
-                              color: active ? '#1d4ed8' : '#475569',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {tab.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ fontSize: 11, padding: '4px 12px', background: 'linear-gradient(135deg, #2563eb, #0891b2)', border: 'none' }}
-                        onClick={() => setImportModalOpen(true)}
-                      >
-                        📊 เปิด Popup สถานะการนำเข้า ({liveDashboardStats.progressPercent}%)
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ fontSize: 11, padding: '3px 8px' }}
-                        onClick={() => {
-                          setEclaimSelected(
-                            new Set(
-                              eclaimFiles
-                                .map((f, idx) => ({ f, key: getEclaimFileKey(f, idx) }))
-                                .filter(({ f }) => !f.alreadyImported)
-                                .map(({ key }) => key)
-                            )
-                          );
-                        }}
-                      >
-                        เลือกเฉพาะไฟล์ใหม่
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ fontSize: 11, padding: '3px 8px' }}
-                        onClick={() => setEclaimSelected(new Set(eclaimFiles.map((f, idx) => getEclaimFileKey(f, idx))))}
-                      >
-                        เลือกทั้งหมด
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        style={{ fontSize: 11, padding: '3px 8px' }}
-                        onClick={() => setEclaimSelected(new Set())}
-                      >
-                        ยกเลิกทั้งหมด
-                      </button>
-                    </div>
-                  </div>
-                  <div className="modal-table-wrap" style={{ maxHeight: 360, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 10 }}>
-                    <table className="data-table long-id-table long-id-table--repstm-latest" style={{ margin: 0 }}>
-                      <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#f8fafc' }}>
-                        <tr>
-                          <th>
-                            <input
-                              type="checkbox"
-                              checked={eclaimSelected.size === eclaimFiles.length && eclaimFiles.length > 0}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setEclaimSelected(new Set(eclaimFiles.map((file, index) => getEclaimFileKey(file, index))));
-                                } else {
-                                  setEclaimSelected(new Set());
-                                }
-                              }}
-                            />
-                          </th>
-                          <th>ชื่อไฟล์</th>
-                          <th>ประเภท</th>
-                          <th>กองทุน</th>
-                          <th>งวด</th>
-                          <th>สถานะในระบบ</th>
-                          <th>ข้อมูลเพิ่มเติม</th>
-                          <th>สถานะ Pipeline</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredEclaimRows.length === 0 ? (
-                          <tr>
-                            <td colSpan={8} style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
-                              ไม่มีรายการในหมวดที่เลือก (กดแท็บ &quot;📋 ทั้งหมด&quot; เพื่อดูทุกรายการ)
-                            </td>
-                          </tr>
-                        ) : filteredEclaimRows.map(({ file, idx, key }) => {
-                          const displayName = String(file.filename || file.fileName || file.name || idx);
-                          const checked = eclaimSelected.has(key);
-                          const cells = Array.isArray(file.cells) ? (file.cells as string[]) : [];
-                          const href = String(file.downloadHref || '');
-                          const hasOnclick = Boolean(file.downloadOnclick);
-                          const alreadyImported = Boolean(file.alreadyImported);
-                          const pipeline = eclaimPipeline[key];
-                          return (
-                            <tr key={key} onClick={() => setEclaimSelected((prev) => {
-                              const next = new Set(prev);
-                              if (next.has(key)) next.delete(key); else next.add(key);
-                              return next;
-                            })} style={{ cursor: 'pointer', background: checked ? 'rgba(37,99,235,0.07)' : undefined }}>
-                              <td onClick={(e) => e.stopPropagation()}>
-                                <input type="checkbox" aria-label={`เลือก ${displayName}`} checked={checked} onChange={() => setEclaimSelected((prev) => {
-                                  const next = new Set(prev);
-                                  if (next.has(key)) next.delete(key); else next.add(key);
-                                  return next;
-                                })} />
-                              </td>
-                              <td className="table-cell-nowrap" style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' }} title={displayName}>{displayName}</td>
-                              <td className="table-cell-nowrap">
-                                <span className="badge badge-primary" style={{ fontSize: 10 }}>
-                                  {String(file.detectedType || '-')}
-                                </span>
-                              </td>
-                              <td className="table-cell-nowrap">
-                                <span className="badge badge-info" style={{ fontSize: 10 }}>
-                                  {String(file.fund || '-')}
-                                </span>
-                              </td>
-                              <td className="table-cell-nowrap">{String(file.period || file._period || '-')}</td>
-                              <td className="table-cell-nowrap">
-                                {alreadyImported ? (
-                                  <span
-                                    className="badge badge-secondary"
-                                    style={{ fontSize: 10 }}
-                                    title={`Batch #${String(file.importedBatchId || '-')} (${String(file.importedAt || '')})`}
-                                  >
-                                    ☑️ มีในระบบแล้ว #{String(file.importedBatchId || '-')}
-                                  </span>
-                                ) : (
-                                  <span className="badge badge-success" style={{ fontSize: 10 }}>
-                                    🆕 ไฟล์ใหม่
-                                  </span>
-                                )}
-                              </td>
-                              <td className="table-cell-nowrap" style={{ fontSize: 11, color: 'var(--text-muted)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                {cells.filter(Boolean).slice(0, 4).join(' | ') || '-'}
-                              </td>
-                              <td className="table-cell-nowrap">
-                                {pipeline ? (
-                                  <span
-                                    title={pipeline.message}
-                                    style={{
-                                      fontSize: 10,
-                                      fontWeight: 600,
-                                      color: pipeline.status === 'success' ? '#15803d'
-                                        : pipeline.status === 'duplicate' ? '#0369a1'
-                                          : pipeline.status === 'error' ? '#b91c1c'
-                                            : pipeline.status === 'importing' ? '#7c3aed'
-                                              : '#d97706',
-                                    }}
-                                  >
-                                    {pipeline.status === 'success' && '✅ นำเข้าแล้ว'}
-                                    {pipeline.status === 'duplicate' && '☑️ มีข้อมูลแล้ว'}
-                                    {pipeline.status === 'error' && `❌ ผิดพลาด${pipeline.message ? `: ${pipeline.message}` : ''}`}
-                                    {pipeline.status === 'importing' && '⟳ กำลังนำเข้า'}
-                                    {pipeline.status === 'downloading' && '⬇️ กำลังดาวน์โหลด'}
-                                    {pipeline.status === 'downloaded' && '📥 ดาวน์โหลดแล้ว'}
-                                  </span>
-                                ) : (
-                                  <>
-                                    {href && <span style={{ fontSize: 10, color: '#2563eb' }}>🔗 พร้อมดาวน์โหลด</span>}
-                                    {!href && hasOnclick && <span style={{ fontSize: 10, color: '#d97706' }}>⚡ พร้อมดาวน์โหลด</span>}
-                                    {!href && !hasOnclick && <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>?</span>}
-                                  </>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {eclaimFiles.length === 0 && !eclaimLoading && eclaimBrowserReady && (
-              <div style={{ padding: 16, textAlign: 'center', color: 'var(--text-muted)' }}>
-                กดปุ่ม <strong>🚀 All-in-One Auto Sync</strong> เพื่อกวาดค้นหาและดึงไฟล์สำหรับงวด {eclaimPeriods.join(', ')} ({eclaimFileType})
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-      )}
-
-
-      {/* Quick Tools Action Bar (Always Accessible) */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          padding: '10px 16px',
-          background: '#f8fafc',
-          border: '1px solid #e2e8f0',
-          borderRadius: 10,
-          marginBottom: 16,
-          flexWrap: 'wrap',
-          gap: 8,
-        }}
-      >
-        <div style={{ fontSize: 13, fontWeight: 600, color: '#475569', display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span>⚡ ทางลัดเครื่องมือตรวจสอบ:</span>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ fontSize: 12, padding: '5px 12px' }}
-            onClick={() => navigateFromDashboard('repDeny', { source: 'dashboard', contextLabel: 'จากหน้ารับ REP/STM' })}
-          >
-            🛡️ ตรวจ C / Deny
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ fontSize: 12, padding: '5px 12px' }}
-            onClick={() => navigateFromDashboard('reconciliation', { source: 'dashboard', contextLabel: 'จากหน้ารับ REP/STM' })}
-          >
-            🔄 กระทบยอด Visit
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ fontSize: 12, padding: '5px 12px' }}
-            onClick={() => navigateFromDashboard('stmZeroAudit', {})}
-          >
-            🔎 ตรวจ STM 0
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ fontSize: 12, padding: '5px 12px' }}
-            onClick={() => navigateFromDashboard('repSheetZeroAudit', {})}
-          >
-            📄 ตรวจ REP Data Sheet 0
-          </button>
-        </div>
-      </div>
-
-      <div className="card repstm-status-card" style={{ marginBottom: 16 }}>
-        <div className="card-header" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div className="card-title">สถานะการนำเข้าข้อมูล</div>
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ fontSize: 11, padding: '4px 12px', background: 'linear-gradient(135deg, #2563eb, #0891b2)', border: 'none' }}
-              onClick={() => setImportModalOpen(true)}
-            >
-              📊 ดูสถานะแบบ Popup ({liveDashboardStats.progressPercent}%)
-            </button>
-          </div>
-          <div className="repstm-chip-row">
-            {(
-              [
-                { id: 'all', label: `ทั้งหมด ${queueItems.length.toLocaleString()}`, cls: 'badge-info' },
-                { id: 'ready', label: `พร้อมนำเข้า ${readyItems.length.toLocaleString()}`, cls: 'badge-primary' },
-                { id: 'success', label: `สำเร็จ ${successItems.length.toLocaleString()}`, cls: 'badge-success' },
-                { id: 'duplicate', label: `เข้าแล้ว ${duplicateItems.length.toLocaleString()}`, cls: 'badge-info' },
-                { id: 'error', label: `ผิดพลาด ${errorItems.length.toLocaleString()}`, cls: 'badge-danger' },
-              ] as const
-            ).map((pill) => (
-              <button
-                key={pill.id}
-                type="button"
-                className={`badge ${pill.cls}`}
-                onClick={() => setQueueTableFilter(pill.id)}
-                style={{
-                  cursor: 'pointer',
-                  border: queueTableFilter === pill.id ? '2px solid #1e293b' : '1px solid transparent',
-                  opacity: queueTableFilter === pill.id ? 1 : 0.8,
-                }}
-              >
-                {pill.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="card-body" style={{ padding: 16 }}>
-          <div className="repstm-progress-hero">
-            <div className="repstm-progress-top" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-              <div>
-                <div className="repstm-progress-label">ความคืบหน้ารวม</div>
-                <div className="repstm-progress-value">{overallProgress}%</div>
-              </div>
-              <div className="repstm-chip-row" style={{ alignItems: 'center', gap: 8 }}>
-                <span className="badge badge-primary">REP {typeSummary.REP}</span>
-                <span className="badge badge-info">STM {typeSummary.STM}</span>
-                <span className="badge badge-warning">INV {typeSummary.INV}</span>
-              </div>
-              {queueItems.length > 0 && (
-                <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', marginLeft: 'auto', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>ปรับทั้งคิวเป็น:</span>
+                {eclaimLoading && (
                   <button
                     type="button"
-                    className="btn btn-secondary"
-                    style={{ fontSize: 11, padding: '3px 10px', background: '#0284c7', color: '#fff', borderColor: '#0284c7' }}
-                    onClick={() => changeAllQueueImporters('STM')}
-                    disabled={importing}
-                    title="เปลี่ยนตัวนำเข้าของทุกไฟล์ในคิวเป็น STM"
-                  >
-                    ⚡ เป็น STM ทั้งหมด
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ fontSize: 11, padding: '3px 10px', background: '#2563eb', color: '#fff', borderColor: '#2563eb' }}
-                    onClick={() => changeAllQueueImporters('REP')}
-                    disabled={importing}
-                    title="เปลี่ยนตัวนำเข้าของทุกไฟล์ในคิวเป็น REP"
-                  >
-                    ⚡ เป็น REP ทั้งหมด
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ fontSize: 11, padding: '3px 10px', background: '#d97706', color: '#fff', borderColor: '#d97706' }}
-                    onClick={() => changeAllQueueImporters('INV')}
-                    disabled={importing}
-                    title="เปลี่ยนตัวนำเข้าของทุกไฟล์ในคิวเป็น INV"
-                  >
-                    ⚡ เป็น INV ทั้งหมด
-                  </button>
-                </div>
-              )}
-            </div>
-            <div className="repstm-progress-track">
-              <div style={{
-                width: `${overallProgress}%`,
-                background: 'linear-gradient(90deg, #2563eb, #22c55e, #f59e0b)',
-              }} />
-            </div>
-          </div>
-
-          {queueItems.length > 0 ? (
-            <div className="modal-table-wrap repstm-table-shell" style={{ maxHeight: 340, overflowY: 'auto' }}>
-              <table className="data-table repstm-queue-table" style={{ margin: 0 }}>
-                <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#f8fafc' }}>
-                  <tr>
-                    <th>ไฟล์</th>
-                    <th>ตัวนำเข้า</th>
-                    <th>Sheet</th>
-                    <th>บทบาท</th>
-                    <th>แถวข้อมูล</th>
-                    <th>สถานะ</th>
-                    <th>Progress</th>
-                    <th>ข้อความ</th>
-                    <th>รายละเอียด</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {queueItems
-                    .filter((item) => {
-                      if (queueTableFilter === 'ready') return item.status === 'ready' || item.status === 'parsing' || item.status === 'importing';
-                      if (queueTableFilter === 'success') return item.status === 'success';
-                      if (queueTableFilter === 'duplicate') return item.status === 'duplicate';
-                      if (queueTableFilter === 'error') return item.status === 'error';
-                      return true;
-                    })
-                    .map((item) => {
-                      const itemProgress = item.progress ?? statusPercentMap[item.status];
-                      return (
-                      <tr
-                        key={item.id}
-                        onClick={() => setActivePreviewId(item.id)}
-                        className={item.id === activePreview?.id ? 'repstm-row-active' : 'repstm-row'}
-                      >
-                        <td>
-                          <button type="button" className="row-open repstm-file-name" title={item.fileName}>{item.fileName}</button>
-                          <div className="repstm-file-subpath" title={item.relativePath || '-'}>{item.relativePath || '-'}</div>
-                        </td>
-                        <td className="table-cell-nowrap" onClick={(event) => event.stopPropagation()}>
-                          <select
-                            className="form-control repstm-importer-select"
-                            value={item.detectedType || ''}
-                            disabled={item.status === 'importing' || item.status === 'success'}
-                            onChange={(event) => changeQueueImporter(item.id, event.target.value as ImportType)}
-                            aria-label={`เลือกตัวนำเข้าสำหรับ ${item.fileName}`}
-                          >
-                            <option value="" disabled>เลือกตัวนำเข้า</option>
-                            <option value="REP">REP</option>
-                            <option value="STM">STM</option>
-                            <option value="INV">INV</option>
-                          </select>
-                          {item.importerLabel ? <div className="repstm-importer-hint">แนะนำ: {item.importerLabel}</div> : null}
-                        </td>
-                        <td className="table-cell-nowrap">{item.sheetName || '-'}</td>
-                        <td className="table-cell-nowrap"><span className={`badge ${item.isSubfile ? 'badge-warning' : 'badge-primary'}`}>{item.isSubfile ? 'Sub file' : 'ไฟล์หลัก'}</span></td>
-                        <td className="table-cell-nowrap">{item.rowCount.toLocaleString()}</td>
-                        <td className="table-cell-nowrap">
-                          <span className={`badge ${item.status === 'success' ? 'badge-success' : item.status === 'duplicate' ? 'badge-info' : item.status === 'error' ? 'badge-danger' : item.status === 'importing' ? 'badge-warning' : 'badge-primary'}`}>
-                            {statusLabelMap[item.status]}
-                          </span>
-                        </td>
-                        <td className="repstm-progress-cell">
-                          <div className="repstm-row-progress">
-                            <div className="repstm-row-progress-track">
-                              <div style={{
-                                width: `${itemProgress}%`,
-                                background: statusColorMap[item.status],
-                              }} />
-                            </div>
-                            <span className="repstm-progress-percent">
-                              {itemProgress}%
-                            </span>
-                          </div>
-                        </td>
-                        <td className="repstm-message-cell">{item.message || '-'}</td>
-                        <td className="table-cell-nowrap" onClick={(event) => event.stopPropagation()}>
-                          <button className="btn btn-secondary repstm-detail-button" type="button" disabled={item.rows.length === 0} onClick={() => openQueueDetail(item)}>
-                            ดูข้อมูล
-                          </button>
-                        </td>
-                      </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
-              ยังไม่มีไฟล์ในคิวการนำเข้า
-            </div>
-          )}
-        </div>
-      </div>
-
-      {error && (
-        <div className="alert alert-danger" style={{ marginBottom: 16 }}>
-          <span>⚠️</span>
-          <span>{error}</span>
-        </div>
-      )}
-
-      {successMessage && (
-        <div className="alert alert-success" style={{ marginBottom: 16 }}>
-          <span>✅</span>
-          <span>{successMessage}</span>
-        </div>
-      )}
-
-      <div className="card" style={{ marginBottom: 16 }}>
-          <div className="card-header">
-            <div className="card-title">ตัวอย่างข้อมูลก่อนนำเข้า</div>
-            <div className="repstm-preview-actions">
-              <span className="badge badge-primary">{previewRows.length.toLocaleString()} แถว</span>
-              {activePreview && activePreview.rows.length > 0 ? (
-                <button className="btn btn-secondary repstm-detail-button" type="button" onClick={() => openQueueDetail(activePreview)}>ดูข้อมูลทั้งหมด</button>
-              ) : null}
-            </div>
-        </div>
-        <div className="card-body" style={{ padding: 0 }}>
-          {previewRows.length > 0 ? (
-            <div className="modal-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    {previewHeaders.slice(0, 10).map((header) => (
-                      <th key={header}>{header}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {previewRows.slice(0, 10).map((row, index) => (
-                    <tr key={`preview-${index}`}>
-                      {previewHeaders.slice(0, 10).map((header) => (
-                        <td key={`${header}-${index}`}>{String(row[header] ?? '-')}</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="repstm-preview-meta">
-                ไฟล์: <strong>{activePreview?.fileName || '-'}</strong> | ประเภทที่ตรวจพบ: <strong>{activePreview?.detectedType || '-'}</strong> | Sheet: <strong>{activePreview?.sheetName || '-'}</strong> | แสดงตัวอย่าง 10 แถวแรก
-              </div>
-            </div>
-          ) : (
-            <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
-              ยังไม่มีไฟล์ที่พร้อมนำเข้า
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="repstm-data-grid">
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title">ประวัติการนำเข้า</div>
-            <span className="badge badge-info">{loadingBatches ? 'กำลังโหลด...' : `${batches.length} รายการ`}</span>
-          </div>
-          <div className="card-body" style={{ padding: 0 }}>
-            {batches.length > 0 ? (
-              <div className="modal-table-wrap repstm-table-shell">
-                <table className="data-table repstm-history-table">
-                  <thead>
-                    <tr>
-                      <th>ไฟล์</th>
-                      <th>ผู้นำเข้า</th>
-                      <th>แถว</th>
-                      <th>หมายเหตุ</th>
-                      <th>เวลา</th>
-                      <th>รายละเอียด</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {batches.map((batch) => (
-                      <tr key={batch.id}>
-                        <td>
-                          <div className="repstm-file-name" title={batch.source_filename}>{batch.source_filename}</div>
-                          <div className="repstm-file-subpath" title={batch.sheet_name || '-'}>
-                            Sheet: {batch.sheet_name || '-'} {batch.is_subfile ? <span className="badge badge-warning">Sub file</span> : null}
-                          </div>
-                          {batch.replaces_batch_id ? (
-                            <div className="repstm-file-subpath">
-                              แทน batch #{batch.replaces_batch_id}
-                            </div>
-                          ) : null}
-                        </td>
-                        <td className="table-cell-nowrap">{batch.imported_by || '-'}</td>
-                        <td className="table-cell-nowrap">{Number(batch.row_count || 0).toLocaleString()}</td>
-                        <td className="repstm-message-cell">{batch.notes || '-'}</td>
-                        <td className="table-cell-nowrap">{String(batch.created_at || '-')}</td>
-                        <td className="table-cell-nowrap">
-                          <button className="btn btn-secondary repstm-detail-button" type="button" onClick={() => void openBatchDetail(batch)}>ดูข้อมูล</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
-                ยังไม่มีประวัติการนำเข้า {dataType}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title">ข้อมูลล่าสุดในฐาน {dataType}</div>
-            <span className="badge badge-info">{loadingRows ? 'กำลังโหลด...' : `${rows.length} แถว`}</span>
-          </div>
-          <div className="card-body" style={{ padding: 0 }}>
-            {rows.length > 0 ? (
-              <div className="modal-table-wrap repstm-table-shell">
-                <table className="data-table long-id-table long-id-table--repstm-latest repstm-latest-data-table">
-                  <thead>
-                    {isRepType ? (
-                      <tr>
-                        <th>TRAN_ID</th>
-                        <th>REP</th>
-                        <th>HN</th>
-                        <th>VN / AN</th>
-                        <th>ชื่อ-สกุล</th>
-                        <th>ประเภท</th>
-                        <th>ชดเชย</th>
-                        <th>Income</th>
-                        <th>Diff</th>
-                      </tr>
-                    ) : (
-                      <tr>
-                        <th>Ref</th>
-                        <th>HN</th>
-                        <th>VN/AN</th>
-                        <th>Amount</th>
-                        {latestHeaders.slice(0, 4).map((header) => (
-                          <th key={header}>{header}</th>
-                        ))}
-                      </tr>
-                    )}
-                  </thead>
-                  <tbody>
-                    {rows.slice(0, 50).map((row) => {
-                      const raw = row.raw_data && typeof row.raw_data === 'object' && !Array.isArray(row.raw_data)
-                        ? row.raw_data as Record<string, unknown>
-                        : {};
-                      if (isRepType) {
-                        return (
-                          <tr key={row.id}>
-                            <td className="table-cell-nowrap workflow-id-cell">{row.tran_id || '-'}</td>
-                            <td className="table-cell-nowrap workflow-id-cell">{row.rep_no || '-'}</td>
-                            <td className="table-cell-nowrap workflow-id-cell">{row.hn || '-'}</td>
-                            <td className="table-cell-nowrap workflow-id-cell">{row.vn || row.an || '-'}</td>
-                            <td className="workflow-person-cell">{row.patient_name || String(raw['ชื่อ-สกุล'] ?? '-')}</td>
-                            <td className="table-cell-nowrap">{row.department || '-'}</td>
-                            <td className="table-cell-nowrap workflow-money-cell">{row.compensated != null ? Number(row.compensated).toLocaleString() : '-'}</td>
-                            <td className="table-cell-nowrap workflow-money-cell">{row.income != null ? Number(row.income).toLocaleString() : '-'}</td>
-                            <td className="table-cell-nowrap workflow-money-cell">{row.diff != null ? Number(row.diff).toLocaleString() : '-'}</td>
-                          </tr>
-                        );
-                      }
-
-                      return (
-                        <tr key={row.id}>
-                          <td>{row.ref_key || '-'}</td>
-                          <td>{row.hn || '-'}</td>
-                          <td>{row.vn || row.an || '-'}</td>
-                          <td>{row.amount != null ? Number(row.amount).toLocaleString() : '-'}</td>
-                          {latestHeaders.slice(0, 4).map((header) => (
-                            <td key={`${row.id}-${header}`}>{String(raw[header] ?? '-')}</td>
-                          ))}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
-                ยังไม่มีข้อมูล {dataType} ในฐาน repstminv
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-      {/* Floating pill when popup is minimized while active or has results */}
-      {!importModalOpen && (liveDashboardStats.isWorking || liveDashboardStats.totalFiles > 0) && (
-        <button
-          type="button"
-          onClick={() => setImportModalOpen(true)}
-          style={{
-            position: 'fixed',
-            bottom: 24,
-            left: 24,
-            zIndex: 9900,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            padding: '10px 18px',
-            borderRadius: 999,
-            border: 'none',
-            background: liveDashboardStats.isWorking
-              ? 'linear-gradient(135deg, #1d4ed8, #0891b2)'
-              : liveDashboardStats.errorCount > 0
-                ? 'linear-gradient(135deg, #7f1d1d, #b91c1c)'
-                : 'linear-gradient(135deg, #0f172a, #1e293b)',
-            color: '#fff',
-            boxShadow: '0 12px 28px rgba(15, 23, 42, 0.35)',
-            cursor: 'pointer',
-            fontWeight: 700,
-            fontSize: 13,
-          }}
-        >
-          <span>{liveDashboardStats.isWorking ? '⟳' : liveDashboardStats.errorCount > 0 ? '⚠️' : '📊'}</span>
-          <span>
-            {liveDashboardStats.isWorking
-              ? `กำลังนำเข้า ${liveDashboardStats.progressPercent}% (สำเร็จ ${liveDashboardStats.successCount})`
-              : liveDashboardStats.errorCount > 0
-                ? `ไม่สมบูรณ์: ผิดพลาด ${liveDashboardStats.errorCount} ไฟล์ · สำเร็จ ${liveDashboardStats.successCount}`
-                : `สรุปนำเข้า: สำเร็จ ${liveDashboardStats.successCount} · REP ${liveDashboardStats.byType.REP.total} · STM ${liveDashboardStats.byType.STM.total}`}
-          </span>
-        </button>
-      )}
-
-      {/* Live Import & Auto-Sync Progress Popup Modal */}
-      {importModalOpen && typeof document !== 'undefined' && createPortal(
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 9998,
-            background: 'rgba(15, 23, 42, 0.68)',
-            backdropFilter: 'blur(6px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 16,
-          }}
-          onClick={() => {
-            if (!liveDashboardStats.isWorking) setImportModalOpen(false);
-          }}
-        >
-          <div
-            style={{
-              background: '#ffffff',
-              borderRadius: 20,
-              width: '100%',
-              maxWidth: 880,
-              maxHeight: '90vh',
-              display: 'flex',
-              flexDirection: 'column',
-              boxShadow: '0 25px 60px rgba(15, 23, 42, 0.4)',
-              border: '1px solid #e2e8f0',
-              overflow: 'hidden',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div
-              style={{
-                padding: '18px 24px',
-                background: liveDashboardStats.isWorking
-                  ? 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #0e7490 100%)'
-                  : liveDashboardStats.errorCount > 0
-                    ? 'linear-gradient(135deg, #7f1d1d 0%, #b91c1c 100%)'
-                    : 'linear-gradient(135deg, #0f172a 0%, #065f46 100%)',
-                color: '#fff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                flexWrap: 'wrap',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                <div
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: 12,
-                    background: 'rgba(255,255,255,0.16)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: 22,
-                  }}
-                >
-                  {liveDashboardStats.isWorking ? '🚀' : readyItems.length > 0 ? '📥' : liveDashboardStats.errorCount > 0 ? '⚠️' : '✅'}
-                </div>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 17, letterSpacing: '-0.01em' }}>
-                    {liveDashboardStats.isWorking
-                      ? 'กำลังดึงและนำเข้าข้อมูล REP / STM อัตโนมัติ'
-                      : readyItems.length > 0
-                        ? `วิเคราะห์ไฟล์เสร็จแล้ว — พร้อมนำเข้า ${readyItems.length.toLocaleString()} ไฟล์${liveDashboardStats.errorCount > 0 ? ` (ข้ามอ่านไม่ได้ ${liveDashboardStats.errorCount.toLocaleString()} ไฟล์)` : ''}`
-                        : liveDashboardStats.errorCount > 0
-                          ? `การดึงและนำเข้าไม่สมบูรณ์ (ผิดพลาด ${liveDashboardStats.errorCount.toLocaleString()} ไฟล์)`
-                          : 'ดึงและนำเข้าข้อมูล REP / STM สำเร็จครบถ้วน'}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.85)', marginTop: 2 }}>
-                    {currentActiveStepLabel
-                      || eclaimSearchProgress
-                      || (liveDashboardStats.isWorking
-                        ? 'กำลังประมวลผลไฟล์และบันทึกเข้าฐานข้อมูล...'
-                        : readyItems.length > 0
-                          ? `กดปุ่ม "🚀 นำเข้าเข้าฐานข้อมูล" ด้านขวาเพื่อบันทึกข้อมูลลงระบบ (ไฟล์ที่อ่านไม่ได้จะถูกข้ามอัตโนมัติ)`
-                          : liveDashboardStats.errorCount > 0
-                            ? `พบรายการดาวน์โหลด/นำเข้าไม่สำเร็จ ${liveDashboardStats.errorCount.toLocaleString()} ไฟล์ (ยังไม่ถือว่าสำเร็จ — กดลองใหม่หรือดูแท็บ ❌ ผิดพลาด)`
-                            : `ประมวลผลเสร็จสิ้น · พบทั้งหมด ${liveDashboardStats.totalFiles.toLocaleString()} ไฟล์ (ไฟล์ใหม่ ${liveDashboardStats.newFilesCount.toLocaleString()} ไฟล์)`)}
-                  </div>
-                </div>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {!liveDashboardStats.isWorking && readyItems.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void handleImport(false)}
-                    style={{
-                      background: '#10b981',
-                      color: '#fff',
-                      border: 'none',
-                      borderRadius: 8,
-                      padding: '8px 16px',
-                      fontSize: 13,
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      boxShadow: '0 2px 8px rgba(16, 185, 129, 0.35)',
-                    }}
-                  >
-                    🚀 นำเข้าเข้าฐานข้อมูล ({readyItems.length.toLocaleString()} ไฟล์)
-                  </button>
-                )}
-                {!liveDashboardStats.isWorking && liveDashboardStats.errorCount > 0 && eclaimFiles.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void handleRetryFailedEclaimDownloads()}
-                    style={{
-                      background: '#f59e0b',
-                      color: '#fff',
-                      border: 'none',
-                      borderRadius: 8,
-                      padding: '6px 12px',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    🔄 ลองใหม่ ({liveDashboardStats.errorCount.toLocaleString()} ไฟล์ที่ผิดพลาด)
-                  </button>
-                )}
-                {(eclaimLoading || eclaimDownloading) && (
-                  <button
-                    type="button"
+                    className="wp-button is-danger rs-stop"
                     onClick={() => {
                       eclaimStopSearchRef.current = true;
-                      eclaimDownloadAbortRef.current?.abort();
-                      setEclaimSearchProgress('กำลังหยุดดาวน์โหลดและค้นหา...');
-                    }}
-                    style={{
-                      background: '#f59e0b',
-                      color: '#fff',
-                      border: 'none',
-                      borderRadius: 8,
-                      padding: '6px 12px',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      cursor: 'pointer',
+                      setEclaimSearchProgress('กำลังหยุดค้นหางวดถัดไป และดึงไฟล์ที่พบแล้ว...');
                     }}
                   >
-                    ⏹️ หยุดการทำงาน
+                    หยุดค้นหางวดถัดไป (ใช้ {eclaimFiles.length.toLocaleString()} ไฟล์ที่พบแล้ว)
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setImportModalOpen(false)}
-                  style={{
-                    background: 'rgba(255,255,255,0.16)',
-                    color: '#fff',
-                    border: '1px solid rgba(255,255,255,0.28)',
-                    borderRadius: 8,
-                    padding: '6px 14px',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {liveDashboardStats.isWorking ? '🗕 ย่อหน้าต่าง (ทำงานต่อเบื้องหลัง)' : '✕ ปิดหน้าต่าง'}
-                </button>
+                {eclaimLoading && eclaimSearchProgress && <span className="rs-note" role="status">{eclaimSearchProgress}</span>}
+                {!eclaimBrowserReady && <span className="rs-note">เชื่อมต่อ e-Claim ในขั้นที่ 1 ก่อนจึงจะดึงไฟล์ได้</span>}
               </div>
             </div>
-
-            {/* Modal Body */}
-            <div style={{ padding: '20px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {/* 1. Hero Progress Bar + Active File Banner */}
-              <div
-                style={{
-                  background: 'linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%)',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: 14,
-                  padding: '16px 18px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
-                  <div>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: '#475569' }}>
-                      แถบสถานะความคืบหน้าการนำเข้า (Overall Progress)
-                    </div>
-                    <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-                      พบทั้งหมด <strong>{liveDashboardStats.totalFiles.toLocaleString()}</strong> ไฟล์ · ไฟล์ใหม่ <strong>{liveDashboardStats.newFilesCount.toLocaleString()}</strong> ไฟล์
-                      {eclaimPeriodProgress ? ` · สแกนงวดเดือน ${eclaimPeriodProgress.current}/${eclaimPeriodProgress.total} (งวด ${eclaimPeriodProgress.period})` : ''}
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                    <span
-                      style={{
-                        fontSize: 28,
-                        fontWeight: 800,
-                        background: 'linear-gradient(135deg, #1d4ed8, #059669)',
-                        WebkitBackgroundClip: 'text',
-                        WebkitTextFillColor: 'transparent',
-                        lineHeight: 1,
-                      }}
-                    >
-                      {liveDashboardStats.progressPercent}%
-                    </span>
-                  </div>
+            <div className="rs-body rs-divided">
+              <p className="rs-note"><strong>หรือให้ทำงานเบื้องหลัง</strong> แล้วไปทำงานหน้าอื่นได้ทันที ดูความคืบหน้าที่แถบมุมบนขวา</p>
+              <div className="wp-field">
+                <div className="wp-actions">
+                  <select aria-label="จำนวนหน้าที่ตรวจเบื้องหลัง" style={{ width: 'auto' }} value={workerMaxPages} onChange={(e) => setWorkerMaxPages(Number(e.target.value))}>
+                    <option value={5}>5 หน้าล่าสุด (100 รายการ)</option>
+                    <option value={15}>15 หน้าล่าสุด (300 รายการ)</option>
+                    <option value={30}>30 หน้าล่าสุด (600 รายการ)</option>
+                    <option value={50}>50 หน้าล่าสุด (1,000 รายการ)</option>
+                    <option value={100}>100 หน้าล่าสุด (2,000 รายการ)</option>
+                  </select>
+                  <button type="button" className="wp-button" disabled={!eclaimBrowserReady || eclaimLoading || eclaimDownloading} onClick={() => void handleBackgroundSync()}>
+                    เริ่มซิงค์เบื้องหลัง
+                  </button>
                 </div>
+              </div>
+            </div>
+          </section>
 
-                {/* Main Progress Bar Track */}
-                <div
-                  style={{
-                    height: 14,
-                    borderRadius: 999,
-                    background: '#e2e8f0',
-                    overflow: 'hidden',
-                    boxShadow: 'inset 0 1px 3px rgba(15,23,42,0.12)',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: `${Math.max(liveDashboardStats.isWorking ? 6 : 0, liveDashboardStats.progressPercent)}%`,
-                      height: '100%',
-                      borderRadius: 999,
-                      background: liveDashboardStats.errorCount > 0 && liveDashboardStats.successCount === 0 && !liveDashboardStats.isWorking
-                        ? 'linear-gradient(90deg, #ef4444, #f97316)'
-                        : 'linear-gradient(90deg, #2563eb 0%, #06b6d4 50%, #10b981 100%)',
-                      transition: 'width 0.35s ease',
-                      boxShadow: '0 0 12px rgba(6, 182, 212, 0.45)',
-                    }}
-                  />
+          {eclaimSmtSyncMessage && <Notice tone={smtSyncTone} title={eclaimSmtSyncMessage} />}
+          {eclaimBrowserReady && eclaimErrorNotice}
+
+          {eclaimFiles.length > 0 && (
+            <section className="wp-panel" aria-label="ไฟล์ที่พบ">
+              <div className="ar-panel-head">
+                <div>
+                  <h2>ไฟล์ที่พบใน e-Claim</h2>
+                  <p>เลือกไว้ {eclaimSelected.size.toLocaleString()} จาก {eclaimFiles.length.toLocaleString()} ไฟล์</p>
                 </div>
-
-                {/* Current Active File Callout */}
-                {(currentActiveFileLabel || liveDashboardStats.isWorking) && (
-                  <div
-                    style={{
-                      marginTop: 12,
-                      padding: '10px 14px',
-                      borderRadius: 10,
-                      background: '#eff6ff',
-                      border: '1px solid #bfdbfe',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                      flexWrap: 'wrap',
+                <div className="wp-actions">
+                  <button type="button" className="wp-button" onClick={() => setImportModalOpen(true)}>ดูความคืบหน้า ({liveDashboardStats.progressPercent}%)</button>
+                  <button type="button" className="wp-button is-primary" onClick={handleEclaimDownload} disabled={eclaimDownloading || eclaimSelected.size === 0 || !eclaimBrowserReady}>
+                    {eclaimDownloading
+                      ? (importing ? 'กำลังนำเข้าข้อมูล...' : 'กำลังดาวน์โหลดและตรวจไฟล์...')
+                      : `ดาวน์โหลด${eclaimAutoImport ? 'และนำเข้า' : 'เข้าคิว'} (${eclaimSelected.size.toLocaleString()} ไฟล์)`}
+                  </button>
+                </div>
+              </div>
+              <CountTabs
+                label="กรองไฟล์ที่พบ"
+                items={[
+                  { key: 'new', label: 'ไฟล์ใหม่', count: eclaimFiles.filter((f) => !f.alreadyImported).length },
+                  { key: 'success', label: 'นำเข้าแล้ว', count: liveDashboardStats.successCount },
+                  { key: 'error', label: 'ผิดพลาด', count: errorCount, tone: errorCount > 0 ? 'danger' : 'neutral' },
+                  { key: 'duplicate', label: 'มีในระบบแล้ว', count: liveDashboardStats.duplicateCount },
+                  { key: 'all', label: 'ทั้งหมด', count: eclaimFiles.length },
+                ]}
+                value={eclaimTableFilter}
+                onChange={setEclaimTableFilter}
+              />
+              <div className="wp-listbar">
+                <span>คลิกแถวเพื่อเลือกหรือยกเลิก</span>
+                <div className="wp-actions">
+                  <button
+                    type="button"
+                    className="wp-button is-small"
+                    onClick={() => {
+                      setEclaimSelected(
+                        new Set(
+                          eclaimFiles
+                            .map((f, idx) => ({ f, key: getEclaimFileKey(f, idx) }))
+                            .filter(({ f }) => !f.alreadyImported)
+                            .map(({ key }) => key)
+                        )
+                      );
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
-                      <span style={{ fontSize: 16 }}>⚡</span>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 11, color: '#1e40af', fontWeight: 600 }}>
-                          {currentActiveStepLabel || eclaimSearchProgress || 'กำลังดำเนินการ...'}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 13,
-                            fontWeight: 700,
-                            color: '#0f172a',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                          title={currentActiveFileLabel || ''}
-                        >
-                          {currentActiveFileLabel || 'กำลังกวาดรายการไฟล์จากหน้าเว็บ สปสช...'}
-                        </div>
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      {currentActiveFileType && (
-                        <span className="badge badge-primary" style={{ fontSize: 11 }}>
-                          {currentActiveFileType}
-                        </span>
-                      )}
-                      {currentActiveFileFund && (
-                        <span className="badge badge-info" style={{ fontSize: 11 }}>
-                          {currentActiveFileFund}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {eclaimSmtSyncMessage && (
-                  <div style={{ marginTop: 8, fontSize: 11, color: '#0369a1', fontWeight: 600 }}>
-                    {eclaimSmtSyncMessage}
-                  </div>
-                )}
-              </div>
-
-              {/* 2. 4 Main Status KPI Cards */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
-                  gap: 10,
-                }}
-              >
-                <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 12, padding: '12px 14px' }}>
-                  <div style={{ fontSize: 11, color: '#1d4ed8', fontWeight: 700 }}>⏳ กำลังโหลด / กำลังนำเข้า</div>
-                  <div style={{ fontSize: 24, fontWeight: 800, color: '#1e3a8a', marginTop: 2 }}>
-                    {liveDashboardStats.activeCount.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 600 }}>ไฟล์</span>
-                  </div>
-                  <div style={{ fontSize: 11, color: '#3b82f6', marginTop: 2 }}>
-                    กำลังโหลด {liveDashboardStats.downloadingCount} · กำลังนำเข้า {liveDashboardStats.importingCount}
-                  </div>
-                </div>
-
-                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 12, padding: '12px 14px' }}>
-                  <div style={{ fontSize: 11, color: '#15803d', fontWeight: 700 }}>✅ นำเข้าสำเร็จ</div>
-                  <div style={{ fontSize: 24, fontWeight: 800, color: '#14532d', marginTop: 2 }}>
-                    {liveDashboardStats.successCount.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 600 }}>ไฟล์</span>
-                  </div>
-                  <div style={{ fontSize: 11, color: '#16a34a', marginTop: 2 }}>
-                    รวม {liveDashboardStats.totalImportedRows.toLocaleString()} แถวข้อมูล
-                  </div>
-                </div>
-
-                <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 12, padding: '12px 14px' }}>
-                  <div style={{ fontSize: 11, color: '#475569', fontWeight: 700 }}>☑️ มีในระบบแล้ว (ข้าม)</div>
-                  <div style={{ fontSize: 24, fontWeight: 800, color: '#1e293b', marginTop: 2 }}>
-                    {liveDashboardStats.duplicateCount.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 600 }}>ไฟล์</span>
-                  </div>
-                  <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                    ข้อมูลเคยนำเข้าแล้ว ไม่ซ้ำซ้อน
-                  </div>
-                </div>
-
-                <div style={{ background: liveDashboardStats.errorCount > 0 ? '#fef2f2' : '#f8fafc', border: `1px solid ${liveDashboardStats.errorCount > 0 ? '#fecaca' : '#cbd5e1'}`, borderRadius: 12, padding: '12px 14px' }}>
-                  <div style={{ fontSize: 11, color: liveDashboardStats.errorCount > 0 ? '#b91c1c' : '#64748b', fontWeight: 700 }}>❌ ผิดพลาด</div>
-                  <div style={{ fontSize: 24, fontWeight: 800, color: liveDashboardStats.errorCount > 0 ? '#7f1d1d' : '#334155', marginTop: 2 }}>
-                    {liveDashboardStats.errorCount.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 600 }}>ไฟล์</span>
-                  </div>
-                  <div style={{ fontSize: 11, color: liveDashboardStats.errorCount > 0 ? '#dc2626' : '#94a3b8', marginTop: 2 }}>
-                    {liveDashboardStats.errorCount > 0 ? 'กดแท็บ "❌ ผิดพลาด" ด้านล่างเพื่อดูสาเหตุ' : 'ไม่มีรายการผิดพลาด'}
-                  </div>
+                    เลือกเฉพาะไฟล์ใหม่
+                  </button>
+                  <button type="button" className="wp-button is-small" onClick={() => setEclaimSelected(new Set(eclaimFiles.map((f, idx) => getEclaimFileKey(f, idx))))}>เลือกทั้งหมด</button>
+                  <button type="button" className="wp-button is-small" onClick={() => setEclaimSelected(new Set())}>ล้างที่เลือก</button>
                 </div>
               </div>
-
-              {/* 3. Breakdown by File Type: REP vs STM vs INV */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-                  gap: 10,
-                }}
-              >
-                {(
-                  [
-                    { key: 'REP', title: '📘 ไฟล์ REP (ใบตอบรับ)', accent: '#2563eb', bg: '#f8fafc' },
-                    { key: 'STM', title: '📗 ไฟล์ STM (Statement)', accent: '#0891b2', bg: '#f8fafc' },
-                    
-                  ] as const
-                ).map(({ key, title, accent, bg }) => {
-                  const stat = liveDashboardStats.byType[key];
-                  const done = stat.success + stat.duplicate + stat.error;
-                  const pct = stat.total > 0 ? Math.round((done / stat.total) * 100) : 0;
-                  return (
-                    <div
-                      key={key}
-                      style={{
-                        background: bg,
-                        border: '1px solid #e2e8f0',
-                        borderLeft: `4px solid ${accent}`,
-                        borderRadius: 10,
-                        padding: '10px 14px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontSize: 12, fontWeight: 700, color: '#0f172a' }}>{title}</span>
-                        <span style={{ fontSize: 14, fontWeight: 800, color: accent }}>
-                          {stat.total.toLocaleString()} ไฟล์
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11, color: '#475569', marginTop: 6 }}>
-                        <span style={{ color: '#15803d', fontWeight: 600 }}>✅ สำเร็จ {stat.success}</span>
-                        <span>·</span>
-                        <span style={{ color: '#1d4ed8', fontWeight: 600 }}>⏳ กำลังทำ {stat.active}</span>
-                        <span>·</span>
-                        <span style={{ color: '#475569' }}>☑️ มีแล้ว {stat.duplicate}</span>
-                        {stat.error > 0 && (
-                          <>
-                            <span>·</span>
-                            <span style={{ color: '#b91c1c', fontWeight: 700 }}>❌ พลาด {stat.error}</span>
-                          </>
-                        )}
-                      </div>
-                      <div style={{ height: 5, borderRadius: 999, background: '#e2e8f0', marginTop: 8, overflow: 'hidden' }}>
-                        <div style={{ width: `${pct}%`, height: '100%', background: accent, transition: 'width 0.3s ease' }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* 4. Compact Filterable Live File List inside Popup */}
-              <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, overflow: 'hidden' }}>
-                <div
-                  style={{
-                    background: '#f8fafc',
-                    padding: '8px 12px',
-                    borderBottom: '1px solid #e2e8f0',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 6,
-                  }}
-                >
-                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                    {(
-                      [
-                        { id: 'all', label: `ทั้งหมด (${liveDashboardStats.unifiedItems.length})` },
-                        { id: 'active', label: `⏳ กำลังทำ (${liveDashboardStats.activeCount})` },
-                        { id: 'success', label: `✅ สำเร็จ (${liveDashboardStats.successCount})` },
-                        { id: 'error', label: `❌ ผิดพลาด (${liveDashboardStats.errorCount})` },
-                        { id: 'duplicate', label: `☑️ มีแล้ว (${liveDashboardStats.duplicateCount})` },
-                      ] as const
-                    ).map((t) => {
-                      const active = importModalTab === t.id;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => setImportModalTab(t.id)}
-                          style={{
-                            padding: '3px 10px',
-                            borderRadius: 999,
-                            fontSize: 11,
-                            fontWeight: active ? 700 : 500,
-                            border: active ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
-                            background: active ? '#eff6ff' : '#fff',
-                            color: active ? '#1d4ed8' : '#475569',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {t.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <span style={{ fontSize: 11, color: '#64748b' }}>
-                    แสดงรายการล่าสุด (เลื่อนดูได้ในกรอบนี้)
-                  </span>
-                </div>
-
-                <div style={{ maxHeight: 220, overflowY: 'auto' }}>
-                  <table className="data-table" style={{ margin: 0, fontSize: 12 }}>
-                    <thead style={{ position: 'sticky', top: 0, zIndex: 1, background: '#f8fafc' }}>
+              {eclaimRows.length === 0 ? (
+                <div className="wp-empty">ไม่มีไฟล์ในหมวดนี้ กด “ทั้งหมด” เพื่อดูทุกไฟล์</div>
+              ) : (
+                <div className="wp-table-wrap rs-scroll" tabIndex={0} role="region" aria-label="รายการไฟล์ที่พบ">
+                  <table className="wp-table">
+                    <thead>
                       <tr>
+                        <th>
+                          <input
+                            type="checkbox"
+                            aria-label="เลือกไฟล์ทั้งหมด"
+                            checked={eclaimSelected.size === eclaimFiles.length && eclaimFiles.length > 0}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setEclaimSelected(new Set(eclaimFiles.map((file, index) => getEclaimFileKey(file, index))));
+                              } else {
+                                setEclaimSelected(new Set());
+                              }
+                            }}
+                          />
+                        </th>
                         <th>ชื่อไฟล์</th>
                         <th>ประเภท</th>
-                        <th>กองทุน / Sheet</th>
+                        <th>กองทุน</th>
                         <th>งวด</th>
-                        <th>สถานะ</th>
-                        <th>รายละเอียด</th>
+                        <th>ในระบบ</th>
+                        <th>การดาวน์โหลดและนำเข้า</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {(() => {
-                        const rowsToShow = liveDashboardStats.unifiedItems
-                          .filter((item) => {
-                            if (importModalTab === 'active') return item.category === 'active' || item.category === 'ready';
-                            if (importModalTab === 'success') return item.category === 'success';
-                            if (importModalTab === 'error') return item.category === 'error';
-                            if (importModalTab === 'duplicate') return item.category === 'duplicate';
-                            return true;
-                          })
-                          .slice(0, 150);
-                        if (rowsToShow.length === 0) {
-                          return (
-                            <tr>
-                              <td colSpan={6} style={{ textAlign: 'center', padding: 20, color: '#64748b' }}>
-                                {liveDashboardStats.isWorking ? 'กำลังค้นหาและดึงรายการไฟล์...' : 'ไม่มีรายการในหมวดนี้'}
-                              </td>
-                            </tr>
-                          );
-                        }
-                        return rowsToShow.map((item) => (
-                          <tr key={item.id}>
-                            <td className="table-cell-nowrap" style={{ maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 600 }} title={item.filename}>
-                              {item.filename}
+                      {eclaimRows.map(({ file, idx, key }) => {
+                        const displayName = String(file.filename || file.fileName || file.name || idx);
+                        const checked = eclaimSelected.has(key);
+                        const cells = Array.isArray(file.cells) ? (file.cells as string[]) : [];
+                        const cellText = cells.filter(Boolean).slice(0, 4).join(' | ');
+                        const pipeline = eclaimPipeline[key];
+                        return (
+                          <tr key={key} onClick={() => toggleEclaimFile(key)} className={`is-clickable ${checked ? 'is-selected' : ''}`}>
+                            <td data-label="เลือก" onClick={(e) => e.stopPropagation()}>
+                              <input type="checkbox" aria-label={`เลือก ${displayName}`} checked={checked} onChange={() => toggleEclaimFile(key)} />
                             </td>
-                            <td className="table-cell-nowrap">
-                              <span
-                                className="badge"
-                                style={{
-                                  fontSize: 10,
-                                  background: item.type === 'REP' ? '#dbeafe' : item.type === 'STM' ? '#cffafe' : '#fef3c7',
-                                  color: item.type === 'REP' ? '#1d4ed8' : item.type === 'STM' ? '#0e7490' : '#b45309',
-                                }}
-                              >
-                                {item.type}
-                              </span>
+                            <td data-label="ชื่อไฟล์"><div className="rs-file">{displayName}</div>{cellText && <small>{cellText}</small>}</td>
+                            <td data-label="ประเภท"><Pill>{String(file.detectedType || '-')}</Pill></td>
+                            <td data-label="กองทุน">{String(file.fund || '-')}</td>
+                            <td data-label="งวด">{String(file.period || file._period || '-')}</td>
+                            <td data-label="ในระบบ">
+                              {file.alreadyImported
+                                ? <><Pill>มีแล้ว</Pill><small>Batch #{String(file.importedBatchId || '-')}{file.importedAt ? ` · ${String(file.importedAt)}` : ''}</small></>
+                                : <Pill tone="info">ไฟล์ใหม่</Pill>}
                             </td>
-                            <td className="table-cell-nowrap" style={{ fontSize: 11 }}>{item.fund}</td>
-                            <td className="table-cell-nowrap" style={{ fontSize: 11 }}>{item.period}</td>
-                            <td className="table-cell-nowrap">
-                              <span
-                                style={{
-                                  fontSize: 11,
-                                  fontWeight: 700,
-                                  color: item.category === 'success' ? '#15803d'
-                                    : item.category === 'error' ? '#b91c1c'
-                                      : item.category === 'active' ? '#1d4ed8'
-                                        : '#475569',
-                                }}
-                              >
-                                {item.badgeLabel}
-                              </span>
-                            </td>
-                            <td className="table-cell-nowrap" style={{ maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 11, color: '#64748b' }} title={item.detail}>
-                              {item.rowCount > 0 ? `${item.rowCount.toLocaleString()} แถว · ` : ''}{item.detail}
+                            <td data-label="ผล" className="is-wide">
+                              {pipeline ? (
+                                <>
+                                  <Pill tone={pipelineTone[pipeline.status]}>{pipelineLabel[pipeline.status]}</Pill>
+                                  {pipeline.message && <small className={pipeline.status === 'error' ? 'is-danger' : undefined}>{pipeline.message}</small>}
+                                </>
+                              ) : file.downloadHref || file.downloadOnclick ? 'พร้อมดาวน์โหลด' : 'ไม่พบลิงก์ดาวน์โหลด'}
                             </td>
                           </tr>
-                        ));
-                      })()}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
+              )}
+            </section>
+          )}
+
+          {eclaimDebugLog.length > 0 && (
+            <div>
+              <button type="button" className="wp-button is-small" aria-expanded={eclaimShowDebug} onClick={() => setEclaimShowDebug((v) => !v)}>
+                {eclaimShowDebug ? 'ซ่อน' : 'แสดง'}ข้อมูลสำหรับผู้ดูแลระบบ ({eclaimDebugLog.length.toLocaleString()} งวด)
+              </button>
+              {eclaimShowDebug && (
+                <div className="rs-debug" style={{ marginTop: 8 }} tabIndex={0} role="region" aria-label="ข้อมูลสำหรับผู้ดูแลระบบ">
+                  {eclaimDebugLog.map((d, i) => (
+                    <div key={i}>
+                      <div>งวด {d.period} · rows={d.rowCount} · {d.url}</div>
+                      {d.title && <div>title: {d.title}</div>}
+                      {d.htmlSnippet && <pre>{d.htmlSnippet.slice(0, 1200)}</pre>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {error && <Notice tone="danger" title={error} />}
+      {successMessage && <Notice tone="success" title={successMessage} />}
+
+      {(importSourceTab === 'manual' || queueItems.length > 0) && (
+        <section className="wp-panel" aria-label="คิวนำเข้า">
+          <div className="ar-panel-head">
+            <div>
+              <h2>คิวนำเข้า</h2>
+              <p>REP {typeSummary.REP.toLocaleString()} · STM {typeSummary.STM.toLocaleString()} · INV {typeSummary.INV.toLocaleString()} · คืบหน้ารวม {overallProgress}%</p>
+            </div>
+            {queueItems.length > 0 && (
+              <div className="wp-actions">
+                <button type="button" className="wp-button" onClick={resetQueue} disabled={importing}>ล้างคิว</button>
+                <button type="button" className="wp-button" onClick={() => setImportModalOpen(true)}>ดูความคืบหน้า ({liveDashboardStats.progressPercent}%)</button>
+                {duplicateItems.length > 0 && (
+                  <button type="button" className="wp-button is-quiet-danger" onClick={() => void handleImport(true)} disabled={importing}>
+                    นำเข้าซ้ำ ({duplicateItems.length.toLocaleString()} ไฟล์)
+                  </button>
+                )}
+                {importButton}
               </div>
+            )}
+          </div>
+
+          {queueItems.length === 0 ? (
+            <div className="wp-empty">ยังไม่มีไฟล์ในคิว กด “เลือกไฟล์” ด้านบนเพื่อเริ่ม</div>
+          ) : (
+            <>
+              <div className="rs-body"><Progress percent={overallProgress} label="ความคืบหน้ารวมของคิว" tone={overallProgress === 100 && errorItems.length === 0 ? 'success' : undefined} /></div>
+              <CountTabs
+                label="กรองคิวนำเข้า"
+                items={[
+                  { key: 'all', label: 'ทั้งหมด', count: queueItems.length },
+                  { key: 'ready', label: 'พร้อมนำเข้า', count: readyItems.length },
+                  { key: 'success', label: 'สำเร็จ', count: successItems.length },
+                  { key: 'duplicate', label: 'เข้าแล้ว', count: duplicateItems.length },
+                  { key: 'error', label: 'ผิดพลาด', count: errorItems.length, tone: errorItems.length > 0 ? 'danger' : 'neutral' },
+                ]}
+                value={queueTableFilter}
+                onChange={setQueueTableFilter}
+              />
+              <div className="wp-listbar">
+                <span>คลิกแถวเพื่อดูตัวอย่างข้อมูลด้านล่าง</span>
+                <div className="wp-actions" role="group" aria-label="เปลี่ยนชนิดทั้งคิว">
+                  เปลี่ยนชนิดทั้งคิวเป็น
+                  {(['REP', 'STM', 'INV'] as const).map((type) => (
+                    <button key={type} type="button" className="wp-button is-small" onClick={() => changeAllQueueImporters(type)} disabled={importing}>{type}</button>
+                  ))}
+                </div>
+              </div>
+              {visibleQueueItems.length === 0 ? (
+                <div className="wp-empty">ไม่มีไฟล์ในหมวดนี้</div>
+              ) : (
+                <div className="wp-table-wrap rs-scroll" tabIndex={0} role="region" aria-label="รายการในคิว">
+                  <table className="wp-table">
+                    <thead>
+                      <tr>
+                        <th>ไฟล์</th>
+                        <th>ชนิด</th>
+                        <th>Sheet</th>
+                        <th className="is-right">แถว</th>
+                        <th>สถานะ</th>
+                        <th>รายละเอียด</th>
+                        <th aria-label="ดูข้อมูล" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleQueueItems.map((item) => {
+                        const itemProgress = item.progress ?? statusPercentMap[item.status];
+                        const running = item.status === 'parsing' || item.status === 'importing';
+                        return (
+                          <tr key={item.id} onClick={() => setActivePreviewId(item.id)} className={`is-clickable ${item.id === activePreview?.id ? 'is-selected' : ''}`}>
+                            <td data-label="ไฟล์">
+                              <div className="rs-file"><button type="button" className="row-open">{item.fileName}</button></div>
+                              {item.relativePath && <small>{item.relativePath}</small>}
+                            </td>
+                            <td data-label="ชนิด" onClick={(event) => event.stopPropagation()}>
+                              <select
+                                value={item.detectedType || ''}
+                                disabled={item.status === 'importing' || item.status === 'success'}
+                                onChange={(event) => changeQueueImporter(item.id, event.target.value as ImportType)}
+                                aria-label={`เลือกชนิดสำหรับ ${item.fileName}`}
+                              >
+                                <option value="" disabled>เลือกชนิด</option>
+                                <option value="REP">REP</option>
+                                <option value="STM">STM</option>
+                                <option value="INV">INV</option>
+                              </select>
+                              {item.importerLabel && <small>แนะนำ: {item.importerLabel}</small>}
+                            </td>
+                            <td data-label="Sheet">{item.sheetName || '-'}{item.isSubfile && <small>ชีตประกอบ</small>}</td>
+                            <td data-label="แถว" className="is-right">{item.rowCount.toLocaleString()}</td>
+                            <td data-label="สถานะ">
+                              <Pill tone={queueTone[item.status]}>{statusLabelMap[item.status]}</Pill>
+                              {running && <Progress percent={itemProgress} label={`ความคืบหน้า ${item.fileName}`} />}
+                            </td>
+                            <td data-label="รายละเอียด" className="is-wide">{item.message || '-'}</td>
+                            <td data-label="" onClick={(event) => event.stopPropagation()}>
+                              <button type="button" className="wp-button is-small" disabled={item.rows.length === 0} onClick={() => openQueueDetail(item)}>ดูข้อมูล</button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      {previewRows.length > 0 && activePreview && (
+        <section className="wp-panel" aria-label="ตัวอย่างข้อมูลก่อนนำเข้า">
+          <div className="ar-panel-head">
+            <div>
+              <h2>ตัวอย่างข้อมูลก่อนนำเข้า</h2>
+              <p>{activePreview.fileName} · {activePreview.detectedType || 'ยังไม่ระบุชนิด'} · {activePreview.sheetName || '-'} · แสดง {Math.min(10, previewRows.length)} จาก {previewRows.length.toLocaleString()} แถว</p>
+            </div>
+            <div className="wp-actions">
+              <button type="button" className="wp-button" onClick={() => openQueueDetail(activePreview)}>ดูข้อมูลทั้งหมด</button>
             </div>
           </div>
-        </div>,
+          <div className="wp-table-wrap rs-raw" tabIndex={0} role="region" aria-label="ตารางตัวอย่างข้อมูล">
+            <table className="wp-table">
+              <thead><tr>{previewHeaders.slice(0, 10).map((header) => <th key={header}>{header}</th>)}</tr></thead>
+              <tbody>
+                {previewRows.slice(0, 10).map((row, index) => (
+                  <tr key={`preview-${index}`}>
+                    {previewHeaders.slice(0, 10).map((header) => <td key={`${header}-${index}`}>{String(row[header] ?? '-')}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      <section className="wp-panel" aria-label="ข้อมูลที่นำเข้าแล้ว">
+        <div className="ar-panel-head">
+          <div>
+            <h2>ข้อมูลที่นำเข้าแล้ว</h2>
+            <p>{loadingBatches ? 'กำลังโหลด...' : `ประวัตินำเข้า ${dataType} ล่าสุด ${batches.length.toLocaleString()} รายการ`}</p>
+          </div>
+          <ArTabs
+            sub
+            label="ชนิดข้อมูลที่นำเข้าแล้ว"
+            items={[{ key: 'REP', label: 'REP' }, { key: 'STM', label: 'STM' }, { key: 'INV', label: 'INV' }]}
+            value={dataType}
+            onChange={setDataType}
+          />
+        </div>
+        {batches.length > 0 ? (
+          <div className="wp-table-wrap">
+            <table className="wp-table">
+              <thead><tr><th>ไฟล์</th><th>ผู้นำเข้า</th><th className="is-right">แถว</th><th>หมายเหตุ</th><th>เวลา</th><th aria-label="ดูข้อมูล" /></tr></thead>
+              <tbody>
+                {batches.map((batch) => (
+                  <tr key={batch.id}>
+                    <td data-label="ไฟล์">
+                      <div className="rs-file">{batch.source_filename}</div>
+                      <small>Sheet: {batch.sheet_name || '-'}{batch.is_subfile ? ' (ชีตประกอบ)' : ''}{batch.replaces_batch_id ? ` · แทน Batch #${batch.replaces_batch_id}` : ''}</small>
+                    </td>
+                    <td data-label="ผู้นำเข้า">{batch.imported_by || '-'}</td>
+                    <td data-label="แถว" className="is-right">{Number(batch.row_count || 0).toLocaleString()}</td>
+                    <td data-label="หมายเหตุ">{batch.notes || '-'}</td>
+                    <td data-label="เวลา" className="is-nowrap">{String(batch.created_at || '-')}</td>
+                    <td data-label=""><button type="button" className="wp-button is-small" aria-label={`ดูข้อมูล ${batch.source_filename}`} onClick={() => void openBatchDetail(batch)}>ดูข้อมูล</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="wp-empty">{loadingBatches ? 'กำลังโหลดประวัตินำเข้า...' : `ยังไม่มีประวัติการนำเข้า ${dataType}`}</div>
+        )}
+
+        <div className="wp-listbar"><strong>ข้อมูล {dataType} ล่าสุดในฐาน</strong><span>{loadingRows ? 'กำลังโหลด...' : `แสดง ${Math.min(50, rows.length).toLocaleString()} จาก ${rows.length.toLocaleString()} แถวที่โหลด`}</span></div>
+        {rows.length > 0 ? (
+          <div className="wp-table-wrap rs-scroll" tabIndex={0} role="region" aria-label={`ข้อมูล ${dataType} ล่าสุด`}>
+            <table className="wp-table">
+              <thead>
+                {isRepType ? (
+                  <tr><th>TRAN_ID</th><th>REP</th><th>HN</th><th>VN / AN</th><th>ชื่อ-สกุล</th><th>ประเภท</th><th className="is-right">ชดเชย</th><th className="is-right">ค่ารักษา</th><th className="is-right">ส่วนต่าง</th></tr>
+                ) : (
+                  <tr><th>Ref</th><th>HN</th><th>VN / AN</th><th className="is-right">จำนวนเงิน</th>{latestHeaders.slice(0, 4).map((header) => <th key={header}>{header}</th>)}</tr>
+                )}
+              </thead>
+              <tbody>
+                {rows.slice(0, 50).map((row) => {
+                  const raw = row.raw_data && typeof row.raw_data === 'object' && !Array.isArray(row.raw_data)
+                    ? row.raw_data as Record<string, unknown>
+                    : {};
+                  if (isRepType) {
+                    return (
+                      <tr key={row.id}>
+                        <td data-label="TRAN_ID" className="wp-number">{row.tran_id || '-'}</td>
+                        <td data-label="REP" className="wp-number">{row.rep_no || '-'}</td>
+                        <td data-label="HN" className="wp-number">{row.hn || '-'}</td>
+                        <td data-label="VN / AN" className="wp-code">{row.vn || row.an || '-'}</td>
+                        <td data-label="ชื่อ-สกุล" className="is-name">{row.patient_name || String(raw['ชื่อ-สกุล'] ?? '-')}</td>
+                        <td data-label="ประเภท">{row.department || '-'}</td>
+                        <td data-label="ชดเชย" className="is-right">{row.compensated != null ? Number(row.compensated).toLocaleString() : '-'}</td>
+                        <td data-label="ค่ารักษา" className="is-right">{row.income != null ? Number(row.income).toLocaleString() : '-'}</td>
+                        <td data-label="ส่วนต่าง" className="is-right">{row.diff != null ? Number(row.diff).toLocaleString() : '-'}</td>
+                      </tr>
+                    );
+                  }
+                  return (
+                    <tr key={row.id}>
+                      <td data-label="Ref" className="wp-number">{row.ref_key || '-'}</td>
+                      <td data-label="HN" className="wp-number">{row.hn || '-'}</td>
+                      <td data-label="VN / AN" className="wp-code">{row.vn || row.an || '-'}</td>
+                      <td data-label="จำนวนเงิน" className="is-right">{row.amount != null ? Number(row.amount).toLocaleString() : '-'}</td>
+                      {latestHeaders.slice(0, 4).map((header) => <td key={`${row.id}-${header}`} data-label={header}>{String(raw[header] ?? '-')}</td>)}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="wp-empty">{loadingRows ? 'กำลังโหลดข้อมูล...' : `ยังไม่มีข้อมูล ${dataType} ในฐาน repstminv`}</div>
+        )}
+      </section>
+
+      {!importModalOpen && (isWorking || liveDashboardStats.totalFiles > 0) && (
+        <button type="button" className={`rs-float ${isWorking ? 'is-working' : errorCount > 0 ? 'is-danger' : ''}`} onClick={() => setImportModalOpen(true)}>
+          {isWorking
+            ? `กำลังนำเข้า ${liveDashboardStats.progressPercent}% (สำเร็จ ${liveDashboardStats.successCount.toLocaleString()})`
+            : errorCount > 0
+              ? `ไม่สมบูรณ์: ผิดพลาด ${errorCount.toLocaleString()} ไฟล์ · สำเร็จ ${liveDashboardStats.successCount.toLocaleString()}`
+              : liveDashboardStats.waitingCount > 0
+                ? `รอดำเนินการ ${liveDashboardStats.waitingCount.toLocaleString()} ไฟล์ · สำเร็จ ${liveDashboardStats.successCount.toLocaleString()}`
+                : `สรุปนำเข้า: สำเร็จ ${liveDashboardStats.successCount.toLocaleString()} · REP ${liveDashboardStats.byType.REP.total.toLocaleString()} · STM ${liveDashboardStats.byType.STM.total.toLocaleString()}`}
+        </button>
+      )}
+
+      {/* หน้านี้ถูกซ่อนแต่ไม่ถูกปิดเมื่อไปเมนูอื่น และแถบมุมบนขวาสั่งเปิดกล่องนี้จากหน้าอื่นได้ จึงต้องวางไว้ที่ body */}
+      {importModalOpen && createPortal(
+        <RsDialog
+          title={isWorking
+            ? 'กำลังดึงและนำเข้าข้อมูล REP / STM'
+            : readyItems.length > 0
+              ? `อ่านไฟล์เสร็จแล้ว พร้อมนำเข้า ${readyItems.length.toLocaleString()} ไฟล์${errorCount > 0 ? ` (อ่านไม่ได้ ${errorCount.toLocaleString()} ไฟล์)` : ''}`
+              : errorCount > 0
+                ? `นำเข้าไม่ครบ ผิดพลาด ${errorCount.toLocaleString()} ไฟล์`
+                : liveDashboardStats.totalFiles === 0
+                  ? 'ยังไม่มีไฟล์ในรอบนี้'
+                  : liveDashboardStats.waitingCount > 0
+                    ? `${liveDashboardStats.successCount > 0 ? `นำเข้าสำเร็จ ${liveDashboardStats.successCount.toLocaleString()} ไฟล์` : 'ค้นหาเสร็จแล้ว'} รอดาวน์โหลด ${liveDashboardStats.waitingCount.toLocaleString()} ไฟล์`
+                    : 'นำเข้าข้อมูล REP / STM เสร็จแล้ว'}
+          subtitle={currentActiveStepLabel
+            || eclaimSearchProgress
+            || (isWorking
+              ? 'กำลังประมวลผลไฟล์และบันทึกเข้าฐานข้อมูล...'
+              : readyItems.length > 0
+                ? 'กด “นำเข้ารายการที่พร้อม” เพื่อบันทึกเข้าฐานข้อมูล ไฟล์ที่อ่านไม่ได้จะถูกข้าม'
+                : errorCount > 0
+                  ? 'รอบนี้ยังไม่ถือว่าสำเร็จ กดลองใหม่ หรือดูสาเหตุในแท็บผิดพลาด'
+                  : `พบทั้งหมด ${liveDashboardStats.totalFiles.toLocaleString()} ไฟล์ เป็นไฟล์ใหม่ ${liveDashboardStats.newFilesCount.toLocaleString()} ไฟล์`)}
+          closeOnBackdrop={!isWorking}
+          closeLabel={isWorking ? 'ย่อหน้าต่าง (ทำงานต่อ)' : 'ปิด'}
+          onClose={() => setImportModalOpen(false)}
+          actions={(
+            <>
+              {!isWorking && readyItems.length > 0 && importButton}
+              {!isWorking && errorCount > 0 && eclaimFiles.length > 0 && (
+                <button type="button" className="wp-button" onClick={() => void handleRetryFailedEclaimDownloads()}>ลองใหม่ ({errorCount.toLocaleString()} ไฟล์ที่ผิดพลาด)</button>
+              )}
+              {(eclaimLoading || eclaimDownloading) && (
+                <button
+                  type="button"
+                  className="wp-button is-danger"
+                  onClick={() => {
+                    eclaimStopSearchRef.current = true;
+                    eclaimDownloadAbortRef.current?.abort();
+                    setEclaimSearchProgress('กำลังหยุดดาวน์โหลดและค้นหา...');
+                  }}
+                >
+                  หยุดการทำงาน
+                </button>
+              )}
+            </>
+          )}
+        >
+          <div>
+            <div className="rs-overall">
+              <span>
+                พบ {liveDashboardStats.totalFiles.toLocaleString()} ไฟล์ · ไฟล์ใหม่ {liveDashboardStats.newFilesCount.toLocaleString()}
+                {eclaimPeriodProgress ? ` · งวด ${eclaimPeriodProgress.period} (${eclaimPeriodProgress.current}/${eclaimPeriodProgress.total})` : ''}
+              </span>
+              <strong>{liveDashboardStats.progressPercent}%</strong>
+            </div>
+            <Progress
+              percent={Math.max(isWorking ? 6 : 0, liveDashboardStats.progressPercent)}
+              label="ความคืบหน้าการนำเข้า"
+              tone={isWorking ? undefined : errorCount > 0 ? 'danger' : liveDashboardStats.waitingCount > 0 ? undefined : 'success'}
+            />
+          </div>
+          {(currentActiveFileLabel || isWorking) && (
+            <Notice
+              title={currentActiveFileLabel || 'กำลังค้นหารายการไฟล์จากหน้าเว็บ สปสช.'}
+              detail={[currentActiveFileType, currentActiveFileFund].filter(Boolean).join(' · ')}
+            />
+          )}
+          {eclaimSmtSyncMessage && <Notice tone={smtSyncTone} title={eclaimSmtSyncMessage} />}
+          <div className="rs-split">
+            {(['REP', 'STM'] as const).map((key) => {
+              const stat = liveDashboardStats.byType[key];
+              const done = stat.success + stat.duplicate + stat.error;
+              return (
+                <div key={key} className="rs-card">
+                  <div><strong>{key === 'REP' ? 'REP (ใบตอบรับ)' : 'STM (Statement)'}</strong><strong>{stat.total.toLocaleString()} ไฟล์</strong></div>
+                  <Progress percent={stat.total > 0 ? Math.round((done / stat.total) * 100) : 0} label={`ความคืบหน้า ${key}`} />
+                  <span>สำเร็จ {stat.success} · กำลังทำ {stat.active} · มีแล้ว {stat.duplicate}{stat.error > 0 && <b className="wp-no"> · ผิดพลาด {stat.error}</b>}</span>
+                </div>
+              );
+            })}
+          </div>
+          <div>
+            <CountTabs
+              label="กรองไฟล์ในรอบนี้"
+              items={[
+                { key: 'all', label: 'ทั้งหมด', count: liveDashboardStats.unifiedItems.length },
+                { key: 'active', label: 'กำลังทำ', count: liveDashboardStats.activeCount, note: `โหลด ${liveDashboardStats.downloadingCount} · นำเข้า ${liveDashboardStats.importingCount}` },
+                { key: 'success', label: 'สำเร็จ', count: liveDashboardStats.successCount, note: `${liveDashboardStats.totalImportedRows.toLocaleString()} แถว` },
+                { key: 'error', label: 'ผิดพลาด', count: errorCount, tone: errorCount > 0 ? 'danger' : 'neutral' },
+                { key: 'duplicate', label: 'มีแล้ว (ข้าม)', count: liveDashboardStats.duplicateCount },
+              ]}
+              value={importModalTab}
+              onChange={setImportModalTab}
+            />
+            {popupRows.length === 0 ? (
+              <div className="wp-empty">{isWorking ? 'กำลังค้นหาและดึงรายการไฟล์...' : 'ไม่มีรายการในหมวดนี้'}</div>
+            ) : (
+              <div className="wp-table-wrap rs-scroll" tabIndex={0} role="region" aria-label="ไฟล์ในรอบนี้">
+                <table className="wp-table">
+                  <thead><tr><th>ชื่อไฟล์</th><th>ประเภท</th><th>กองทุน / Sheet</th><th>งวด</th><th>สถานะ</th><th>รายละเอียด</th></tr></thead>
+                  <tbody>
+                    {popupRows.map((item) => (
+                      <tr key={item.id}>
+                        <td data-label="ชื่อไฟล์"><div className="rs-file">{item.filename}</div></td>
+                        <td data-label="ประเภท"><Pill>{item.type}</Pill></td>
+                        <td data-label="กองทุน / Sheet">{item.fund}</td>
+                        <td data-label="งวด">{item.period}</td>
+                        <td data-label="สถานะ"><Pill tone={categoryTone[item.category]}>{item.badgeLabel}</Pill></td>
+                        <td data-label="รายละเอียด" className="is-wide">{item.rowCount > 0 ? `${item.rowCount.toLocaleString()} แถว · ` : ''}{item.detail}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </RsDialog>,
+        document.body
+      )}
+
+      {eclaimQrModalOpen && eclaimBrowserAlive && !eclaimBrowserReady && createPortal(
+        <RsDialog
+          title="สแกน QR ด้วยแอป ThaID"
+          subtitle={`${eclaimBrowserMessage} (${eclaimBrowserPhase}) เมื่อสแกนสำเร็จ หน้าต่างนี้จะปิดเอง`}
+          closeLabel="ย่อหน้าต่าง"
+          onClose={() => setEclaimQrModalOpen(false)}
+          actions={<button type="button" className="wp-button" onClick={() => void handleThaIdSelect()}>ขอ QR ใหม่</button>}
+        >
+          <div className="rs-qr">
+            {eclaimQrCodeDataUrl ? (
+              <>
+                {eclaimQrTimerText && <Pill tone="warning">หมดเวลาใน {eclaimQrTimerText}</Pill>}
+                <img src={eclaimQrCodeDataUrl} alt="QR Code ThaID" />
+                {eclaimQrRefCode && <span>หมายเลขอ้างอิง <strong>{eclaimQrRefCode}</strong></span>}
+                <span className="rs-note">เปิดแอป ThaID บนมือถือ แล้วสแกน QR ด้านบน รหัสจะเปลี่ยนเองเมื่อครบเวลา</span>
+              </>
+            ) : eclaimScreenshotDataUrl ? (
+              <img className="is-shot" src={eclaimScreenshotDataUrl} alt="หน้าจอ QR Code ThaID ของ e-Claim" />
+            ) : (
+              <span className="rs-note" role="status">กำลังโหลด QR Code จากหน้า e-Claim...</span>
+            )}
+          </div>
+        </RsDialog>,
         document.body
       )}
 
       {detailView ? (
-          <RepStmImportDetail
-            title={detailView.title}
-            subtitle={detailView.subtitle}
-            importerType={detailView.importerType}
-            importerLabel={detailView.importerLabel}
-            headers={detailView.headers}
-            rows={detailView.rows}
-            summaries={detailView.summaries}
-            archiveEntries={detailView.archiveEntries}
-            loading={detailLoading}
-            error={detailError}
-            onClose={() => { setDetailView(null); setDetailError(null); }}
-          />
+        <RepStmImportDetail
+          title={detailView.title}
+          subtitle={detailView.subtitle}
+          importerType={detailView.importerType}
+          importerLabel={detailView.importerLabel}
+          headers={detailView.headers}
+          rows={detailView.rows}
+          summaries={detailView.summaries}
+          archiveEntries={detailView.archiveEntries}
+          loading={detailLoading}
+          error={detailError}
+          onClose={() => { setDetailView(null); setDetailError(null); }}
+        />
       ) : null}
     </div>
   );

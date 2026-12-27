@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ModalDialog } from './ModalDialog';
+import { RsDialog } from './RepStmParts';
+import { Notice, Pager, Pill } from './WorkPage';
 
 interface ArchiveEntry {
   name: string;
@@ -87,100 +88,85 @@ export const RepStmImportDetail: React.FC<RepStmImportDetailProps> = ({
   const visibleHeaders = headers.length > 0 ? headers : Object.keys(rows[0] || {});
 
   return (
-    <ModalDialog className="repstm-detail-backdrop" label="รายละเอียดชุดนำเข้า" onClose={onClose}>
-      <section className="repstm-detail-page">
-        <header className="repstm-detail-header">
-          <div>
-            <div className="repstm-detail-kicker">รายละเอียดชุดนำเข้า</div>
-            <h2>{title}</h2>
-            <p>{subtitle || 'ตรวจข้อมูลต้นทางก่อนนำเข้าและตรวจสอบย้อนหลังได้จากหน้าจอนี้'}</p>
-          </div>
-          <div className="repstm-detail-header-actions">
-            {importerType ? <span className="badge badge-primary">ตัวนำเข้า {importerType}</span> : null}
-            {importerLabel ? <span className="badge badge-info">{importerLabel}</span> : null}
-            <button type="button" className="btn btn-secondary" onClick={onClose}>ปิด</button>
-          </div>
-        </header>
+    <RsDialog
+      title={title}
+      subtitle={subtitle || 'ตรวจข้อมูลต้นทางก่อนนำเข้า และตรวจสอบย้อนหลังได้'}
+      size="wide"
+      onClose={onClose}
+      actions={(
+        <>
+          {importerType && <Pill tone="info">{importerType}</Pill>}
+          {importerLabel && <Pill>{importerLabel}</Pill>}
+        </>
+      )}
+    >
+      {loading && <div className="wp-empty" role="status">กำลังอ่านรายละเอียด...</div>}
+      {error && <Notice tone="danger" title={error} />}
 
-        {loading ? <div className="repstm-detail-state">กำลังอ่านรายละเอียด...</div> : null}
-        {error ? <div className="alert alert-danger"><span>⚠️</span><span>{error}</span></div> : null}
-
-        {!loading && !error && summaries.length > 0 ? (
-          <div className="repstm-detail-summary-grid">
-            {summaries.map((summary, index) => (
-              <article className="repstm-detail-summary-card" key={`${String(summary.entryName || 'summary')}-${index}`}>
-                <div className="repstm-detail-summary-title">
+      {!loading && !error && (
+        <>
+          {summaries.map((summary, index) => (
+            <article className="rs-card" key={`${String(summary.entryName || 'summary')}-${index}`}>
+              <div>
+                <strong>
                   {summary.documentKind === 'summary'
                     ? 'เอกสารสรุป'
                     : summary.documentKind === 'chi-hd-rep' ? 'REP ไต CHI' : 'เอกสารรายละเอียด'}
-                  <small>{String(summary.entryName || '')}</small>
-                </div>
-                <div className="repstm-detail-summary-fields">
-                  {Object.entries(SUMMARY_LABELS).map(([key, label]) => {
-                    const value = summary[key];
-                    if (value == null || value === '') return null;
-                    return (
-                      <div key={key}>
-                        <span>{label}</span>
-                        <strong>{formatSummaryValue(key, value)}</strong>
-                      </div>
-                    );
-                  })}
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : null}
-
-        {!loading && !error && archiveEntries.length > 0 ? (
-          <details className="repstm-detail-archive">
-            <summary>ไฟล์ทั้งหมดใน ZIP ({archiveEntries.length.toLocaleString('th-TH')} ไฟล์)</summary>
-            <div className="repstm-detail-entry-list">
-              {archiveEntries.map((entry) => (
-                <div key={entry.name}>
-                  <span>{entry.name}</span>
-                  <small>{entry.kind} · {Number(entry.size || 0).toLocaleString('th-TH')} bytes</small>
-                </div>
-              ))}
-            </div>
-          </details>
-        ) : null}
-
-        {!loading && !error ? (
-          <div className="repstm-detail-data-card">
-            <div className="repstm-detail-toolbar">
-              <div>
-                <strong>ข้อมูลรายการ</strong>
-                <span>{filteredRows.length.toLocaleString('th-TH')} จาก {rows.length.toLocaleString('th-TH')} แถว</span>
+                </strong>
+                <span>{String(summary.entryName || '')}</span>
               </div>
+              <dl className="rs-facts">
+                {Object.entries(SUMMARY_LABELS).map(([key, label]) => {
+                  const value = summary[key];
+                  if (value == null || value === '') return null;
+                  return <div key={key}><dt>{label}</dt><dd>{formatSummaryValue(key, value)}</dd></div>;
+                })}
+              </dl>
+            </article>
+          ))}
+
+          {archiveEntries.length > 0 && (
+            <details className="wp-details wp-panel">
+              <summary>ไฟล์ทั้งหมดใน ZIP ({archiveEntries.length.toLocaleString('th-TH')} ไฟล์)</summary>
+              <div>
+                {archiveEntries.map((entry) => (
+                  <p className="rs-note" key={entry.name}>{entry.name} · {entry.kind} · {Number(entry.size || 0).toLocaleString('th-TH')} bytes</p>
+                ))}
+              </div>
+            </details>
+          )}
+
+          <section className="wp-panel" aria-label="ข้อมูลรายการ">
+            <div className="wp-toolbar">
               <input
-                className="form-control"
+                type="text"
+                aria-label="ค้นหาในข้อมูลรายการ"
                 value={search}
                 onChange={(event) => { setSearch(event.target.value); setPage(1); }}
                 placeholder="ค้นหา HN, ชื่อ, เลขเอกสาร หรือจำนวนเงิน"
               />
+              <span className="rs-note">{filteredRows.length.toLocaleString('th-TH')} จาก {rows.length.toLocaleString('th-TH')} แถว</span>
             </div>
-            <div className="repstm-detail-table-wrap">
-              <table className="data-table repstm-detail-table">
-                <thead><tr>{visibleHeaders.map((header) => <th key={header}>{header}</th>)}</tr></thead>
-                <tbody>
-                  {visibleRows.map((row, index) => (
-                    <tr key={`${String(row.id || row['ลำดับ'] || index)}-${index}`}>
-                      {visibleHeaders.map((header) => <td key={`${header}-${index}`}>{String(row[header] ?? '-')}</td>)}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {visibleRows.length === 0 ? <div className="repstm-detail-empty">ไม่พบข้อมูลตามคำค้น</div> : null}
-            </div>
-            <div className="repstm-detail-pagination">
-              <button className="btn btn-secondary" type="button" disabled={currentPage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>ก่อนหน้า</button>
-              <span>หน้า {currentPage.toLocaleString('th-TH')} / {pageCount.toLocaleString('th-TH')}</span>
-              <button className="btn btn-secondary" type="button" disabled={currentPage >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))}>ถัดไป</button>
-            </div>
-          </div>
-        ) : null}
-      </section>
-    </ModalDialog>
+            {visibleRows.length === 0 ? (
+              <div className="wp-empty">ไม่พบข้อมูลตามคำค้น</div>
+            ) : (
+              <div className="wp-table-wrap rs-scroll rs-raw" tabIndex={0} role="region" aria-label="ตารางข้อมูลรายการ">
+                <table className="wp-table">
+                  <thead><tr>{visibleHeaders.map((header) => <th key={header}>{header}</th>)}</tr></thead>
+                  <tbody>
+                    {visibleRows.map((row, index) => (
+                      <tr key={`${String(row.id || row['ลำดับ'] || index)}-${index}`}>
+                        {visibleHeaders.map((header) => <td key={`${header}-${index}`}>{String(row[header] ?? '-')}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <Pager page={currentPage - 1} pageCount={pageCount} setPage={(next) => setPage(next + 1)} />
+          </section>
+        </>
+      )}
+    </RsDialog>
   );
 };

@@ -22,7 +22,7 @@
 }
 
 .nav-global-eclaim-pill.is-running {
-  background: #0284c7;
+  background: #0369a1;
   border-color: #38bdf8;
   color: #ffffff;
   box-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
@@ -30,7 +30,7 @@
 }
 
 .nav-global-eclaim-pill.is-completed {
-  background: #059669;
+  background: #047857;
   border-color: #34d399;
   color: #ffffff;
 }

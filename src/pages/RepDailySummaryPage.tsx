@@ -1,5 +1,5 @@
 import { bangkokDate, bangkokMonthRange } from '../utils/dateUtils';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   fetchRepDailyVisitDetail,
@@ -11,6 +11,9 @@ import {
   type RepDailyVisitDetail,
   type RepDailyVisitRow,
 } from '../services/hosxpService';
+import { Metric, Metrics } from '../components/ArPage';
+import { RsDialog, SourceTable } from '../components/RepStmParts';
+import { DateRangePicker, Field, Filters, Notice, Pill, WorkHead } from '../components/WorkPage';
 
 const todayIso = () => bangkokDate();
 
@@ -45,71 +48,6 @@ const uucRate = (summary: RepDailySummary | null) => {
   if (total === 0) return 0;
   return Math.round((toNumber(summary?.uuc1_visits) / total) * 100);
 };
-
-const StatCard = ({
-  label,
-  value,
-  sub,
-  tone = 'blue',
-}: {
-  label: string;
-  value: string | number;
-  sub?: string;
-  tone?: 'blue' | 'green' | 'amber' | 'red' | 'purple';
-}) => (
-  <div className={`uuc1-stat uuc1-stat--${tone}`}>
-    <div className="uuc1-stat__label">{label}</div>
-    <div className="uuc1-stat__value">{value}</div>
-    {sub && <div className="uuc1-stat__sub">{sub}</div>}
-  </div>
-);
-
-const ReportCard = ({ report }: { report: RepDailyRecommendedReport }) => (
-  <div className="card" style={{ minHeight: 112 }}>
-    <div className="card-body">
-      <div style={{ fontWeight: 800, color: '#1d4ed8', marginBottom: 6 }}>{report.title}</div>
-      <div style={{ color: 'var(--text-muted)', fontSize: '0.86rem', lineHeight: 1.55 }}>{report.description}</div>
-    </div>
-  </div>
-);
-
-const DetailTable = ({
-  title,
-  rows,
-  columns,
-}: {
-  title: string;
-  rows: Record<string, unknown>[];
-  columns: Array<[string, string]>;
-}) => (
-  <section className="card" style={{ overflow: 'hidden' }}>
-    <div className="card-header">
-      <div className="workflow-table-title">{title}</div>
-      <span className="badge badge-info">{rows.length.toLocaleString('th-TH')}</span>
-    </div>
-    <div className="modal-table-wrap" style={{ maxHeight: 260 }}>
-      <table className="data-table long-id-table">
-        <thead>
-          <tr>
-            {columns.map(([, label]) => <th key={label}>{label}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr key={`${title}:${index}`}>
-              {columns.map(([key]) => (
-                <td key={key}>{textValue(row[key])}</td>
-              ))}
-            </tr>
-          ))}
-          {rows.length === 0 && (
-            <tr><td colSpan={columns.length} className="empty-cell">ไม่มีข้อมูล</td></tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  </section>
-);
 
 export const RepDailySummaryPage = () => {
   const [startDate, setStartDate] = useState(firstOfMonth());
@@ -179,6 +117,12 @@ export const RepDailySummaryPage = () => {
     }
   };
 
+  const visitsRef = useRef<HTMLElement>(null);
+  // รายการ Visit อยู่ใต้ตารางรายวัน จึงเลื่อนไปให้เห็นเมื่อเลือกวันที่
+  useEffect(() => {
+    if (selectedDate) visitsRef.current?.scrollIntoView({ block: 'start' });
+  }, [selectedDate]);
+
   const openVisitDetail = async (visit: RepDailyVisitRow) => {
     setDetail(null);
     setDetailError('');
@@ -229,335 +173,205 @@ export const RepDailySummaryPage = () => {
     XLSX.writeFile(workbook, `rep_daily_summary_${startDate}_${endDate}.xlsx`);
   };
 
-  return (
-    <div className="workflow-page">
-      <section className="workflow-hero uuc1-hero">
-        <div>
-          <h1 className="page-title workflow-hero__title">📊 สรุป REP/STM รายวัน</h1>
-          <p className="page-subtitle">
-            สรุปยอด visit รายวันโดยใช้ข้อมูล REP ที่นำเข้าแล้วเป็นตัวบอกว่า visit ไหนพบ REP แล้ว
-            และต่อยอดด้วย STM เพื่อดู visit ที่ได้รับ statement, ยอดรับจริง และเคส STM จ่าย 0
-          </p>
-        </div>
-        <div className="workflow-hero__meta">
-          <span className="workflow-badge">REP ล่าสุด {formatDateTime(summary?.latest_rep_import_at)}</span>
-          <span className="workflow-badge">STM ล่าสุด {formatDateTime(summary?.latest_stm_import_at)}</span>
-          <span className="workflow-badge">พบ REP {uucRate(summary)}%</span>
-        </div>
-      </section>
+  const closeVisits = () => {
+    setSelectedDate('');
+    setDailyVisits([]);
+    setDailyVisitSummary(null);
+  };
 
-      <section className="workflow-panel uuc1-filter-panel">
-        <div className="workflow-filter-grid uuc1-filter-grid">
-          <div className="form-group">
-            <label className="form-label">วันที่เริ่มต้น</label>
-            <input className="form-control" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} />
+  return (
+    <div className="wp ar-page">
+      <WorkHead title="สรุป REP / STM รายวัน" subtitle={`REP ล่าสุด ${formatDateTime(summary?.latest_rep_import_at)} · STM ล่าสุด ${formatDateTime(summary?.latest_stm_import_at)}`}>
+        <button type="button" className="wp-button" onClick={handleExport} disabled={rows.length === 0}>ส่งออก Excel</button>
+      </WorkHead>
+
+      <section className="wp-panel" aria-label="เงื่อนไข">
+        <div className="wp-toolbar">
+          <DateRangePicker startDate={startDate} endDate={endDate} onChange={(range) => { setStartDate(range.startDate); setEndDate(range.endDate); }} />
+          <div className="wp-actions">
+            <button type="button" className="wp-button is-primary" onClick={() => void loadData()} disabled={loading}>{loading ? 'กำลังโหลด...' : 'โหลดข้อมูล'}</button>
           </div>
-          <div className="form-group">
-            <label className="form-label">วันที่สิ้นสุด</label>
-            <input className="form-control" type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} />
-          </div>
-          <div className="form-group">
-            <label className="form-label">ประเภทผู้ป่วย</label>
-            <select className="form-control" value={patientType} onChange={(event) => setPatientType(event.target.value)}>
+        </div>
+        <Filters activeCount={claimStatus === 'ALL' ? 0 : 1}>
+          <Field label="ประเภทผู้ป่วย">
+            <select value={patientType} onChange={(event) => setPatientType(event.target.value)}>
               <option value="ALL">ทั้งหมด</option>
               <option value="OPD">ผู้ป่วยนอก</option>
               <option value="IPD">ผู้ป่วยใน</option>
             </select>
-          </div>
-          <div className="form-group">
-            <label className="form-label">สถานะ REP</label>
-            <select className="form-control" value={claimStatus} onChange={(event) => setClaimStatus(event.target.value)}>
+          </Field>
+          <Field label="สถานะ REP">
+            <select value={claimStatus} onChange={(event) => setClaimStatus(event.target.value)}>
               <option value="ALL">ทั้งหมด</option>
-              <option value="UUC1">เฉพาะ UUC1 / พบ REP</option>
-              <option value="UUC2">เฉพาะ UUC2 / ยังไม่พบ REP</option>
+              <option value="UUC1">พบ REP แล้ว (UUC1)</option>
+              <option value="UUC2">ยังไม่พบ REP (UUC2)</option>
             </select>
-          </div>
-          <div className="workflow-filter-actions uuc1-actions">
-            <button className="btn btn-primary" onClick={() => void loadData()} disabled={loading}>
-              {loading ? 'กำลังโหลด...' : 'โหลดข้อมูล'}
-            </button>
-            <button className="btn btn-secondary" onClick={handleExport} disabled={rows.length === 0}>
-              ส่งออก Excel
-            </button>
-          </div>
-        </div>
-        {error && <div className="alert alert-error" style={{ marginTop: 12 }}>{error}</div>}
+          </Field>
+        </Filters>
       </section>
 
-      <section className="uuc1-summary-grid">
-        <StatCard label="Visit ทั้งหมด" value={formatCount(summary?.total_visits)} sub={`${formatCount(summary?.opd_visits)} OPD / ${formatCount(summary?.ipd_visits)} IPD`} tone="blue" />
-        <StatCard label="UUC1 พบ REP" value={formatCount(summary?.uuc1_visits)} sub={`คิดเป็น ${uucRate(summary)}% ของ visit`} tone="green" />
-        <StatCard label="UUC2/ยังไม่พบ REP" value={formatCount(summary?.uuc2_visits)} sub={`${formatCount(summary?.opd_uuc2)} OPD / ${formatCount(summary?.ipd_uuc2)} IPD`} tone="amber" />
-        <StatCard label="C/Deny จาก REP" value={formatCount(summary?.rep_error_cases)} sub={`${formatCount(summary?.rep_clean_cases)} เคสปกติ`} tone="red" />
-        <StatCard label="ยอด REP รวม" value={formatMoney(summary?.total_rep_amount)} sub={`${formatCount(summary?.rep_records)} records`} tone="purple" />
-        <StatCard label="พบ STM" value={formatCount(summary?.stm_visits)} sub={`รอ STM ${formatCount(summary?.pending_stm_visits)} visit`} tone="green" />
-        <StatCard label="STM จ่าย 0" value={formatCount(summary?.stm_zero_cases)} sub={`ยอดรับ ${formatMoney(summary?.stm_paid_amount)} บาท`} tone="red" />
-      </section>
+      {error && <Notice tone="danger" title={error} />}
 
-      {reports.length > 0 && (
-        <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 18 }}>
-          {reports.map((report) => <ReportCard key={report.key} report={report} />)}
-        </section>
-      )}
+      <Metrics>
+        <Metric label="Visit ทั้งหมด" value={formatCount(summary?.total_visits)} note={`OPD ${formatCount(summary?.opd_visits)} · IPD ${formatCount(summary?.ipd_visits)}`} />
+        <Metric label="พบ REP (UUC1)" value={formatCount(summary?.uuc1_visits)} note={`${uucRate(summary)}% ของ Visit`} />
+        <Metric label="ยังไม่พบ REP (UUC2)" value={formatCount(summary?.uuc2_visits)} note={`OPD ${formatCount(summary?.opd_uuc2)} · IPD ${formatCount(summary?.ipd_uuc2)}`} tone={toNumber(summary?.uuc2_visits) > 0 ? 'warning' : 'neutral'} />
+        <Metric label="REP ติด C / Deny" value={formatCount(summary?.rep_error_cases)} note={`ปกติ ${formatCount(summary?.rep_clean_cases)}`} tone={toNumber(summary?.rep_error_cases) > 0 ? 'danger' : 'neutral'} />
+        <Metric label="ยอด REP" value={formatMoney(summary?.total_rep_amount)} unit="บาท" note={`${formatCount(summary?.rep_records)} รายการ`} />
+        <Metric label="พบ STM" value={formatCount(summary?.stm_visits)} note={`รอ STM ${formatCount(summary?.pending_stm_visits)} Visit`} />
+        <Metric label="ยอดรับ STM" value={formatMoney(summary?.stm_paid_amount)} unit="บาท" />
+        <Metric label="STM จ่าย 0" value={formatCount(summary?.stm_zero_cases)} tone={toNumber(summary?.stm_zero_cases) > 0 ? 'danger' : 'neutral'} />
+      </Metrics>
 
-      <section className="card workflow-table-card uuc1-table-card">
-        <div className="card-header">
+      <section className="wp-panel" aria-label="สรุปรายวัน">
+        <div className="ar-panel-head">
           <div>
-            <div className="workflow-table-title">ยอดส่งเบิกรายวันจาก REP/STM</div>
-            <div style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-              อิงวันที่รับบริการ/จำหน่ายจาก HOSxP แล้วตรวจว่ามี REP/STM ตรง VN/AN หรือ transaction จาก REP หรือไม่
-            </div>
+            <h2>สรุปรายวัน {rows.length.toLocaleString('th-TH')} วัน</h2>
+            <p>ยึดวันที่รับบริการหรือจำหน่ายจาก HOSxP แล้วตรวจว่ามี REP / STM ที่ตรงกับ VN / AN หรือไม่ คลิกวันที่เพื่อดูราย Visit</p>
           </div>
-          <span className="badge badge-info">{loading ? 'กำลังโหลด...' : `${rows.length.toLocaleString('th-TH')} วัน`}</span>
         </div>
-        <div className="modal-table-wrap uuc1-table-wrap">
-          <table className="data-table long-id-table uuc1-table">
-            <thead>
-              <tr>
-                <th>วันที่</th>
-                <th className="text-right">ทั้งหมด</th>
-                <th className="text-right">OPD</th>
-                <th className="text-right">IPD</th>
-                <th className="text-right">UUC1 พบ REP</th>
-                <th className="text-right">UUC2/ยังไม่พบ REP</th>
-                <th className="text-right">OPD UUC1/UUC2</th>
-                <th className="text-right">IPD UUC1/UUC2</th>
-                <th className="text-right">REP Record</th>
-                <th className="text-right">C/Deny</th>
-                <th className="text-right">ยอด REP</th>
-                <th className="text-right">STM พบ/รอ</th>
-                <th className="text-right">STM จ่าย 0</th>
-                <th className="text-right">ยอดรับ STM</th>
-                <th>STM ล่าสุด</th>
-                <th>REP ล่าสุด</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.claim_date}>
-                  <td className="table-cell-nowrap">
-                    <button
-                      className="btn btn-sm btn-secondary"
-                      onClick={() => void openDate(row.claim_date)}
-                      style={{ padding: '4px 10px', fontSize: '0.78rem' }}
-                    >
-                      {row.claim_date}
-                    </button>
-                  </td>
-                  <td className="text-right">{formatCount(row.total_visits)}</td>
-                  <td className="text-right">{formatCount(row.opd_visits)}</td>
-                  <td className="text-right">{formatCount(row.ipd_visits)}</td>
-                  <td className="text-right uuc1-money uuc1-money--ok">{formatCount(row.uuc1_visits)}</td>
-                  <td className="text-right uuc1-money uuc1-money--bad">{formatCount(row.uuc2_visits)}</td>
-                  <td className="text-right">{formatCount(row.opd_uuc1)} / {formatCount(row.opd_uuc2)}</td>
-                  <td className="text-right">{formatCount(row.ipd_uuc1)} / {formatCount(row.ipd_uuc2)}</td>
-                  <td className="text-right">{formatCount(row.rep_records)}</td>
-                  <td className="text-right">{formatCount(row.rep_error_cases)}</td>
-                  <td className="text-right uuc1-money">{formatMoney(row.rep_amount)}</td>
-                  <td className="text-right">{formatCount(row.stm_visits)} / {formatCount(row.pending_stm_visits)}</td>
-                  <td className="text-right uuc1-money uuc1-money--bad">{formatCount(row.stm_zero_cases)}</td>
-                  <td className="text-right uuc1-money">{formatMoney(row.stm_paid_amount)}</td>
-                  <td>
-                    <div>{row.latest_stm_statement_no || '-'}</div>
-                    <small>นำเข้า {formatDateTime(row.latest_stm_import_at)}</small>
-                  </td>
-                  <td>
-                    <div>{formatDateTime(row.latest_rep_senddate)}</div>
-                    <small>นำเข้า {formatDateTime(row.latest_rep_import_at)}</small>
-                  </td>
-                </tr>
-              ))}
-              {rows.length === 0 && !loading && (
-                <tr><td colSpan={16} className="empty-cell">ไม่พบข้อมูลตามช่วงวันที่ที่เลือก</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {selectedDate && (
-        <section className="card workflow-table-card uuc1-table-card" style={{ marginTop: 18 }}>
-          <div className="card-header">
-            <div>
-              <div className="workflow-table-title">Visit วันที่ {selectedDate}</div>
-              <div style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                คลิก VN/AN เพื่อดูรายละเอียดใบสั่งยา, diagnosis, ICD9/ICD10, CC, lab, REP และ STM
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              {dailyVisitSummary && (
-                <>
-                  <span className="badge badge-info">{formatCount(dailyVisitSummary.total)} visit</span>
-                  <span className="badge badge-success">REP {formatCount(dailyVisitSummary.rep)}</span>
-                  <span className="badge badge-success">STM {formatCount(dailyVisitSummary.stm)}</span>
-                  <span className="badge badge-warning">รอ STM {formatCount(dailyVisitSummary.pending_stm)}</span>
-                </>
-              )}
-              <button className="btn btn-secondary" onClick={() => {
-                setSelectedDate('');
-                setDailyVisits([]);
-                setDailyVisitSummary(null);
-              }}>
-                ปิดรายการ
-              </button>
-            </div>
-          </div>
-          {visitError && <div className="alert alert-error" style={{ margin: 12 }}>{visitError}</div>}
-          <div className="modal-table-wrap uuc1-table-wrap">
-            <table className="data-table long-id-table uuc1-table">
+        {rows.length === 0 ? (
+          <div className="wp-empty" role="status">{loading ? 'กำลังโหลดข้อมูล...' : 'ไม่พบข้อมูลตามช่วงวันที่ที่เลือก'}</div>
+        ) : (
+          <div className="wp-table-wrap">
+            <table className="wp-table">
               <thead>
                 <tr>
-                  <th>ประเภท</th>
-                  <th>VN/AN</th>
-                  <th>HN</th>
-                  <th>ผู้ป่วย</th>
-                  <th>สิทธิ์</th>
-                  <th>แผนก/คลินิก</th>
-                  <th className="text-right">ยอดตั้ง</th>
-                  <th className="text-right">REP</th>
-                  <th className="text-right">STM รับ</th>
-                  <th>สถานะ</th>
+                  <th>วันที่</th>
+                  <th className="is-right">Visit</th>
+                  <th className="is-right">พบ REP</th>
+                  <th className="is-right">ยังไม่พบ REP</th>
+                  <th className="is-right">รายการ REP</th>
+                  <th className="is-right">ยอด REP</th>
+                  <th className="is-right">พบ STM</th>
+                  <th className="is-right">STM จ่าย 0</th>
+                  <th className="is-right">ยอดรับ STM</th>
+                  <th>REP ล่าสุด</th>
+                  <th>STM ล่าสุด</th>
                 </tr>
               </thead>
               <tbody>
-                {dailyVisits.map((visit) => (
-                  <tr key={`${visit.patient_type}:${visit.visit_code}`}>
-                    <td>
-                      <span className={`badge ${visit.patient_type === 'IPD' ? 'badge-info' : 'badge-success'}`}>
-                        {visit.patient_type}
-                      </span>
-                    </td>
-                    <td>
-                      <button
-                        className="btn btn-sm btn-secondary"
-                        onClick={() => void openVisitDetail(visit)}
-                        style={{ padding: '4px 10px', fontFamily: 'monospace' }}
-                      >
-                        {visit.visit_code}
-                      </button>
-                    </td>
-                    <td style={{ fontFamily: 'monospace' }}>{visit.hn || '-'}</td>
-                    <td>
-                      <div style={{ fontWeight: 700 }}>{visit.patient_name || '-'}</div>
-                      <small>{visit.cid || '-'} · {visit.age || '-'}</small>
-                    </td>
-                    <td>
-                      <div>{visit.pttype_name || '-'}</div>
-                      <small>{visit.pttype || '-'}</small>
-                    </td>
-                    <td>
-                      <div>{visit.department || '-'}</div>
-                      <small>{visit.clinic || '-'}</small>
-                    </td>
-                    <td className="text-right uuc1-money">{formatMoney(visit.claimable_amount)}</td>
-                    <td className="text-right">{moneyOrDash(visit.rep_amount)}</td>
-                    <td className="text-right">{moneyOrDash(visit.stm_paid_amount)}</td>
-                    <td>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <span className={`badge ${visit.has_rep ? 'badge-success' : 'badge-warning'}`}>{visit.has_rep ? 'พบ REP' : 'ยังไม่พบ REP'}</span>
-                        <span className={`badge ${visit.has_stm ? 'badge-success' : 'badge-warning'}`}>{visit.has_stm ? 'พบ STM' : 'รอ STM'}</span>
-                        {visit.rep_issue && <span className="badge badge-danger">C/Deny</span>}
-                        {visit.stm_zero && <span className="badge badge-danger">STM 0</span>}
-                      </div>
-                    </td>
+                {rows.map((row) => (
+                  <tr key={row.claim_date} className={row.claim_date === selectedDate ? 'is-selected' : ''}>
+                    <td data-label="วันที่" className="is-nowrap"><button type="button" className="wp-link" onClick={() => void openDate(row.claim_date)}>{row.claim_date}</button></td>
+                    <td data-label="Visit" className="is-right">{formatCount(row.total_visits)}<small>OPD {formatCount(row.opd_visits)} · IPD {formatCount(row.ipd_visits)}</small></td>
+                    <td data-label="พบ REP" className="is-right">{formatCount(row.uuc1_visits)}<small>OPD {formatCount(row.opd_uuc1)} · IPD {formatCount(row.ipd_uuc1)}</small></td>
+                    <td data-label="ยังไม่พบ REP" className="is-right"><span className={toNumber(row.uuc2_visits) > 0 ? 'wp-no' : undefined}>{formatCount(row.uuc2_visits)}</span><small>OPD {formatCount(row.opd_uuc2)} · IPD {formatCount(row.ipd_uuc2)}</small></td>
+                    <td data-label="รายการ REP" className="is-right">{formatCount(row.rep_records)}{toNumber(row.rep_error_cases) > 0 && <small className="is-danger">C / Deny {formatCount(row.rep_error_cases)}</small>}</td>
+                    <td data-label="ยอด REP" className="is-right">{formatMoney(row.rep_amount)}</td>
+                    <td data-label="พบ STM" className="is-right">{formatCount(row.stm_visits)}<small>รอ {formatCount(row.pending_stm_visits)}</small></td>
+                    <td data-label="STM จ่าย 0" className="is-right"><span className={toNumber(row.stm_zero_cases) > 0 ? 'wp-no' : undefined}>{formatCount(row.stm_zero_cases)}</span></td>
+                    <td data-label="ยอดรับ STM" className="is-right">{formatMoney(row.stm_paid_amount)}</td>
+                    <td data-label="REP ล่าสุด">{formatDateTime(row.latest_rep_senddate)}<small>นำเข้า {formatDateTime(row.latest_rep_import_at)}</small></td>
+                    <td data-label="STM ล่าสุด">{row.latest_stm_statement_no || '-'}<small>นำเข้า {formatDateTime(row.latest_stm_import_at)}</small></td>
                   </tr>
                 ))}
-                {dailyVisits.length === 0 && !visitLoading && (
-                  <tr><td colSpan={10} className="empty-cell">ไม่พบ visit ในวันที่เลือก</td></tr>
-                )}
-                {visitLoading && (
-                  <tr><td colSpan={10} className="empty-cell">กำลังโหลดรายการ visit...</td></tr>
-                )}
               </tbody>
             </table>
           </div>
+        )}
+      </section>
+
+      {selectedDate && (
+        <section ref={visitsRef} className="wp-panel rs-anchor" aria-label={`Visit วันที่ ${selectedDate}`}>
+          <div className="ar-panel-head">
+            <div>
+              <h2>Visit วันที่ {selectedDate}</h2>
+              <p>
+                {dailyVisitSummary
+                  ? `${formatCount(dailyVisitSummary.total)} Visit · พบ REP ${formatCount(dailyVisitSummary.rep)} · พบ STM ${formatCount(dailyVisitSummary.stm)} · รอ STM ${formatCount(dailyVisitSummary.pending_stm)}`
+                  : 'คลิก VN / AN เพื่อดูวินิจฉัย หัตถการ แล็บ ค่าใช้จ่าย REP และ STM'}
+              </p>
+            </div>
+            <div className="wp-actions"><button type="button" className="wp-button" onClick={closeVisits}>ปิดรายการ</button></div>
+          </div>
+          {visitError && <div className="rs-body"><Notice tone="danger" title={visitError} /></div>}
+          {dailyVisits.length === 0 ? (
+            <div className="wp-empty" role="status">{visitLoading ? 'กำลังโหลดรายการ Visit...' : 'ไม่พบ Visit ในวันที่เลือก'}</div>
+          ) : (
+            <div className="wp-table-wrap">
+              <table className="wp-table">
+                <thead>
+                  <tr>
+                    <th>VN / AN</th>
+                    <th>ผู้ป่วย</th>
+                    <th>สิทธิ</th>
+                    <th>แผนก / คลินิก</th>
+                    <th className="is-right">ยอดตั้ง</th>
+                    <th className="is-right">REP</th>
+                    <th className="is-right">รับ STM</th>
+                    <th>สถานะ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dailyVisits.map((visit) => (
+                    <tr key={`${visit.patient_type}:${visit.visit_code}`}>
+                      <td data-label="VN / AN" className="is-nowrap"><button type="button" className="wp-link" onClick={() => void openVisitDetail(visit)}>{visit.visit_code}</button><small>{visit.patient_type}</small></td>
+                      <td data-label="ผู้ป่วย" className="is-name">{visit.patient_name || '-'}<small>HN {visit.hn || '-'} · {visit.age || '-'}</small><small>{visit.cid || '-'}</small></td>
+                      <td data-label="สิทธิ">{visit.pttype_name || '-'}<small>{visit.pttype || '-'}</small></td>
+                      <td data-label="แผนก / คลินิก">{visit.department || '-'}<small>{visit.clinic || '-'}</small></td>
+                      <td data-label="ยอดตั้ง" className="is-right">{formatMoney(visit.claimable_amount)}</td>
+                      <td data-label="REP" className="is-right">{moneyOrDash(visit.rep_amount)}</td>
+                      <td data-label="รับ STM" className="is-right">{moneyOrDash(visit.stm_paid_amount)}</td>
+                      <td data-label="สถานะ">
+                        <div className="rs-pills">
+                          <Pill tone={visit.has_rep ? 'success' : 'warning'}>{visit.has_rep ? 'พบ REP' : 'ยังไม่พบ REP'}</Pill>
+                          <Pill tone={visit.has_stm ? 'success' : 'warning'}>{visit.has_stm ? 'พบ STM' : 'รอ STM'}</Pill>
+                          {visit.rep_issue && <Pill tone="danger">C / Deny</Pill>}
+                          {visit.stm_zero && <Pill tone="danger">STM 0</Pill>}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       )}
 
+      {reports.length > 0 && (
+        <details className="wp-panel wp-details">
+          <summary>รายงานที่ใช้ต่อจากหน้านี้ ({reports.length.toLocaleString('th-TH')})</summary>
+          <div>
+            <dl className="rs-facts">{reports.map((report) => <div key={report.key}><dd>{report.title}</dd><dt>{report.description}</dt></div>)}</dl>
+          </div>
+        </details>
+      )}
+
       {(detailLoading || detailError || detail) && (
-        <div className="modal-backdrop" onClick={() => {
-          if (!detailLoading) {
+        <RsDialog
+          title={detail ? `${detail.patient_type} ${detail.visit_code}` : 'รายละเอียด Visit'}
+          subtitle={detail ? textValue(detail.patient?.patient_name) : undefined}
+          size="wide"
+          closeDisabled={detailLoading}
+          onClose={() => {
             setDetail(null);
             setDetailError('');
-          }
-        }}>
-          <div className="modal-content" style={{ maxWidth: 1180, width: '94vw', maxHeight: '88vh', overflow: 'auto' }} onClick={(event) => event.stopPropagation()}>
-            <div className="modal-header">
-              <div>
-                <h3 style={{ margin: 0 }}>รายละเอียด visit</h3>
-                <small>{detail?.patient_type || ''} {detail?.visit_code || ''}</small>
+          }}
+        >
+          {detailLoading && <div className="wp-empty rs-flat" role="status">กำลังโหลดรายละเอียด...</div>}
+          {detailError && <Notice tone="danger" title={detailError} />}
+          {detail && !detailLoading && (
+            <>
+              <dl className="rs-facts">
+                <div><dt>HN / เลขบัตรประชาชน</dt><dd>{textValue(detail.patient?.hn)} / {textValue(detail.patient?.cid)}</dd></div>
+                <div><dt>สิทธิ</dt><dd>{textValue(detail.patient?.pttype_name)}</dd></div>
+                <div><dt>แผนก</dt><dd>{textValue(detail.patient?.department)}</dd></div>
+                <div><dt>คลินิก</dt><dd>{textValue(detail.patient?.clinic)}</dd></div>
+                <div><dt>อาการสำคัญ (CC)</dt><dd>{textValue(detail.patient?.cc)}</dd></div>
+              </dl>
+              <div className="rs-split">
+                <SourceTable title="REP" rows={detail.rep} columns={[['rep_no', 'REP'], ['tran_id', 'Tran ID'], ['compensated', 'ชดเชย', true], ['errorcode', 'Error'], ['verifycode', 'Verify']]} />
+                <SourceTable title="STM / INV" rows={detail.stm} columns={[['data_type', 'ชนิด'], ['statement_no', 'STM'], ['paid_amount', 'ยอดรับ', true], ['errorcode', 'Error'], ['verifycode', 'Verify']]} />
+                <SourceTable title="วินิจฉัย (ICD-10)" rows={detail.diagnoses} columns={[['diagtype', 'ชนิด'], ['icd10', 'ICD10'], ['code_name', 'ชื่อโรค']]} />
+                <SourceTable title="หัตถการ (ICD-9)" rows={detail.procedures} columns={[['icd9', 'ICD9'], ['code_name', 'ชื่อหัตถการ'], ['source', 'แหล่ง']]} />
               </div>
-              <button className="btn btn-secondary" onClick={() => {
-                setDetail(null);
-                setDetailError('');
-              }} disabled={detailLoading}>
-                ปิด
-              </button>
-            </div>
-
-            {detailLoading && <div className="empty-cell">กำลังโหลดรายละเอียด...</div>}
-            {detailError && <div className="alert alert-error">{detailError}</div>}
-            {detail && !detailLoading && (
-              <div style={{ display: 'grid', gap: 14 }}>
-                <section className="workflow-panel" style={{ padding: 14 }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-                    <div><strong>ผู้ป่วย</strong><br />{textValue(detail.patient?.patient_name)}</div>
-                    <div><strong>HN/CID</strong><br />{textValue(detail.patient?.hn)} / {textValue(detail.patient?.cid)}</div>
-                    <div><strong>สิทธิ์</strong><br />{textValue(detail.patient?.pttype_name)}</div>
-                    <div><strong>แผนก</strong><br />{textValue(detail.patient?.department)}</div>
-                    <div><strong>คลินิก</strong><br />{textValue(detail.patient?.clinic)}</div>
-                    <div><strong>CC</strong><br />{textValue(detail.patient?.cc)}</div>
-                  </div>
-                </section>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14 }}>
-                  <DetailTable title="Diagnosis ICD10" rows={detail.diagnoses} columns={[
-                    ['diagtype', 'Type'],
-                    ['icd10', 'ICD10'],
-                    ['code_name', 'ชื่อโรค'],
-                  ]} />
-                  <DetailTable title="Procedure ICD9" rows={detail.procedures} columns={[
-                    ['icd9', 'ICD9'],
-                    ['code_name', 'ชื่อหัตถการ'],
-                    ['source', 'แหล่ง'],
-                  ]} />
-                  <DetailTable title="Lab" rows={detail.labs} columns={[
-                    ['order_date', 'วันที่'],
-                    ['lab_items_name', 'รายการ'],
-                    ['lab_order_result', 'ผล'],
-                    ['lab_items_normal_value', 'ค่าปกติ'],
-                  ]} />
-                  <DetailTable title="REP" rows={detail.rep} columns={[
-                    ['rep_no', 'REP'],
-                    ['tran_id', 'Tran ID'],
-                    ['compensated', 'ชดเชย'],
-                    ['errorcode', 'Error'],
-                    ['verifycode', 'Verify'],
-                  ]} />
-                  <DetailTable title="STM/INV" rows={detail.stm} columns={[
-                    ['data_type', 'ชนิด'],
-                    ['statement_no', 'STM'],
-                    ['paid_amount', 'ยอดรับ'],
-                    ['errorcode', 'Error'],
-                    ['verifycode', 'Verify'],
-                  ]} />
-                </div>
-
-                <DetailTable title="ใบสั่งยา / ค่าใช้จ่าย / ADP" rows={detail.receipts} columns={[
-                  ['icode', 'รหัส'],
-                  ['item_name', 'รายการ'],
-                  ['income_name', 'หมวด'],
-                  ['qty', 'จำนวน'],
-                  ['unitprice', 'ราคา'],
-                  ['sum_price', 'รวม'],
-                  ['nhso_adp_code', 'ADP'],
-                  ['ttmt_code', 'TTMT'],
-                  ['tmlt_code', 'TMLT'],
-                ]} />
-              </div>
-            )}
-          </div>
-        </div>
+              <SourceTable title="แล็บ" rows={detail.labs} columns={[['order_date', 'วันที่'], ['lab_items_name', 'รายการ'], ['lab_order_result', 'ผล'], ['lab_items_normal_value', 'ค่าปกติ']]} />
+              <SourceTable title="ยา / ค่าใช้จ่าย / ADP" rows={detail.receipts} columns={[['icode', 'รหัส'], ['item_name', 'รายการ'], ['income_name', 'หมวด'], ['qty', 'จำนวน', true], ['unitprice', 'ราคา', true], ['sum_price', 'รวม', true], ['nhso_adp_code', 'ADP'], ['ttmt_code', 'TTMT'], ['tmlt_code', 'TMLT']]} />
+            </>
+          )}
+        </RsDialog>
       )}
     </div>
   );

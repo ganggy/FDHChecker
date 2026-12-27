@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { postFdhSubmission } from '../services/fdhSubmission';
 import { fetchAppSettings, fetchRcmdbData, saveAppSettings } from '../services/hosxpService';
 import { loadRepErrorCatalog, type RepErrorCatalogEntry } from '../services/repErrorCatalogService';
+import { confirmAutoFix } from '../utils/autoFixConfirm';
 import { formatLocalDateStamp } from '../utils/dateUtils';
 
 type RepCategory = 'all' | 'c' | 'deny' | 'other';
@@ -659,6 +660,8 @@ export const RepDenyPage: React.FC = () => {
     setActionFeedback(null);
     try {
       const resolved = (await resolveItemsByVisitKey([item]))[0];
+      const found = (detectMap[item.visitKey]?.opportunities || []).filter((o) => o.autoFixable).map((o) => o.fixType);
+      if (!confirmAutoFix([{ vn: resolved.vn, an: resolved.an, auto_fix_actions: found }], '')) return;
       const resp = await fetch('/api/reconciliation/rep-sheet-zero/apply-fix', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

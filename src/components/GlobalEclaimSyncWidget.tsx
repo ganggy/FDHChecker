@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { ModalDialog } from './ModalDialog';
 import { eclaimGlobalSyncState, type EclaimForegroundStatus } from '../services/eclaimGlobalSyncState';
 import './GlobalEclaimSyncWidget.css';
 
@@ -180,8 +181,8 @@ export const GlobalEclaimSyncWidget: React.FC = () => {
       {/* ── Global Floating Monitor Modal / Drawer ── */}
       {/* Rendered on <body>: the navbar's backdrop filter would otherwise clip this fixed panel. */}
       {modalOpen && createPortal(
-        <div className="eclaim-modal-backdrop" onClick={() => setModalOpen(false)}>
-          <div className="eclaim-floating-panel" onClick={(e) => e.stopPropagation()}>
+        <ModalDialog className="eclaim-modal-backdrop" label="ระบบซิงค์ e-Claim ในพื้นหลัง" onClose={() => setModalOpen(false)}>
+          <div className="eclaim-floating-panel">
             <div className="eclaim-panel-header">
               <div className="eclaim-panel-title">
                 <span className="eclaim-panel-icon">📡</span>
@@ -190,7 +191,7 @@ export const GlobalEclaimSyncWidget: React.FC = () => {
                   <div className="eclaim-panel-sub">ทำงานเบื้องหลังอัตโนมัติ สลับไปหน้าอื่นได้ตลอดเวลา</div>
                 </div>
               </div>
-              <button type="button" className="eclaim-panel-close" onClick={() => setModalOpen(false)}>
+              <button type="button" className="eclaim-panel-close" aria-label="ปิด" onClick={() => setModalOpen(false)}>
                 ✕
               </button>
             </div>
@@ -345,7 +346,7 @@ export const GlobalEclaimSyncWidget: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>,
+        </ModalDialog>,
         document.body
       )}
     </>

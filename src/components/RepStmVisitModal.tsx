@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ModalDialog } from './ModalDialog';
 import { fetchAppSettings, fetchRcmdbData } from '../services/hosxpService';
 import { loadRepErrorCatalog, type RepErrorCatalogEntry } from '../services/repErrorCatalogService';
 
@@ -144,8 +145,8 @@ export const RepStmVisitModal = ({ visit, onClose }: Props) => {
   }, [hasVisitKey, visit]);
 
   return (
-    <div className="modal-overlay" onMouseDown={onClose} role="presentation">
-      <div className="modal-content repstm-visit-modal" onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-label="รายละเอียด REP STM">
+    <ModalDialog className="modal-overlay" label="รายละเอียด REP STM" onClose={onClose}>
+      <div className="modal-content repstm-visit-modal">
         <div className="repstm-visit-modal__header">
           <div>
             <h2>ตรวจสอบ REP / STM</h2>
@@ -215,6 +216,6 @@ export const RepStmVisitModal = ({ visit, onClose }: Props) => {
           </section>
         ))}
       </div>
-    </div>
+    </ModalDialog>
   );
 };

@@ -52,15 +52,15 @@
 }
 
 .artb-badge--open {
-  background: #0284c7;
+  background: #0369a1;
 }
 
 .artb-badge--locked {
-  background: #16a34a;
+  background: var(--success);
 }
 
 .artb-badge--due {
-  background: #d97706;
+  background: var(--warning);
 }
 
 .artb-toolbar {
@@ -108,12 +108,12 @@
 }
 
 .artb-btn--success {
-  background: #16a34a;
+  background: var(--success);
   color: #fff;
 }
 
 .artb-btn--warning {
-  background: #d97706;
+  background: var(--warning);
   color: #fff;
 }
 
@@ -145,7 +145,7 @@
 
 .artb-kpi-label {
   font-size: 0.8rem;
-  color: #64748b;
+  color: var(--text-muted);
   font-weight: 600;
   margin-bottom: 4px;
 }
@@ -159,7 +159,7 @@
 
 .artb-kpi-sub {
   font-size: 0.76rem;
-  color: #64748b;
+  color: var(--text-muted);
   margin-top: 4px;
 }
 

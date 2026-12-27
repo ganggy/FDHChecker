@@ -37,6 +37,19 @@ export const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ 
   </label>
 );
 
+/** จอแคบแสดงเฉพาะช่องแรก ที่เหลือพับไว้เพื่อให้เห็นผลเร็วขึ้น ปุ่มบอกจำนวนตัวกรองที่ซ่อนอยู่แต่ยังมีผล */
+export const Filters: React.FC<{ activeCount: number; children: React.ReactNode }> = ({ activeCount, children }) => {
+  const [folded, setFolded] = React.useState(true);
+  return (
+    <div className={`wp-filters ${folded ? 'is-folded' : ''}`}>
+      {children}
+      <button type="button" className="wp-button wp-filters-toggle" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
+        {folded ? 'ตัวกรองเพิ่มเติม' : 'ซ่อนตัวกรอง'}{activeCount > 0 && ` (ใช้อยู่ ${activeCount})`}
+      </button>
+    </div>
+  );
+};
+
 export const CountTabs = <T extends string>({ label, items, value, onChange }: {
   label: string;
   items: Array<{ key: T; label: string; count: number; tone?: Tone }>;

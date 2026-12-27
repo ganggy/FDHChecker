@@ -108,7 +108,7 @@ export const FundEligibilityRules: React.FC = () => {
                             }}
                         >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <div style={{ fontWeight: 700, color: rule.color, fontSize: 14 }}>
+                                <div style={{ fontWeight: 700, color: `color-mix(in srgb, ${rule.color} 55%, #0f172a)`, fontSize: 14 }}>
                                     {rule.icon} {rule.name}
                                 </div>
                                 <span>{expandedId === rule.id ? '▲' : '▼'}</span>
@@ -135,7 +135,7 @@ export const FundEligibilityRules: React.FC = () => {
                                     </div>
 
                                     <div>
-                                        <div style={{ fontSize: 10, fontWeight: 700, color: '#f59e0b', marginBottom: 4, textTransform: 'uppercase' }}>📂 Project Codes</div>
+                                        <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--warning)', marginBottom: 4, textTransform: 'uppercase' }}>📂 Project Codes</div>
                                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
                                             {rule.projectCodes.map((code) => (
                                                 <span key={code} style={{

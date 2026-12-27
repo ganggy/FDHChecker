@@ -2980,7 +2980,7 @@ export const RepStmImportPage: React.FC = () => {
                               return next;
                             })} style={{ cursor: 'pointer', background: checked ? 'rgba(37,99,235,0.07)' : undefined }}>
                               <td onClick={(e) => e.stopPropagation()}>
-                                <input type="checkbox" checked={checked} onChange={() => setEclaimSelected((prev) => {
+                                <input type="checkbox" aria-label={`เลือก ${displayName}`} checked={checked} onChange={() => setEclaimSelected((prev) => {
                                   const next = new Set(prev);
                                   if (next.has(key)) next.delete(key); else next.add(key);
                                   return next;
@@ -3249,7 +3249,7 @@ export const RepStmImportPage: React.FC = () => {
                         className={item.id === activePreview?.id ? 'repstm-row-active' : 'repstm-row'}
                       >
                         <td>
-                          <div className="repstm-file-name" title={item.fileName}>{item.fileName}</div>
+                          <button type="button" className="row-open repstm-file-name" title={item.fileName}>{item.fileName}</button>
                           <div className="repstm-file-subpath" title={item.relativePath || '-'}>{item.relativePath || '-'}</div>
                         </td>
                         <td className="table-cell-nowrap" onClick={(event) => event.stopPropagation()}>

@@ -517,7 +517,7 @@ export const OfficialReceivablePage = () => {
       </nav>
 
       {/* Content Sheet Body */}
-      <main className="official-rec-content-card">
+      <div className="official-rec-content-card">
         {error && (
           <div style={{ padding: '1rem', background: '#fee2e2', color: '#b91c1c', borderRadius: '8px', marginBottom: '1.25rem' }}>
             ⚠️ {error}
@@ -976,7 +976,7 @@ export const OfficialReceivablePage = () => {
             <div className="official-rec-signature-date">วันที่ ........./........./............</div>
           </div>
         </section>
-      </main>
+      </div>
     </div>
   );
 };

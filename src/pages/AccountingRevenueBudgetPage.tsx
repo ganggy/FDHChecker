@@ -122,7 +122,7 @@ export const AccountingRevenueBudgetPage = () => {
     );
   };
 
-  return <main className="accounting-revenue-page">
+  return <div className="accounting-revenue-page">
     <header className="revenue-budget-hero"><div><span className="eyebrow">การเงิน / บัญชี</span><h1>ประมาณการรายได้</h1><p>{hospitalName} · รหัสสถานบริการ {hospitalCode}</p><p>จัดกลุ่มสิทธิจาก HOSxP และคำนวณตามแบบฟอร์มบัญชี พร้อมตรวจยอดย้อนกลับถึงข้อมูลต้นทาง</p></div><div className="budget-year"><label>ปีงบประมาณ</label><input type="number" min="2500" max="2700" value={targetYear} onChange={(event) => setTargetYear(number(event.target.value))} /></div></header>
     <section className="revenue-budget-controls no-print"><label>วันที่เริ่ม<input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} /></label><label>วันที่สิ้นสุด<input type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} /></label><button type="button" onClick={() => void loadReport()} disabled={loading}>{loading ? 'กำลังตรวจสอบ...' : 'ดึงข้อมูลและตรวจยอด'}</button><button type="button" className="secondary" onClick={exportExcel} disabled={!report}>ส่งออก Excel</button></section>
     {error && <div className="revenue-budget-error">{error}</div>}
@@ -136,5 +136,5 @@ export const AccountingRevenueBudgetPage = () => {
       {renderTable(report.opd, 'opd')}{renderTable(report.ipd, 'ipd')}
       <section className="revenue-budget-notes"><h3>หลักการตรวจสอบ</h3>{report.notes.map((note) => <p key={note}>• {note}</p>)}<p>• Total Charge = OP Visit × Charge Per Visit หรือ SumAdjRW × Charge Per RW; ช่องว่างและค่าที่ไม่ใช่ตัวเลขใช้ 0 จึงไม่เกิด #VALUE!</p></section>
     </>}
-  </main>;
+  </div>;
 };

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { postFdhSubmission } from '../services/fdhSubmission';
 import * as XLSX from 'xlsx';
-import { CountTabs, DateRangePicker, Field, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
+import { CountTabs, DateRangePicker, Field, Filters, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
 import { usePager } from '../hooks/usePager';
 import { formatThaiShortDate } from '../utils/thaiDate';
 import { FDHPreviewModal } from '../components/FDHPreviewModal';
@@ -405,7 +405,7 @@ export const IpdFdhExportPage: React.FC = () => {
             </label>
           </div>
         </div>
-        <div className="wp-filters">
+        <Filters activeCount={[auditFilter, fdhStatusFilter].filter((value) => value !== 'all').length}>
           <Field label="ค้นหา AN / HN / ชื่อ / สิทธิ / PDx">
             <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
           </Field>
@@ -425,7 +425,7 @@ export const IpdFdhExportPage: React.FC = () => {
               <option value="submitted">เคยส่งแล้ว ({submittedCount.toLocaleString()})</option>
             </select>
           </Field>
-        </div>
+        </Filters>
       </div>
 
       {isStaleRange && !loading && (

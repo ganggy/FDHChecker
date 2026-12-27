@@ -132,7 +132,7 @@ export function HospitalReportHubPage() {
   };
 
   return (
-    <main className="hospital-report-hub">
+    <div className="hospital-report-hub">
       <section className="report-hero">
         <div>
           <span className="report-eyebrow">FDHChecker × Local AI</span>
@@ -214,6 +214,6 @@ export function HospitalReportHubPage() {
           )}
         </aside>
       </div>
-    </main>
+    </div>
   );
 }

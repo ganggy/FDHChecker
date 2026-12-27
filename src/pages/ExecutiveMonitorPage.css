@@ -29,7 +29,7 @@
 
 .exec-subtitle {
   font-size: 0.95rem;
-  color: #64748b;
+  color: var(--text-muted);
   margin: 0;
   line-height: 1.4;
 }
@@ -66,13 +66,13 @@
 }
 
 .btn-exec-export {
-  background: #0284c7;
+  background: #0369a1;
   color: #ffffff;
   box-shadow: 0 2px 4px rgba(2, 132, 199, 0.25);
 }
 
 .btn-exec-export:hover:not(:disabled) {
-  background: #0369a1;
+  background: #075985;
   box-shadow: 0 4px 8px rgba(2, 132, 199, 0.35);
 }
 
@@ -103,7 +103,7 @@
 .preset-label {
   font-size: 0.85rem;
   font-weight: 600;
-  color: #64748b;
+  color: var(--text-muted);
   margin-right: 0.25rem;
 }
 
@@ -236,7 +236,7 @@
   justify-content: space-between;
   align-items: center;
   font-size: 0.85rem;
-  color: #64748b;
+  color: var(--text-muted);
   margin-top: 0.5rem;
   border-top: 1px dashed #f1f5f9;
   padding-top: 0.5rem;
@@ -287,7 +287,7 @@
   padding: 0.75rem 1.25rem;
   font-size: 0.95rem;
   font-weight: 600;
-  color: #64748b;
+  color: var(--text-muted);
   cursor: pointer;
   border-bottom: 3px solid transparent;
   margin-bottom: -2px;
@@ -303,7 +303,7 @@
 }
 
 .tab-btn.active {
-  color: #0284c7;
+  color: #0369a1;
   border-bottom-color: #0284c7;
 }
 
@@ -363,19 +363,19 @@
   border-radius: 6px;
   font-size: 0.8rem;
   font-weight: 600;
-  color: #64748b;
+  color: var(--text-muted);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .display-switch-btn.active {
-  background: #0284c7;
+  background: #0369a1;
   color: #ffffff;
 }
 
 .matrix-cell-sub {
   font-size: 0.725rem;
-  color: #64748b;
+  color: var(--text-muted);
   margin-top: 0.15rem;
 }
 
@@ -396,7 +396,7 @@
   border-radius: 6px;
   font-size: 0.825rem;
   font-weight: 600;
-  color: #64748b;
+  color: var(--text-muted);
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -455,7 +455,7 @@
 }
 
 .highlight-warn {
-  color: #ea580c;
+  color: #c2410c;
   font-weight: 600;
 }
 
@@ -466,7 +466,7 @@
 }
 
 .highlight-good {
-  color: #16a34a;
+  color: var(--success);
   font-weight: 600;
 }
 
@@ -511,7 +511,7 @@
 
 .service-desc {
   font-size: 0.8rem;
-  color: #64748b;
+  color: var(--text-muted);
   margin: 0;
 }
 
@@ -531,7 +531,7 @@
 
 .s-metric-label {
   font-size: 0.75rem;
-  color: #64748b;
+  color: var(--text-muted);
   font-weight: 500;
   margin-bottom: 0.25rem;
 }
@@ -655,7 +655,7 @@
   padding: 0.2rem 0.5rem;
   font-size: 0.75rem;
   font-weight: 500;
-  color: #0284c7;
+  color: #0369a1;
   background: #f0f9ff;
   border: 1px solid #bae6fd;
   border-radius: 4px;
@@ -716,7 +716,7 @@
   background: none;
   border: none;
   font-size: 1.25rem;
-  color: #64748b;
+  color: var(--text-muted);
   cursor: pointer;
   padding: 0.25rem 0.5rem;
   border-radius: 6px;
@@ -839,7 +839,7 @@
 .step-card-num {
   font-size: 0.725rem;
   font-weight: 700;
-  color: #64748b;
+  color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.025em;
   margin-bottom: 0.35rem;
@@ -868,7 +868,7 @@
 
 .step-card-sub {
   font-size: 0.775rem;
-  color: #64748b;
+  color: var(--text-muted);
   line-height: 1.4;
   margin-bottom: 0.75rem;
   min-height: 2.2rem;
@@ -967,7 +967,7 @@
 
 .zero-c-card-footer {
   font-size: 0.775rem;
-  color: #64748b;
+  color: var(--text-muted);
   line-height: 1.4;
   border-top: 1px dashed #e2e8f0;
   padding-top: 0.6rem;
@@ -988,7 +988,7 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.55rem 1rem;
-  background: #0284c7;
+  background: #0369a1;
   color: #ffffff;
   border: none;
   border-radius: 8px;
@@ -1000,7 +1000,7 @@
 }
 
 .btn-export-hotspot:hover {
-  background: #0369a1;
+  background: #075985;
   box-shadow: 0 3px 6px rgba(2, 132, 199, 0.4);
 }
 
@@ -1094,7 +1094,7 @@
 
 .metric-label {
   font-size: 0.75rem;
-  color: #64748b;
+  color: var(--text-muted);
   margin-bottom: 0.2rem;
 }
 
@@ -1187,7 +1187,7 @@
 
 .cause-stats {
   font-size: 0.725rem;
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 .cause-desc {
@@ -1197,7 +1197,7 @@
 }
 
 .no-causes {
-  color: #94a3b8;
+  color: var(--text-muted);
   font-style: italic;
   font-size: 0.775rem;
 }
@@ -1224,7 +1224,7 @@
 
 .hotspot-action-hint {
   font-size: 0.75rem;
-  color: #0284c7;
+  color: #0369a1;
   font-weight: 600;
   text-align: right;
   margin-top: auto;
@@ -1294,7 +1294,7 @@
   right: 6px;
   background: none;
   border: none;
-  color: #94a3b8;
+  color: var(--text-muted);
   cursor: pointer;
   padding: 0 4px;
   font-size: 0.85rem;
@@ -1347,7 +1347,7 @@
   padding: 0.75rem;
   text-align: center;
   font-size: 0.8rem;
-  color: #64748b;
+  color: var(--text-muted);
   background: #f8fafc;
   border-top: 1px solid #e2e8f0;
 }

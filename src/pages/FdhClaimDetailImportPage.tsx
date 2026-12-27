@@ -398,7 +398,7 @@ export const FdhClaimDetailImportPage = () => {
                 <tbody>
                   {fileItems.map((item) => (
                     <tr key={item.id} onClick={() => setActiveFileId(item.id)} className="clickable-row" style={{ background: activeFile?.id === item.id ? 'rgba(37, 99, 235, 0.06)' : undefined }}>
-                      <td>{item.fileName}</td><td>{item.sheetName || '-'}</td><td>{numberTh(item.rows.length)}</td>
+                      <td><button type="button" className="row-open">{item.fileName}</button></td><td>{item.sheetName || '-'}</td><td>{numberTh(item.rows.length)}</td>
                       <td><span className={statusTone(item.status)}>{item.message}</span></td>
                     </tr>
                   ))}

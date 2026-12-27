@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { formatLocalDateInput } from '../utils/dateUtils';
-import { DateRangePicker, Field, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
+import { DateRangePicker, Field, Filters, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
+import { ModalDialog } from '../components/ModalDialog';
 import { usePager } from '../hooks/usePager';
 import { formatThaiShortDate } from '../utils/thaiDate';
 import * as XLSX from 'xlsx';
@@ -171,11 +172,11 @@ const ChartDetailModal: React.FC<{ an: string; preAudit?: IpdPreAuditResult | nu
     }, [an]);
 
     return (
-        <div className="modal-overlay" onClick={onClose} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-            <div className="modal-content" onClick={e => e.stopPropagation()} style={{ background: '#fff', width: '100%', maxWidth: 800, maxHeight: '90vh', overflowY: 'auto', borderRadius: 12, padding: '24px 32px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)' }}>
+        <ModalDialog className="modal-overlay" label="รายละเอียดชาร์ตผู้ป่วยใน" onClose={onClose} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+            <div className="modal-content" style={{ background: '#fff', width: '100%', maxWidth: 800, maxHeight: '90vh', overflowY: 'auto', borderRadius: 12, padding: '24px 32px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, borderBottom: '1px solid var(--border)', paddingBottom: 16 }}>
                     <h2 style={{ margin: 0, color: 'var(--primary)', fontSize: 20 }}>📋 รายละเอียดชาร์ตเวชระเบียนผู้ป่วยใน</h2>
-                    <button onClick={onClose} style={{ background: 'var(--surface-2)', border: 'none', width: 32, height: 32, borderRadius: '50%', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>&times;</button>
+                    <button type="button" aria-label="ปิด" onClick={onClose} style={{ background: 'var(--surface-2)', border: 'none', width: 32, height: 32, borderRadius: '50%', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>&times;</button>
                 </div>                {loading ? (
                     <div>
                         {/* Patient info skeleton */}
@@ -413,7 +414,7 @@ const ChartDetailModal: React.FC<{ an: string; preAudit?: IpdPreAuditResult | nu
                     </div>
                 )}
             </div>
-        </div>
+        </ModalDialog>
     );
 };
 
@@ -685,7 +686,7 @@ export const IPDPage: React.FC = () => {
                         <button className="wp-button" type="button" onClick={() => void fetchIPDData({ forceAuthen: true })} disabled={loading || authenSyncing}>{authenSyncing ? 'กำลังตรวจ Authen...' : 'ตรวจ Authen ใหม่'}</button>
                     </div>
                 </div>
-                <div className="wp-filters">
+                <Filters activeCount={[wardFilter, statusFilter, preAuditFilter, losFilter].filter((value) => value !== 'all').length}>
                     <Field label="ค้นหา AN / HN / ชื่อ">
                         <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
                     </Field>
@@ -718,7 +719,7 @@ export const IPDPage: React.FC = () => {
                             <option value="no_rule">ยังไม่มีกฎ</option>
                         </select>
                     </Field>
-                </div>
+                </Filters>
             </div>
 
             {(authenSyncing || authenSyncNotice) && (
@@ -774,7 +775,7 @@ export const IPDPage: React.FC = () => {
                                     return (
                                         <tr key={item.an || index} className="is-clickable" onClick={() => setSelectedAN(item.an)}>
                                             <td data-label="ลำดับ"><span className="wp-number">{pager.offset + index + 1}</span></td>
-                                            <td data-label="AN / HN" className="is-nowrap"><span className="wp-code">{item.an}</span><small>HN {item.hn}</small></td>
+                                            <td data-label="AN / HN" className="is-nowrap"><button type="button" className="row-open wp-code" aria-label={`ดูรายละเอียด AN ${item.an}`}>{item.an}</button><small>HN {item.hn}</small></td>
                                             <td data-label="ผู้ป่วย / สิทธิ" className="is-name"><span>{item.patientName}</span><small>{item.pttype || item.hipdata_code} · {item.ward || '-'}</small></td>
                                             <td data-label="Admit / วันนอน" className="is-nowrap">
                                                 <span>{formatThaiShortDate(item.admDate)}</span>
@@ -842,8 +843,8 @@ export const IPDPage: React.FC = () => {
             </div>
 
             {showPreAuditRules && (
-                <div className="modal-overlay" onClick={() => setShowPreAuditRules(false)}>
-                    <div className="modal-content ipd-rules-modal" onClick={(event) => event.stopPropagation()}>
+                <ModalDialog className="modal-overlay" label="เงื่อนไข IPD Pre-audit ที่ระบบใช้" onClose={() => setShowPreAuditRules(false)}>
+                    <div className="modal-content ipd-rules-modal">
                         <div className="ipd-rules-modal__header">
                             <div><h2>เงื่อนไข IPD Pre-audit ที่ระบบใช้</h2><small>กฎจาก Auditor โรงพยาบาล งานประกัน Diagnosis, Procedure, เพศ, อายุ และหลักฐานบริการ</small></div>
                             <button type="button" aria-label="ปิด" onClick={() => setShowPreAuditRules(false)}>&times;</button>
@@ -858,7 +859,7 @@ export const IPDPage: React.FC = () => {
                             ))}
                         </div>
                     </div>
-                </div>
+                </ModalDialog>
             )}
 
             {selectedAN && (

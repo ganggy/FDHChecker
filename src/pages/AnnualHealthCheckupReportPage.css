@@ -129,41 +129,42 @@
   transition: all 0.2s;
 }
 
-.btn-primary {
-  background: #0284c7;
+/* จำกัดไว้ในหน้านี้ ไฟล์สไตล์ของหน้าที่เคยเปิดยังอยู่ จึงเคยเปลี่ยนสีปุ่มของทุกหน้าหลังเปิดหน้านี้ */
+.checkup-page .btn-primary {
+  background: #0369a1;
   color: white;
 }
-.btn-primary:hover {
-  background: #0369a1;
+.checkup-page .btn-primary:hover {
+  background: #075985;
 }
 
-.btn-success {
+.checkup-page .btn-success {
   background: #10b981;
   color: white;
 }
-.btn-success:hover {
+.checkup-page .btn-success:hover {
   background: #059669;
 }
 
-.btn-secondary {
+.checkup-page .btn-secondary {
   background: #f8fafc;
   color: #334155;
   border: 1px solid #cbd5e1;
 }
-.btn-secondary:hover {
+.checkup-page .btn-secondary:hover {
   background: #e2e8f0;
 }
 
-.btn-outline {
+.checkup-page .btn-outline {
   background: white;
   color: #0284c7;
   border: 1px solid #0284c7;
 }
-.btn-outline:hover {
+.checkup-page .btn-outline:hover {
   background: #f0f9ff;
 }
 
-.btn-sm {
+.checkup-page .btn-sm {
   padding: 0.25rem 0.6rem !important;
   font-size: 0.8rem !important;
 }

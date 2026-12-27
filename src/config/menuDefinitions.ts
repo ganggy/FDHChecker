@@ -4,6 +4,8 @@ export type NavItem = {
   page: AppPage;
   icon: string;
   label: string;
+  /** ใช้ในแถบเมนูล่างของมือถือซึ่งกว้างราว 70px */
+  shortLabel?: string;
   divider?: boolean;
   soft?: boolean;
 };
@@ -15,16 +17,16 @@ export type NavGroup = {
 };
 
 export const primaryNavItems: NavItem[] = [
-  { page: 'staff', icon: '📋', label: 'รายการ OPD' },
-  { page: 'fdh', icon: '📤', label: 'ส่งออก OPD' },
-  { page: 'ipd', icon: '🛏️', label: 'รายการ IPD' },
-  { page: 'ipdExport', icon: '📤', label: 'ส่งออก IPD' },
-  { page: 'ipdClaimMonitor', icon: '📡', label: 'มอนิเตอร์เคลม IPD' },
-  { page: 'nhsoClose', icon: '🔐', label: 'ปิดสิทธิ สปสช.' },
+  { page: 'staff', icon: '📋', label: 'รายการ OPD', shortLabel: 'OPD' },
+  { page: 'fdh', icon: '📤', label: 'ส่งออก OPD', shortLabel: 'ส่ง OPD' },
+  { page: 'ipd', icon: '🛏️', label: 'รายการ IPD', shortLabel: 'IPD' },
+  { page: 'ipdExport', icon: '📤', label: 'ส่งออก IPD', shortLabel: 'ส่ง IPD' },
+  { page: 'ipdClaimMonitor', icon: '📡', label: 'มอนิเตอร์เคลม IPD', shortLabel: 'เคลม IPD' },
+  { page: 'nhsoClose', icon: '🔐', label: 'ปิดสิทธิ สปสช.', shortLabel: 'ปิดสิทธิ' },
 ];
 
 export const toolNavItems: NavItem[] = [
-  { page: 'collaboration', icon: '💬', label: 'ศูนย์ตรวจสอบ (LINE)' },
+  { page: 'collaboration', icon: '💬', label: 'ศูนย์ตรวจสอบ (LINE)', shortLabel: 'LINE' },
   { page: 'aiReports', icon: '✨', label: 'FDH AI Analytics' },
   { page: 'hospitalReports', icon: '📑', label: 'ศูนย์รายงานโรงพยาบาล' },
   { page: 'ssjRawServ', icon: '📊', label: 'รายงานส่ง สสจ (RawServ)' },

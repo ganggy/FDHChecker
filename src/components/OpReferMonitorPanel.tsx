@@ -255,7 +255,7 @@ export const OpReferMonitorPanel = ({
                             return (
                                 <tr key={item.id} onClick={() => setExpandedId(expanded ? null : item.id)} style={{ cursor: 'pointer', verticalAlign: 'top', background: expanded ? '#f8fafc' : '#fff' }}>
                                     <td style={{ padding: 12, borderBottom: '1px solid #e2e8f0' }}>
-                                        <span style={{ display: 'inline-block', padding: '5px 8px', borderRadius: 999, color: meta.color, background: meta.background, fontSize: 11, fontWeight: 700 }}>{meta.label}</span>
+                                        <button type="button" className="row-open" aria-expanded={expanded} style={{ display: 'inline-block', padding: '5px 8px', borderRadius: 999, color: meta.color, background: meta.background, fontSize: 11, fontWeight: 700 }}>{meta.label}</button>
                                     </td>
                                     <td style={{ padding: 12, borderBottom: '1px solid #e2e8f0', minWidth: 220 }}>
                                         {item.dataAction && (() => {

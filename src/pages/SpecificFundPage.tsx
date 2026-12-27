@@ -4212,13 +4212,14 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                                                 >
                                                     <input
                                                         type="checkbox"
+                                                        aria-label={`เลือก VN ${item.vn}`}
                                                         checked={selectedVns.includes(String(item.vn || ''))}
                                                         onChange={() => toggleSelectVn(String(item.vn || ''))}
                                                     />
                                                 </td>
                                                 <td style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-muted)', padding: '6px 4px' }}>{index + 1}</td>
                                                 <td style={{ padding: '6px 8px' }}>
-                                                    <div style={{ fontWeight: 600, color: 'var(--primary)', fontSize: 11 }}>{item.vn}</div>
+                                                    <button type="button" className="row-open" style={{ fontWeight: 600, color: 'var(--primary)', fontSize: 11 }} aria-label={`ดูรายละเอียด VN ${item.vn}`}>{item.vn}</button>
                                                     <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>HN: {item.hn}</div>
                                                 </td>
                                                 <td style={{ padding: '6px 8px' }}>

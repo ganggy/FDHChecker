@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { ModalDialog } from './ModalDialog';
 
 interface ArchiveEntry {
   name: string;
@@ -75,14 +76,6 @@ export const RepStmImportDetail: React.FC<RepStmImportDetailProps> = ({
   const [page, setPage] = useState(1);
   const pageSize = 50;
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
-
   const filteredRows = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return rows;
@@ -94,8 +87,8 @@ export const RepStmImportDetail: React.FC<RepStmImportDetailProps> = ({
   const visibleHeaders = headers.length > 0 ? headers : Object.keys(rows[0] || {});
 
   return (
-    <div className="repstm-detail-backdrop" role="presentation" onMouseDown={onClose}>
-      <section className="repstm-detail-page" role="dialog" aria-modal="true" aria-label="รายละเอียดชุดนำเข้า" onMouseDown={(event) => event.stopPropagation()}>
+    <ModalDialog className="repstm-detail-backdrop" label="รายละเอียดชุดนำเข้า" onClose={onClose}>
+      <section className="repstm-detail-page">
         <header className="repstm-detail-header">
           <div>
             <div className="repstm-detail-kicker">รายละเอียดชุดนำเข้า</div>
@@ -188,6 +181,6 @@ export const RepStmImportDetail: React.FC<RepStmImportDetailProps> = ({
           </div>
         ) : null}
       </section>
-    </div>
+    </ModalDialog>
   );
 };

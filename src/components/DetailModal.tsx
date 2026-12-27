@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { CheckRecord, PrescriptionItem, ServiceADPItem } from '../mockData';
+import { ModalDialog } from './ModalDialog';
 import { fetchPrescriptionData, fetchServiceADPData, fetchReceiptData, fetchDiagsAndProceduresData } from '../services/hosxpService';
 
 interface DetailModalProps {
@@ -162,17 +163,17 @@ export const DetailModal: React.FC<DetailModalProps> = ({ record, onClose }) => 
   ];
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" onClick={e => e.stopPropagation()}>
+    <ModalDialog className="modal-overlay" labelledBy="visit-detail-title" onClose={onClose}>
+      <div className="modal-content">
         {/* Header */}
         <div className="modal-header">
           <div>
-            <div className="modal-title">รายละเอียดการตรวจสอบ</div>
+            <h2 className="modal-title" id="visit-detail-title">รายละเอียดการตรวจสอบ</h2>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
               VN: {record.vn || '-'} | HN: {record.hn}
             </div>
           </div>
-          <button className="modal-close-btn" onClick={e => { e.stopPropagation(); onClose(); }}>
+          <button type="button" className="modal-close-btn" aria-label="ปิด" onClick={onClose}>
             ×
           </button>
         </div>
@@ -704,6 +705,6 @@ export const DetailModal: React.FC<DetailModalProps> = ({ record, onClose }) => 
           </button>
         </div>
       </div>
-    </div>
+    </ModalDialog>
   );
 };

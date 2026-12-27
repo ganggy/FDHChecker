@@ -134,7 +134,7 @@ export const LoginPage = ({ onAuthenticated }: Props) => {
         <div className="auth-card auth-card--login">
           <div className="auth-brand">
             <div className="auth-logo-tile">
-              <img src="/moph_logo.png" alt={hospitalName || 'กระทรวงสาธารณสุข'} />
+              <img src="/moph_logo-192.webp" alt={hospitalName || 'กระทรวงสาธารณสุข'} />
             </div>
             <div>
               <div className="auth-brand-title">ระบบตรวจสอบสิทธิ์และเคลม FDH</div>
@@ -253,8 +253,8 @@ export const LoginPage = ({ onAuthenticated }: Props) => {
               </label>
             )}
 
-            {error && <div className="auth-alert auth-alert--error">{error}</div>}
-            {message && <div className="auth-alert auth-alert--success">{message}</div>}
+            {error && <div className="auth-alert auth-alert--error" role="alert">{error}</div>}
+            {message && <div className="auth-alert auth-alert--success" role="status">{message}</div>}
 
             <button className="auth-submit" type="submit" disabled={loading}>
               {loading ? 'กำลังดำเนินการ...' : mode === 'login' ? 'เข้าสู่ระบบ' : 'สมัครและรออนุมัติ'}
@@ -298,8 +298,8 @@ export const LoginPage = ({ onAuthenticated }: Props) => {
                 />
               </label>
               <p>กรอกเฉพาะโดเมน ไม่ต้องต่อท้าย <code>/api</code></p>
-              {serverError && <div className="auth-alert auth-alert--error">{serverError}</div>}
-              {serverMessage && <div className="auth-alert auth-alert--success">{serverMessage}</div>}
+              {serverError && <div className="auth-alert auth-alert--error" role="alert">{serverError}</div>}
+              {serverMessage && <div className="auth-alert auth-alert--success" role="status">{serverMessage}</div>}
               <div className="auth-server-actions">
                 {getSavedApiBaseUrl() && <button type="button" onClick={handleClearServer}>ล้างค่า</button>}
                 <button type="button" className="is-primary" onClick={() => void handleServerTest()} disabled={serverTesting}>
@@ -311,7 +311,13 @@ export const LoginPage = ({ onAuthenticated }: Props) => {
         </div>
 
         <div className="auth-hero" aria-hidden="true">
-          <img src="/login-hero-3d.png" alt="" className="auth-hero-img" />
+          <img
+            src="/login-hero-1024.webp"
+            srcSet="/login-hero-640.webp 640w, /login-hero-1024.webp 1024w"
+            sizes="(max-width: 900px) 360px, 560px"
+            alt=""
+            className="auth-hero-img"
+          />
         </div>
       </div>
     </div>

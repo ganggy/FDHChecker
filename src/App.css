@@ -429,7 +429,7 @@
   font-size: 1.9rem;
   font-weight: 800;
   line-height: 1;
-  color: var(--stat-color, #0f172a);
+  color: color-mix(in srgb, var(--stat-color, #0f172a) 55%, #0f172a);
 }
 
 .workflow-stat__label {
@@ -1308,7 +1308,7 @@
   background: #ffffff;
   font-size: 0.74rem;
   font-weight: 600;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .auth-secondary-btn {
@@ -1316,7 +1316,7 @@
   height: 42px;
   border: 0;
   border-radius: 12px;
-  background: #2c8c72;
+  background: #247861;
   color: #ffffff;
   font: inherit;
   font-size: 0.84rem;
@@ -1331,7 +1331,7 @@
 }
 
 .auth-secondary-btn:hover {
-  background: #247861;
+  background: #1c6350;
   transform: translateY(-1px);
 }
 
@@ -1355,6 +1355,12 @@
 @keyframes authFloat {
   0%, 100% { transform: translateY(0px); }
   50% { transform: translateY(-8px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-hero-img {
+    animation: none;
+  }
 }
 
 @media (max-width: 900px) {
@@ -2241,7 +2247,7 @@
 }
 
 .workflow-chip.is-active {
-  background: var(--chip-color, #2563eb);
+  background: color-mix(in srgb, var(--chip-color, #2563eb) 55%, #0f172a);
   color: #fff;
   box-shadow: 0 12px 22px color-mix(in srgb, var(--chip-color, #2563eb) 22%, transparent);
 }
@@ -2300,7 +2306,7 @@
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--pill-color, #64748b) 28%, transparent);
   background: color-mix(in srgb, var(--pill-color, #64748b) 12%, white);
-  color: var(--pill-color, #334155);
+  color: color-mix(in srgb, var(--pill-color, #334155) 55%, #0f172a);
   font-size: 0.76rem;
   font-weight: 800;
 }
@@ -3499,7 +3505,7 @@ button.ipd-monitor-kpi:hover { transform: translateY(-1px); box-shadow: 0 10px 2
 .uc-cup-kpis article { display: grid; gap: 4px; padding: 17px; border: 1px solid #dbeafe; border-radius: 13px; background: #fff; box-shadow: 0 5px 16px rgb(15 23 42 / 5%); }
 .uc-cup-kpis span { color: #64748b; font-size: 12px; }
 .uc-cup-kpis strong { color: #0f766e; font-size: 22px; }
-.uc-cup-kpis small { color: #94a3b8; }
+.uc-cup-kpis small { color: var(--text-muted); }
 .uc-cup-kpis .is-warning { border-color: #fed7aa; background: #fffaf5; }
 .uc-cup-kpis .is-warning strong { color: #c2410c; }
 .uc-cup-groups, .uc-cup-visits { overflow: hidden; }
@@ -3509,7 +3515,7 @@ button.ipd-monitor-kpi:hover { transform: translateY(-1px); box-shadow: 0 10px 2
 .uc-cup-groups h2, .uc-cup-visits h2 { margin: 0 0 3px; color: #0f172a; font-size: 17px; }
 .uc-cup-groups header > span, .uc-cup-visits header > span { padding: 4px 9px; border-radius: 999px; background: #eff6ff; color: #2563eb; font-size: 12px; font-weight: 700; }
 .uc-cup-page .data-table { min-width: 1120px; }
-.uc-cup-page td small { display: block; margin-top: 3px; color: #94a3b8; }
+.uc-cup-page td small { display: block; margin-top: 3px; color: var(--text-muted); }
 .uc-cup-page .money { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .uc-cup-page .money.is-paid { color: #047857; font-weight: 700; }
 .uc-cup-page .money.is-due { color: #b45309; font-weight: 800; }
@@ -3547,7 +3553,7 @@ button.ipd-monitor-kpi:hover { transform: translateY(-1px); box-shadow: 0 10px 2
 .uc-cup-code-list span.is-primary { background: #dbeafe; color: #1d4ed8; }
 .uc-cup-code-list strong { color: #1d4ed8; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .uc-cup-code-list p { margin: 0; color: #334155; }
-.uc-cup-empty { margin: 0; padding: 18px; color: #94a3b8; text-align: center; }
+.uc-cup-empty { margin: 0; padding: 18px; color: var(--text-muted); text-align: center; }
 @media (max-width: 1280px) { .uc-cup-filters { grid-template-columns: repeat(3, 1fr); }.uc-cup-kpis { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 760px) { .uc-cup-hero { align-items: stretch; flex-direction: column; }.uc-cup-filters, .uc-cup-kpis, .uc-cup-evidence, .uc-cup-clinical dl { grid-template-columns: 1fr; }.uc-cup-code-list article { grid-template-columns: 70px 90px 1fr; }.uc-cup-page .uc-cup-prescription-table { min-width: 680px; } }
 

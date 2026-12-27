@@ -394,7 +394,7 @@
 
 .text-right { text-align: right; }
 .text-center { text-align: center; }
-.text-muted { color: #94a3b8; font-size: 0.8rem; }
+.text-muted { color: var(--text-muted); font-size: 0.8rem; }
 .font-bold { font-weight: 700; }
 
 .moph-pill {

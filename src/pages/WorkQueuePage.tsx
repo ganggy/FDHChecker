@@ -1,18 +1,23 @@
 import { useState, useEffect, useCallback } from 'react';
+import { ModalDialog } from '../components/ModalDialog';
+import { DateRangePicker, Field, Notice, Pill, WorkHead } from '../components/WorkPage';
 import { formatLocalDateDaysAgo, formatLocalDateInput } from '../utils/dateUtils';
+import { formatThaiShortDate } from '../utils/thaiDate';
 
-const QUEUE_STATUSES: Array<{ value: string; label: string; color: string }> = [
-  { value: 'pending_mr', label: 'รอแก้เวชระเบียน', color: '#f59e0b' },
-  { value: 'pending_authen', label: 'รอ Authen Code', color: '#8b5cf6' },
-  { value: 'pending_icd', label: 'รอ ICD/ICD9', color: '#6366f1' },
-  { value: 'pending_finance', label: 'รอการเงิน', color: '#f97316' },
-  { value: 'ready', label: 'พร้อมส่ง', color: '#10b981' },
-  { value: 'sent', label: 'ส่งแล้ว', color: '#3b82f6' },
-  { value: 'rejected', label: 'ตีกลับ', color: '#ef4444' },
+type QueueTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+
+const QUEUE_STATUSES: Array<{ value: string; label: string; tone: QueueTone }> = [
+  { value: 'pending_mr', label: 'รอแก้เวชระเบียน', tone: 'warning' },
+  { value: 'pending_authen', label: 'รอ Authen Code', tone: 'warning' },
+  { value: 'pending_icd', label: 'รอ ICD/ICD9', tone: 'warning' },
+  { value: 'pending_finance', label: 'รอการเงิน', tone: 'warning' },
+  { value: 'ready', label: 'พร้อมส่ง', tone: 'success' },
+  { value: 'sent', label: 'ส่งแล้ว', tone: 'info' },
+  { value: 'rejected', label: 'ตีกลับ', tone: 'danger' },
 ];
 
-const statusColor = (status: string) =>
-  QUEUE_STATUSES.find((s) => s.value === status)?.color || '#6b7280';
+const statusTone = (status: string): QueueTone =>
+  QUEUE_STATUSES.find((s) => s.value === status)?.tone || 'neutral';
 const statusLabel = (status: string) =>
   QUEUE_STATUSES.find((s) => s.value === status)?.label || status;
 
@@ -120,6 +125,7 @@ export default function WorkQueuePage() {
   };
 
   const handleEditOpen = (item: QueueItem) => {
+    setError('');
     setEditItem(item);
     setEditStatus(item.queue_status);
     setEditNotes(item.notes || '');
@@ -151,205 +157,129 @@ export default function WorkQueuePage() {
     }
   };
 
-  // Summary by status
-  const statusCounts = QUEUE_STATUSES.reduce(
-    (acc, s) => ({ ...acc, [s.value]: items.filter((i) => i.queue_status === s.value).length }),
-    {} as Record<string, number>
-  );
+  const countOf = (status: string) => items.filter((item) => item.queue_status === status).length;
 
   return (
-    <div className="page-container workflow-page">
-      <div className="workflow-hero">
-        <div className="workflow-hero__content">
-          <div>
-            <h1 className="page-title workflow-hero__title">Work Queue — คิวงาน VN</h1>
-            <p className="workflow-hero__description">มองเห็นงานค้างแต่ละ VN ในภาพเดียว ไล่สถานะงานตามทีมที่รับผิดชอบ และอัปเดตหมายเหตุได้ทันทีจากตารางเดียว</p>
+    <div className="page-container wp">
+      <WorkHead title="คิวงาน (Work Queue)" subtitle="ติดตามงานค้างราย VN ตามทีมที่รับผิดชอบ และบันทึกหมายเหตุได้จากตาราง">
+        <button
+          type="button"
+          className="wp-button"
+          onClick={handleImportFromEligible}
+          disabled={saving === 'import'}
+          title="ดึง visit จากช่วงวันที่ที่เลือกมาเพิ่มในคิว"
+        >
+          {saving === 'import' ? 'กำลังนำเข้า...' : 'นำเข้าจาก Eligible Visits'}
+        </button>
+      </WorkHead>
+
+      <div className="wp-panel">
+        <div className="wp-toolbar">
+          <DateRangePicker startDate={startDate} endDate={endDate} onChange={(range) => { setStartDate(range.startDate); setEndDate(range.endDate); }} />
+          <div className="wp-actions">
+            <button type="button" className="wp-button is-primary" onClick={loadQueue} disabled={loading}>
+              {loading ? 'กำลังโหลด...' : 'โหลดใหม่'}
+            </button>
           </div>
-          <div className="workflow-hero__meta">
-            <span className="workflow-badge workflow-badge--accent">Workflow ตามสถานะจริง</span>
-            <span className="workflow-badge">{items.length} รายการในมุมมองนี้</span>
-          </div>
+        </div>
+        <div className="wp-filters">
+          <Field label="ค้นหา VN / HN / ชื่อ">
+            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+          </Field>
         </div>
       </div>
 
-      <div className="card workflow-panel">
-        <div className="card-body">
-          <div className="workflow-filter-grid">
-            <div className="form-group">
-              <label>วันที่เริ่มต้น</label>
-              <input type="date" className="form-control" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-            </div>
-            <div className="form-group">
-              <label>วันที่สิ้นสุด</label>
-              <input type="date" className="form-control" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-            </div>
-            <div className="form-group">
-              <label>สถานะ</label>
-              <select className="form-control" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-                <option value="all">ทั้งหมด</option>
-                {QUEUE_STATUSES.map((s) => (
-                  <option key={s.value} value={s.value}>{s.label}</option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label>ค้นหา (VN/HN/ชื่อ)</label>
-              <input
-                type="text"
-                className="form-control"
-                placeholder="ค้นหา..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <div className="workflow-filter-actions">
-              <button className="btn btn-primary" onClick={loadQueue} disabled={loading}>
-                {loading ? 'กำลังโหลด...' : '🔄 โหลด'}
-              </button>
-              <button
-                className="btn btn-secondary"
-                onClick={handleImportFromEligible}
-                disabled={saving === 'import'}
-                title="ดึง visit จากช่วงวันที่ที่เลือกมาเพิ่มใน Queue"
-              >
-                {saving === 'import' ? 'กำลังนำเข้า...' : '➕ นำเข้าจาก Eligible Visits'}
-              </button>
-            </div>
-          </div>
+      {error && !editItem && <Notice tone="danger" title="ทำรายการไม่สำเร็จ" detail={error} />}
+
+      <div className="wp-panel">
+        <div className="wp-tabs" role="group" aria-label="สถานะงาน">
+          {[{ value: 'all', label: 'ทั้งหมด', tone: 'neutral' as QueueTone }, ...QUEUE_STATUSES].map((status) => (
+            <button
+              key={status.value}
+              type="button"
+              className={`is-${status.tone}`}
+              aria-pressed={statusFilter === status.value}
+              onClick={() => setStatusFilter(statusFilter === status.value ? 'all' : status.value)}
+            >
+              <span>{status.label}</span>
+              {/* เมื่อกรองอยู่ เซิร์ฟเวอร์ส่งมาเฉพาะสถานะนั้น จึงไม่รู้จำนวนของสถานะอื่น */}
+              <strong>
+                {statusFilter === status.value
+                  ? items.length.toLocaleString()
+                  : statusFilter === 'all' ? countOf(status.value).toLocaleString() : '–'}
+              </strong>
+            </button>
+          ))}
         </div>
-      </div>
-
-      {error && (
-        <div className="alert alert-danger" style={{ marginTop: 12 }}>{error}</div>
-      )}
-
-      <div className="workflow-summary-grid">
-        {QUEUE_STATUSES.slice(0, 4).map((s) => (
-          <div key={s.value} className="workflow-stat" style={{ ['--stat-color' as string]: s.color }}>
-            <div className="workflow-stat__value">{statusCounts[s.value] || 0}</div>
-            <div className="workflow-stat__label">{s.label}</div>
-          </div>
-        ))}
-      </div>
-
-      <div className="workflow-chip-row">
-        {QUEUE_STATUSES.map((s) => (
-          <span
-            key={s.value}
-            onClick={() => setStatusFilter(statusFilter === s.value ? 'all' : s.value)}
-            className={`workflow-chip ${statusFilter === s.value ? 'is-active' : ''}`}
-            style={{ ['--chip-color' as string]: s.color }}
-          >
-            {s.label} ({statusCounts[s.value] || 0})
-          </span>
-        ))}
-      </div>
-
-      <div className="card workflow-panel workflow-table-card">
-        <div className="card-header">
-          <span className="workflow-table-title">รายการคิวงาน</span>
-          <span className="workflow-table-meta">ทั้งหมด {items.length} รายการ</span>
+        <div className="wp-listbar">
+          <div>แสดง <strong>{items.length.toLocaleString()}</strong> รายการ{items.length >= 500 && ' (สูงสุด 500 รายการ ลองย่อช่วงวันที่)'}</div>
         </div>
-        <div className="card-body" style={{ padding: 0 }}>
-          <div className="modal-table-wrap">
-            <table className="data-table workflow-readable-table workflow-readable-table--queue">
+        {items.length === 0 ? (
+          <div className="wp-empty">{loading ? 'กำลังโหลด...' : 'ไม่พบงานในช่วงวันที่และสถานะนี้'}</div>
+        ) : (
+          <div className="wp-table-wrap">
+            <table className="wp-table">
               <thead>
                 <tr>
-                  <th>VN</th>
-                  <th>HN</th>
-                  <th>ชื่อ-สกุล</th>
-                  <th>สิทธิ์</th>
+                  <th>VN / HN</th>
+                  <th>ผู้ป่วย / สิทธิ์</th>
                   <th>วันที่บริการ</th>
                   <th>สถานะ</th>
                   <th>ผู้รับผิดชอบ</th>
                   <th>หมายเหตุ</th>
                   <th>อัปเดต</th>
-                  <th></th>
+                  <th aria-label="จัดการ" />
                 </tr>
               </thead>
               <tbody>
-                {items.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} style={{ textAlign: 'center', color: '#9ca3af', padding: 24 }}>
-                      ไม่พบข้อมูล
+                {items.map((item) => (
+                  <tr key={item.vn}>
+                    <td data-label="VN / HN" className="is-nowrap"><span className="wp-code">{item.vn}</span><small>HN {item.hn || '-'}</small></td>
+                    <td data-label="ผู้ป่วย / สิทธิ์" className="is-name"><span>{item.patient_name || '-'}</span><small>{item.fund || '-'}</small></td>
+                    <td data-label="วันที่บริการ" className="is-nowrap"><span>{item.service_date ? formatThaiShortDate(item.service_date.slice(0, 10)) : '-'}</span></td>
+                    <td data-label="สถานะ"><Pill tone={statusTone(item.queue_status)}>{statusLabel(item.queue_status)}</Pill></td>
+                    <td data-label="ผู้รับผิดชอบ"><span>{item.assigned_to || '-'}</span></td>
+                    <td data-label="หมายเหตุ" className="is-wide"><span>{item.notes || '-'}</span></td>
+                    <td data-label="อัปเดต" className="is-nowrap"><span className="wp-number">{item.updated_at ? new Date(item.updated_at).toLocaleDateString('th-TH') : '-'}</span></td>
+                    <td>
+                      <button type="button" className="wp-button is-small" aria-label={`แก้ไข VN ${item.vn}`} onClick={() => handleEditOpen(item)} disabled={saving === item.vn}>แก้ไข</button>
                     </td>
                   </tr>
-                ) : (
-                  items.map((item) => (
-                    <tr key={item.vn}>
-                      <td className="table-cell-nowrap workflow-id-cell">{item.vn}</td>
-                      <td className="table-cell-nowrap workflow-id-cell">{item.hn || '-'}</td>
-                      <td className="workflow-person-cell">{item.patient_name || '-'}</td>
-                      <td>{item.fund || '-'}</td>
-                      <td className="table-cell-nowrap">{item.service_date?.slice(0, 10) || '-'}</td>
-                      <td>
-                        <span
-                          className="workflow-status-pill"
-                          style={{ ['--pill-color' as string]: statusColor(item.queue_status) }}
-                        >
-                          {statusLabel(item.queue_status)}
-                        </span>
-                      </td>
-                      <td className="workflow-owner-cell">{item.assigned_to || '-'}</td>
-                      <td className="workflow-note-cell">{item.notes || '-'}</td>
-                      <td className="table-cell-nowrap" style={{ fontSize: 12, color: '#6b7280' }}>
-                        {item.updated_at ? new Date(item.updated_at).toLocaleDateString('th-TH') : '-'}
-                      </td>
-                      <td>
-                        <button
-                          className="btn btn-secondary"
-                          style={{ padding: '3px 10px', fontSize: 12 }}
-                          onClick={() => handleEditOpen(item)}
-                          disabled={saving === item.vn}
-                        >
-                          แก้ไข
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
+                ))}
               </tbody>
             </table>
           </div>
-        </div>
+        )}
       </div>
 
       {editItem && (
-        <div
-          className="workflow-modal-backdrop"
-          onClick={(e) => { if (e.target === e.currentTarget) setEditItem(null); }}
-        >
+        <ModalDialog className="workflow-modal-backdrop" labelledBy="queue-edit-title" onClose={() => setEditItem(null)}>
           <div className="workflow-modal">
             <div className="workflow-modal__header">
-              <h3 className="workflow-modal__title">แก้ไขสถานะ — VN {editItem.vn}</h3>
-              <p className="workflow-modal__subtitle">อัปเดตเจ้าของงาน สถานะปัจจุบัน และหมายเหตุให้ทีมเห็นข้อมูลชุดเดียวกัน</p>
+              <h2 className="workflow-modal__title" id="queue-edit-title">แก้ไขสถานะ VN {editItem.vn}</h2>
             </div>
-            <div className="workflow-modal__body">
-            <div className="form-group">
-              <label>สถานะ</label>
-              <select className="form-control" value={editStatus} onChange={(e) => setEditStatus(e.target.value)}>
-                {QUEUE_STATUSES.map((s) => (
-                  <option key={s.value} value={s.value}>{s.label}</option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label>ผู้รับผิดชอบ</label>
-              <input type="text" className="form-control" value={editAssigned} onChange={(e) => setEditAssigned(e.target.value)} placeholder="ชื่อหรือแผนก" />
-            </div>
-            <div className="form-group">
-              <label>หมายเหตุ</label>
-              <textarea className="form-control" rows={3} value={editNotes} onChange={(e) => setEditNotes(e.target.value)} placeholder="รายละเอียด..." />
-            </div>
-            <div className="workflow-modal__actions">
-              <button className="btn btn-secondary" onClick={() => setEditItem(null)}>ยกเลิก</button>
-              <button className="btn btn-primary" onClick={handleEditSave} disabled={saving === editItem.vn}>
-                {saving === editItem.vn ? 'กำลังบันทึก...' : 'บันทึก'}
-              </button>
-            </div>
+            <div className="workflow-modal__body wp">
+              {error && <Notice tone="danger" title="บันทึกไม่สำเร็จ" detail={error} />}
+              <Field label="สถานะ">
+                <select value={editStatus} onChange={(event) => setEditStatus(event.target.value)}>
+                  {QUEUE_STATUSES.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}
+                </select>
+              </Field>
+              <Field label="ผู้รับผิดชอบ">
+                <input type="text" value={editAssigned} onChange={(event) => setEditAssigned(event.target.value)} placeholder="ชื่อหรือแผนก" />
+              </Field>
+              <Field label="หมายเหตุ">
+                <textarea rows={3} value={editNotes} onChange={(event) => setEditNotes(event.target.value)} />
+              </Field>
+              <div className="workflow-modal__actions">
+                <button type="button" className="wp-button" onClick={() => setEditItem(null)}>ยกเลิก</button>
+                <button type="button" className="wp-button is-primary" onClick={handleEditSave} disabled={saving === editItem.vn}>
+                  {saving === editItem.vn ? 'กำลังบันทึก...' : 'บันทึก'}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </ModalDialog>
       )}
     </div>
   );

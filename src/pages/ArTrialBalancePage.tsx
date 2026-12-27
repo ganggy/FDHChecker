@@ -1419,6 +1419,7 @@ export const ArTrialBalancePage: React.FC = () => {
         <div className="artb-toolbar">
           <input
             type="month"
+            aria-label="งวดบัญชี"
             className="artb-month-input"
             value={periodYm}
             onChange={(e) => {
@@ -2224,16 +2225,16 @@ export const ArTrialBalancePage: React.FC = () => {
             </div>
             <div className="artb-form-grid">
               <div className="artb-field">
-                <label>วันที่เริ่มต้น</label>
-                <input type="date" value={hosxpStart} onChange={(e) => setHosxpStart(e.target.value)} />
+                <label htmlFor="artb-hosxpStart">วันที่เริ่มต้น</label>
+                <input id="artb-hosxpStart" type="date" value={hosxpStart} onChange={(e) => setHosxpStart(e.target.value)} />
               </div>
               <div className="artb-field">
-                <label>วันที่สิ้นสุด</label>
-                <input type="date" value={hosxpEnd} onChange={(e) => setHosxpEnd(e.target.value)} />
+                <label htmlFor="artb-hosxpEnd">วันที่สิ้นสุด</label>
+                <input id="artb-hosxpEnd" type="date" value={hosxpEnd} onChange={(e) => setHosxpEnd(e.target.value)} />
               </div>
               <div className="artb-field">
-                <label>กรองบัญชี (ไม่ระบุ = ทั้งหมด)</label>
-                <select value={hosxpAccount} onChange={(e) => setHosxpAccount(e.target.value)}>
+                <label htmlFor="artb-hosxpAccount">กรองบัญชี (ไม่ระบุ = ทั้งหมด)</label>
+                <select id="artb-hosxpAccount" value={hosxpAccount} onChange={(e) => setHosxpAccount(e.target.value)}>
                   <option value="">ทุกบัญชีลูกหนี้</option>
                   {detail.lines.map((l) => (
                     <option key={l.account_code} value={l.account_code}>
@@ -2243,8 +2244,8 @@ export const ArTrialBalancePage: React.FC = () => {
                 </select>
               </div>
               <div className="artb-field">
-                <label>ประเภทผู้ป่วย</label>
-                <select value={hosxpScope} onChange={(e) => setHosxpScope(e.target.value as 'ALL' | 'OPD' | 'IPD')}>
+                <label htmlFor="artb-hosxpScope">ประเภทผู้ป่วย</label>
+                <select id="artb-hosxpScope" value={hosxpScope} onChange={(e) => setHosxpScope(e.target.value as 'ALL' | 'OPD' | 'IPD')}>
                   <option value="ALL">ทั้งหมด (OPD + IPD)</option>
                   <option value="OPD">OPD</option>
                   <option value="IPD">IPD</option>
@@ -2347,8 +2348,8 @@ export const ArTrialBalancePage: React.FC = () => {
 
           <div className="artb-form-grid" style={{ marginBottom: 14 }}>
             <div className="artb-field">
-              <label>กรองบัญชีลูกหนี้</label>
-              <select value={autoMatchAccount} onChange={(e) => setAutoMatchAccount(e.target.value)}>
+              <label htmlFor="artb-autoMatchAccount">กรองบัญชีลูกหนี้</label>
+              <select id="artb-autoMatchAccount" value={autoMatchAccount} onChange={(e) => setAutoMatchAccount(e.target.value)}>
                 <option value="">ทุกบัญชีลูกหนี้ค้างรับ</option>
                 {detail.lines.map((l) => (
                   <option key={l.account_code} value={l.account_code}>
@@ -2358,8 +2359,8 @@ export const ArTrialBalancePage: React.FC = () => {
               </select>
             </div>
             <div className="artb-field">
-              <label>แหล่งข้อมูลการจ่ายเงิน</label>
-              <select
+              <label htmlFor="artb-autoMatchSourceMode">แหล่งข้อมูลการจ่ายเงิน</label>
+              <select id="artb-autoMatchSourceMode"
                 value={autoMatchSourceMode}
                 onChange={(e) => setAutoMatchSourceMode(e.target.value as 'BOTH' | 'STM' | 'REP')}
               >
@@ -2369,8 +2370,8 @@ export const ArTrialBalancePage: React.FC = () => {
               </select>
             </div>
             <div className="artb-field">
-              <label>ความคลาดเคลื่อนวันที่รับบริการ</label>
-              <select
+              <label htmlFor="artb-autoMatchDateDiff">ความคลาดเคลื่อนวันที่รับบริการ</label>
+              <select id="artb-autoMatchDateDiff"
                 value={autoMatchDateDiff}
                 onChange={(e) => setAutoMatchDateDiff(Number(e.target.value))}
               >
@@ -3094,8 +3095,8 @@ export const ArTrialBalancePage: React.FC = () => {
             <form onSubmit={handleAddManualEntry}>
               <div className="artb-form-grid">
                 <div className="artb-field">
-                  <label>รหัสบัญชี</label>
-                  <select value={manualAccount} onChange={(e) => setManualAccount(e.target.value)} disabled={isLocked}>
+                  <label htmlFor="artb-manualAccount">รหัสบัญชี</label>
+                  <select id="artb-manualAccount" value={manualAccount} onChange={(e) => setManualAccount(e.target.value)} disabled={isLocked}>
                     {detail.lines.map((l) => (
                       <option key={l.account_code} value={l.account_code}>
                         {l.account_code} — {l.account_name}
@@ -3104,8 +3105,8 @@ export const ArTrialBalancePage: React.FC = () => {
                   </select>
                 </div>
                 <div className="artb-field">
-                  <label>ประเภทรายการ</label>
-                  <select
+                  <label htmlFor="artb-manualType">ประเภทรายการ</label>
+                  <select id="artb-manualType"
                     value={manualType}
                     onChange={(e) => setManualType(e.target.value as TrialBalanceManualEntryType)}
                     disabled={isLocked}
@@ -3117,8 +3118,8 @@ export const ArTrialBalancePage: React.FC = () => {
                   </select>
                 </div>
                 <div className="artb-field">
-                  <label>จำนวนเงิน (บาท)</label>
-                  <input
+                  <label htmlFor="artb-manualAmount">จำนวนเงิน (บาท)</label>
+                  <input id="artb-manualAmount"
                     type="number"
                     step="0.01"
                     min="0.01"
@@ -3129,8 +3130,8 @@ export const ArTrialBalancePage: React.FC = () => {
                   />
                 </div>
                 <div className="artb-field">
-                  <label>วันที่เอกสาร</label>
-                  <input
+                  <label htmlFor="artb-manualDate">วันที่เอกสาร</label>
+                  <input id="artb-manualDate"
                     type="date"
                     value={manualDate}
                     onChange={(e) => setManualDate(e.target.value)}
@@ -3138,8 +3139,8 @@ export const ArTrialBalancePage: React.FC = () => {
                   />
                 </div>
                 <div className="artb-field">
-                  <label>เลขที่อ้างอิง</label>
-                  <input
+                  <label htmlFor="artb-manualRefNo">เลขที่อ้างอิง</label>
+                  <input id="artb-manualRefNo"
                     type="text"
                     placeholder="เช่น JV-2569-09"
                     value={manualRefNo}
@@ -3148,8 +3149,8 @@ export const ArTrialBalancePage: React.FC = () => {
                   />
                 </div>
                 <div className="artb-field">
-                  <label>คำอธิบาย</label>
-                  <input
+                  <label htmlFor="artb-manualDesc">คำอธิบาย</label>
+                  <input id="artb-manualDesc"
                     type="text"
                     placeholder="เหตุผลการปรับปรุง..."
                     value={manualDesc}
@@ -3241,8 +3242,8 @@ export const ArTrialBalancePage: React.FC = () => {
               <form onSubmit={handleAdminResetPeriod}>
                 <div className="artb-form-grid">
                   <div className="artb-field">
-                    <label>ขอบเขตการล้างข้อมูล</label>
-                    <select
+                    <label htmlFor="artb-resetScope">ขอบเขตการล้างข้อมูล</label>
+                    <select id="artb-resetScope"
                       value={resetScope}
                       onChange={(e) =>
                         setResetScope(
@@ -3270,8 +3271,8 @@ export const ArTrialBalancePage: React.FC = () => {
                     />
                   </div>
                   <div className="artb-field">
-                    <label>เหตุผลการล้างข้อมูล (บันทึก Audit Log)</label>
-                    <input
+                    <label htmlFor="artb-resetReason">เหตุผลการล้างข้อมูล (บันทึก Audit Log)</label>
+                    <input id="artb-resetReason"
                       type="text"
                       placeholder="เช่น ล้างข้อมูลทดสอบเพื่อตั้งต้นงวดจริง..."
                       value={resetReason}
@@ -3347,8 +3348,8 @@ export const ArTrialBalancePage: React.FC = () => {
               กรุณาระบุเหตุผลในการปลดล็อกงวด {detail?.period.period_label} ระบบจะบันทึกชื่อผู้ปลดล็อกและเวลาลง Audit Log
             </p>
             <div className="artb-field">
-              <label>เหตุผลการปลดล็อก</label>
-              <textarea
+              <label htmlFor="artb-unlockReason">เหตุผลการปลดล็อก</label>
+              <textarea id="artb-unlockReason"
                 rows={3}
                 value={unlockReason}
                 onChange={(e) => setUnlockReason(e.target.value)}

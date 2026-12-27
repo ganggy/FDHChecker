@@ -70,7 +70,8 @@ export const CheckTable: React.FC<CheckTableProps> = ({ items, startIndex = 0, o
               <tr key={item.id} className="is-clickable" onClick={() => onRowClick?.(item)}>
                 <td data-label="ลำดับ"><span className="wp-number">{startIndex + index + 1}</span></td>
                 <td data-label="VN / HN" className="is-nowrap">
-                  <span className="wp-code">{item.vn}</span>
+                  {/* ไม่มี onClick เอง: การกดปุ่มส่งต่อไปที่ onClick ของแถว */}
+                  <button type="button" className="row-open wp-code" aria-label={`ดูรายละเอียด VN ${item.vn}`}>{item.vn}</button>
                   <small>HN {item.hn}</small>
                 </td>
                 <td data-label="ผู้ป่วย / สิทธิ์" className="is-name">

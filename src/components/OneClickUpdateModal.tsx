@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ModalDialog } from './ModalDialog';
 import {
   fetchSystemUpdateStatus,
   resetSystemUpdateLock,
@@ -244,7 +245,10 @@ export const OneClickUpdateModal: React.FC<OneClickUpdateModalProps> = ({
   const busy = phase === 'updating' || phase === 'restarting' || phase === 'done';
 
   return (
-    <div
+    <ModalDialog
+      className="update-dialog"
+      label="อัปเดตระบบ 1 คลิก"
+      onClose={() => { if (!busy) onClose(); }}
       style={{
         position: 'fixed',
         inset: 0,
@@ -256,9 +260,6 @@ export const OneClickUpdateModal: React.FC<OneClickUpdateModalProps> = ({
         zIndex: 2000,
         padding: 16,
       }}
-      role="dialog"
-      aria-modal="true"
-      aria-label="อัปเดตระบบ 1 คลิก"
     >
       <div
         className="card"
@@ -465,6 +466,6 @@ export const OneClickUpdateModal: React.FC<OneClickUpdateModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </ModalDialog>
   );
 };

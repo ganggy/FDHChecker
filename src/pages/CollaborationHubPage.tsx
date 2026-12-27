@@ -288,7 +288,7 @@ export default function CollaborationHubPage({ currentUser }: { currentUser: Aut
         <button className={activeTab === 'chat' ? 'active' : ''} onClick={() => setActiveTab('chat')}>แชตกลุ่ม {unreadTotal > 0 && <b>{unreadTotal}</b>}</button>
       </nav>
 
-      <main className="collaboration-layout">
+      <div className="collaboration-layout">
         <section className={`collaboration-overview ${activeTab === 'overview' ? 'mobile-active' : ''}`}>
           <div className="collaboration-summary-grid">
             <article className="summary-tile summary-tile--all"><span>งานในคิว</span><strong>{overview.summary.total.toLocaleString('th-TH')}</strong><small>รายการทั้งหมด</small></article>
@@ -355,7 +355,7 @@ export default function CollaborationHubPage({ currentUser }: { currentUser: Aut
             <button type="button" className="chat-send-button" onClick={() => void handleSend()} disabled={!draft.trim() || sending || uploading} aria-label="ส่งข้อความ">{uploading ? '…' : '➤'}</button>
           </footer>
         </section>
-      </main>
+      </div>
     </div>
   );
 }

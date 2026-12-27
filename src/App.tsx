@@ -8,8 +8,11 @@ import { LocalAiAssistant } from './components/LocalAiAssistant';
 import { TableScrollNavigator } from './components/TableScrollNavigator';
 import { GlobalEclaimSyncWidget } from './components/GlobalEclaimSyncWidget';
 import { OneClickUpdateModal } from './components/OneClickUpdateModal';
+import { ModalDialog } from './components/ModalDialog';
+import ErrorBoundary from './ErrorBoundary';
 import { eclaimGlobalSyncState } from './services/eclaimGlobalSyncState';
-import { resolveConsolidatedArNavigation, type AppPage } from './utils/navigationState';
+import { isConsolidatedArPage, resolveConsolidatedArNavigation, type AppPage } from './utils/navigationState';
+import { pageFromHash, pageToHash } from './utils/pageUrl';
 
 import './App.css';
 import './styles/mobile.css';
@@ -86,8 +89,10 @@ const SsjRawServReportPage = lazyNamed(() => import('./pages/SsjRawServReportPag
 const OfficialReceivablePage = lazyNamed(() => import('./pages/OfficialReceivablePage'), 'OfficialReceivablePage');
 const ReceivableStandardReportPage = lazyNamed(() => import('./pages/ReceivableStandardReportPage'), 'ReceivableStandardReportPage');
 
+const pageLoading = <div className="page-loading" role="status">กำลังโหลดหน้าจอ...</div>;
+
 function App() {
-  const [requestedPage, setCurrentPage] = useState<AppPage>('staff');
+  const [requestedPage, setCurrentPage] = useState<AppPage>(() => pageFromHash(window.location.hash) ?? 'staff');
   const [navPanel, setNavPanel] = useState<'tools' | 'user' | null>(null);
   const [menuQuery, setMenuQuery] = useState('');
   const [menuGroupFilter, setMenuGroupFilter] = useState('');
@@ -101,6 +106,9 @@ function App() {
   const [passwordError, setPasswordError] = useState('');
   const [passwordSaving, setPasswordSaving] = useState(false);
   const navMenuRef = useRef<HTMLElement | null>(null);
+  const userButtonRef = useRef<HTMLButtonElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const urlWrittenRef = useRef(false);
   const closeNavPanel = useCallback(() => {
     setNavPanel(null);
     setMenuQuery('');
@@ -229,14 +237,14 @@ function App() {
   useEffect(() => {
     if (!mobileMenuOpen) return;
     const previousOverflow = document.body.style.overflow;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMobileMenuOpen(false);
-    };
+    // เมนูนี้มีเฉพาะจอแคบ ถ้าหมุนจอจนกว้างแล้วไม่ปิด กล่องที่มองไม่เห็นจะบังทั้งหน้า
+    const wideScreen = window.matchMedia('(min-width: 981px)');
+    const closeOnWideScreen = () => { if (wideScreen.matches) setMobileMenuOpen(false); };
     document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', closeOnEscape);
+    wideScreen.addEventListener('change', closeOnWideScreen);
     return () => {
       document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', closeOnEscape);
+      wideScreen.removeEventListener('change', closeOnWideScreen);
     };
   }, [mobileMenuOpen]);
 
@@ -264,6 +272,46 @@ function App() {
       setRepstmEverVisited(true);
     }
   }, [currentPage]);
+
+  // ที่อยู่ในแถบเบราว์เซอร์ตามหน้าที่เปิด เพื่อให้รีเฟรช ปุ่มย้อนกลับ และบุ๊กมาร์กใช้ได้
+  useEffect(() => {
+    if (!authSession) {
+      urlWrittenRef.current = false;
+      return;
+    }
+    if (!currentPage || isConsolidatedArPage(currentPage)) return;
+    const hash = pageToHash(currentPage);
+    if (window.location.hash !== hash) {
+      // ครั้งแรก และเมื่อถูกพาออกจากหน้าที่ไม่มีสิทธิ์ ต้องไม่ทิ้งที่อยู่เดิมไว้ให้ย้อนกลับไปเจอ
+      if (urlWrittenRef.current && currentPage === requestedPage) window.history.pushState(null, '', hash);
+      else window.history.replaceState(null, '', hash);
+    }
+    urlWrittenRef.current = true;
+  }, [authSession, currentPage, requestedPage]);
+
+  useEffect(() => {
+    if (!authSession) return;
+    const followAddress = () => {
+      const page = pageFromHash(window.location.hash);
+      const target = page && resolveConsolidatedArNavigation(page).targetPage;
+      if (!target || !canOpenPage(target)) {
+        if (currentPage) window.history.replaceState(null, '', pageToHash(currentPage));
+        return;
+      }
+      if (target !== page) window.history.replaceState(null, '', pageToHash(target));
+      setCurrentPage(target);
+      window.dispatchEvent(new CustomEvent('fdh:ar-tab-sync'));
+      closeNavPanel();
+      setMobileMenuOpen(false);
+    };
+    window.addEventListener('popstate', followAddress);
+    return () => window.removeEventListener('popstate', followAddress);
+  }, [authSession, canOpenPage, closeNavPanel, currentPage]);
+
+  useEffect(() => {
+    const pageName = authSession && currentPage ? menuLabelByPage[currentPage] : '';
+    document.title = pageName ? `${pageName} · FDH Checker` : 'FDH Checker';
+  }, [authSession, currentPage]);
 
   useEffect(() => {
     return eclaimGlobalSyncState.subscribe((st) => {
@@ -295,12 +343,7 @@ function App() {
 
   // Auto-redirect if requestedPage starts on one of the 4 consolidated legacy AR routes
   useEffect(() => {
-    if (
-      currentPage === 'receivableAdjustment' ||
-      currentPage === 'smtBudget' ||
-      currentPage === 'officialReceivable' ||
-      currentPage === 'receivableStandardReport'
-    ) {
+    if (currentPage && isConsolidatedArPage(currentPage)) {
       const resolved = resolveConsolidatedArNavigation(currentPage);
       if (resolved.redirected && canOpenPage(resolved.targetPage)) {
         setCurrentPage(resolved.targetPage);
@@ -446,6 +489,8 @@ function App() {
 
   return (
     <div className="app-shell">
+      {/* ปุ่ม ไม่ใช่ลิงก์ เพราะส่วน # ของที่อยู่ใช้เก็บชื่อหน้า */}
+      <button type="button" className="skip-link" onClick={() => mainRef.current?.focus()}>ข้ามเมนูไปเนื้อหา</button>
       <nav className="navbar" ref={navMenuRef}>
         <div className="navbar-top">
           <div className="navbar-brand">
@@ -486,6 +531,7 @@ function App() {
             )}
             <div className="nav2-user">
               <button
+                ref={userButtonRef}
                 type="button"
                 className={`nav2-user-btn ${navPanel === 'user' ? 'is-open' : ''}`}
                 onClick={() => (navPanel === 'user' ? closeNavPanel() : setNavPanel('user'))}
@@ -518,6 +564,8 @@ function App() {
                     role="menuitem"
                     className="nav2-user-item"
                     onClick={() => {
+                      // รายการนี้หายไปพร้อมเมนู จึงย้ายโฟกัสก่อนให้กล่องคืนโฟกัสได้ถูกที่
+                      userButtonRef.current?.focus();
                       closeNavPanel();
                       setPasswordDialogOpen(true);
                     }}
@@ -668,13 +716,8 @@ function App() {
       {navPanel === 'tools' && <div className="nav2-scrim" aria-hidden="true" />}
 
       {mobileMenuOpen && (
-        <div className="mobile-nav-layer">
-          <button
-            className="mobile-nav-backdrop"
-            type="button"
-            aria-label="ปิดเมนู"
-            onClick={() => setMobileMenuOpen(false)}
-          />
+        <ModalDialog className="mobile-nav-layer" label="เมนูทั้งหมด" onClose={() => setMobileMenuOpen(false)}>
+          <div className="mobile-nav-backdrop" onClick={() => setMobileMenuOpen(false)} />
           <aside className="mobile-nav-drawer" aria-label="เมนูหลัก">
             <header className="mobile-nav-header">
               <div className="mobile-nav-brand">
@@ -752,11 +795,22 @@ function App() {
               <button type="button" className="is-danger" onClick={() => void handleLogout()}>⏻ ออกจากระบบ</button>
             </footer>
           </aside>
-        </div>
+        </ModalDialog>
       )}
 
-      <div className="app-main">
-        <Suspense fallback={<div className="page-loading" role="status">กำลังโหลดหน้าจอ...</div>}>
+      <main className="app-main" ref={mainRef} tabIndex={-1}>
+        {/* แยกจากหน้าอื่น เพราะงานนำเข้าที่ค้างอยู่ต้องไม่หายเมื่อหน้าอื่นพัง */}
+        {(repstmEverVisited || currentPage === 'repstm') && (
+          <div style={{ display: currentPage === 'repstm' ? 'contents' : 'none' }}>
+            <ErrorBoundary resetKey={currentPage}>
+              <Suspense fallback={pageLoading}>
+                <RepStmImportPage />
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+        )}
+        <ErrorBoundary resetKey={currentPage}>
+        <Suspense fallback={pageLoading}>
         {currentPage === 'staff' && <StaffPage />}
         {currentPage === 'ipd' && <IPDPage />}
         {currentPage === 'ipdExport' && <IpdFdhExportPage />}
@@ -772,11 +826,6 @@ function App() {
         {currentPage === 'fdhImport' && <FDHImportStatusPage />}
         {currentPage === 'fdhClaimDetail' && <FdhClaimDetailImportPage />}
         {currentPage === 'nhsoClose' && <NhsoClosePage />}
-        {(repstmEverVisited || currentPage === 'repstm') && (
-          <div style={{ display: currentPage === 'repstm' ? 'contents' : 'none' }}>
-            <RepStmImportPage />
-          </div>
-        )}
         {currentPage === 'repstmDownload' && <RepStmDownloadPage />}
         {currentPage === 'rightsServiceDashboard' && <RightsServiceDashboardPage />}
         {currentPage === 'repstmManage' && <RepStmManagePage />}
@@ -831,7 +880,8 @@ function App() {
         {currentPage === 'settings' && <SettingsPage />}
         {currentPage === 'memberAdmin' && <MemberAdminPage />}
         </Suspense>
-      </div>
+        </ErrorBoundary>
+      </main>
       <nav className="mobile-bottom-nav" aria-label="เมนูลัด">
         {mobilePrimaryItems.map((item) => (
           <button
@@ -840,9 +890,10 @@ function App() {
             className={currentPage === item.page ? 'active' : ''}
             onClick={() => goToPage(item.page)}
             aria-current={currentPage === item.page ? 'page' : undefined}
+            aria-label={item.label}
           >
             <span aria-hidden="true">{item.icon}</span>
-            <b>{item.label}</b>
+            <b>{item.shortLabel || item.label}</b>
           </button>
         ))}
         <button
@@ -856,8 +907,8 @@ function App() {
         </button>
       </nav>
       {passwordDialogOpen && (
-        <div className="password-dialog-backdrop" role="presentation" onMouseDown={closePasswordDialog}>
-          <section className="password-dialog" role="dialog" aria-modal="true" aria-labelledby="password-dialog-title" onMouseDown={(event) => event.stopPropagation()}>
+        <ModalDialog className="password-dialog-backdrop" labelledBy="password-dialog-title" onClose={closePasswordDialog}>
+          <section className="password-dialog">
             <header>
               <div>
                 <h2 id="password-dialog-title">เปลี่ยนรหัสผ่าน</h2>
@@ -870,14 +921,14 @@ function App() {
               <label>รหัสผ่านใหม่<input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label>
               <label>ยืนยันรหัสผ่านใหม่<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
               <small>อย่างน้อย 12 ตัวอักษร และต้องไม่ซ้ำกับรหัสผ่านเดิม</small>
-              {passwordError && <div className="alert alert-danger">{passwordError}</div>}
+              {passwordError && <div className="alert alert-danger" role="alert">{passwordError}</div>}
             </div>
             <footer>
               <button type="button" className="btn" onClick={closePasswordDialog} disabled={passwordSaving}>ยกเลิก</button>
               <button type="button" className="btn btn-primary" onClick={() => void handleChangePassword()} disabled={passwordSaving || !currentPassword || !newPassword || !confirmPassword}>{passwordSaving ? 'กำลังบันทึก…' : 'เปลี่ยนรหัสผ่าน'}</button>
             </footer>
           </section>
-        </div>
+        </ModalDialog>
       )}
       {!mobileMenuOpen && currentPage !== 'aiReports' && (
         <LocalAiAssistant avoidBottomActionBar={currentPage === 'fdh' || currentPage === 'ipdExport'} />

@@ -171,7 +171,7 @@ export function AiReportWorkspacePage() {
   };
 
   return (
-    <main className="ai-report-page">
+    <div className="ai-report-page">
       <aside className="ai-report-sidebar">
         <div className="ai-report-brand"><span>✨</span><div><strong>FDH AI Report</strong><small>รายงานจากข้อมูลจริง</small></div></div>
         <button type="button" className="ai-report-new" onClick={() => { setWorkspaceView('chat'); void reset(); }}>＋ บทสนทนาใหม่</button>
@@ -302,6 +302,6 @@ export function AiReportWorkspacePage() {
         </>
         )}
       </section>
-    </main>
+    </div>
   );
 }

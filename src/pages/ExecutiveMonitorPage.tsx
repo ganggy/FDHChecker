@@ -721,8 +721,8 @@ export const ExecutiveMonitorPage: React.FC = () => {
 
         <div className="filter-inputs-grid">
           <div className="filter-field">
-            <label>ปีงบประมาณ e-Budget (SMT)</label>
-            <select
+            <label htmlFor="exec-budgetYear">ปีงบประมาณ e-Budget (SMT)</label>
+            <select id="exec-budgetYear"
               value={budgetYear}
               onChange={(e) => handleBudgetYearChange(e.target.value)}
             >
@@ -743,8 +743,8 @@ export const ExecutiveMonitorPage: React.FC = () => {
           </div>
 
           <div className="filter-field">
-            <label>ตั้งแต่วันที่ (Service Date)</label>
-            <input
+            <label htmlFor="exec-startDate">ตั้งแต่วันที่ (Service Date)</label>
+            <input id="exec-startDate"
               type="date"
               value={startDate}
               onChange={(e) => {
@@ -765,8 +765,8 @@ export const ExecutiveMonitorPage: React.FC = () => {
           </div>
 
           <div className="filter-field">
-            <label>ถึงวันที่</label>
-            <input
+            <label htmlFor="exec-endDate">ถึงวันที่</label>
+            <input id="exec-endDate"
               type="date"
               value={endDate}
               onChange={(e) => {
@@ -777,8 +777,8 @@ export const ExecutiveMonitorPage: React.FC = () => {
           </div>
 
           <div className="filter-field">
-            <label>ประเภทบริการ</label>
-            <select
+            <label htmlFor="exec-selectedService">ประเภทบริการ</label>
+            <select id="exec-selectedService"
               value={selectedService}
               onChange={(e) => setSelectedService(e.target.value)}
             >
@@ -792,8 +792,8 @@ export const ExecutiveMonitorPage: React.FC = () => {
           </div>
 
           <div className="filter-field">
-            <label>สิทธิการรักษา</label>
-            <select
+            <label htmlFor="exec-selectedRight">สิทธิการรักษา</label>
+            <select id="exec-selectedRight"
               value={selectedRight}
               onChange={(e) => setSelectedRight(e.target.value)}
             >
@@ -822,7 +822,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
       {loading && !data ? (
         <div className="state-container">
           <div className="spinner" />
-          <p style={{ color: '#64748b', fontWeight: 500 }}>
+          <p style={{ color: 'var(--text-muted)', fontWeight: 500 }}>
             กำลังรวบรวมและวิเคราะห์ข้อมูล REP, STM, และ e-Budget SMT...
           </p>
         </div>
@@ -958,7 +958,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                 </div>
                 <div className="step-card-main-val">
                   {formatNumber(data.pipeline?.totalHospitalVisits ?? 0)}
-                  <span style={{ fontSize: '0.8rem', fontWeight: 500, color: '#64748b', marginLeft: '4px' }}>visits</span>
+                  <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--text-muted)', marginLeft: '4px' }}>visits</span>
                 </div>
                 <div className="step-card-sub">
                   OPD: {formatNumber(data.pipeline?.hospitalOpdVisits ?? 0)} • IPD: {formatNumber(data.pipeline?.hospitalIpdVisits ?? 0)}
@@ -996,7 +996,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                 <div className="step-card-title">
                   <span>💰</span> ได้รับชดเชยทั้งหมด
                 </div>
-                <div className="step-card-main-val" style={{ color: '#059669' }}>
+                <div className="step-card-main-val" style={{ color: '#047857' }}>
                   ฿{formatCurrency(data.pipeline?.totalReimbursedAmount ?? data.summary.totalReimbursedAmount)}
                 </div>
                 <div className="step-card-sub">
@@ -1035,7 +1035,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                 <div className="step-card-title">
                   <span>⏳</span> รอเงินโอน
                 </div>
-                <div className="step-card-main-val" style={{ color: '#d97706' }}>
+                <div className="step-card-main-val" style={{ color: 'var(--warning)' }}>
                   ฿{formatCurrency(data.pipeline?.pendingTransferAmount ?? data.summary.totalSmtWaitAmount)}
                 </div>
                 <div className="step-card-sub">
@@ -1210,7 +1210,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                                     {cell.claimedCount > 0 ? (
                                       <strong>{formatNumber(cell.claimedCount)} visit</strong>
                                     ) : (
-                                      <span style={{ color: '#94a3b8' }}>-</span>
+                                      <span style={{ color: 'var(--text-muted)' }}>-</span>
                                     )}
                                   </td>
                                 );
@@ -1226,7 +1226,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                                         </div>
                                       </div>
                                     ) : (
-                                      <span style={{ color: '#94a3b8' }}>-</span>
+                                      <span style={{ color: 'var(--text-muted)' }}>-</span>
                                     )}
                                   </td>
                                 );
@@ -1236,7 +1236,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                                   {cell.claimedAmount > 0 ? (
                                     <span>฿{formatCurrency(cell.claimedAmount)}</span>
                                   ) : (
-                                    <span style={{ color: '#94a3b8' }}>-</span>
+                                    <span style={{ color: 'var(--text-muted)' }}>-</span>
                                   )}
                                 </td>
                               );
@@ -1250,7 +1250,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                                     {cell.pendingCCount > 0 ? (
                                       <strong>{formatNumber(cell.pendingCCount)} visit</strong>
                                     ) : (
-                                      <span style={{ color: '#94a3b8' }}>-</span>
+                                      <span style={{ color: 'var(--text-muted)' }}>-</span>
                                     )}
                                   </td>
                                 );
@@ -1269,7 +1269,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                                         </div>
                                       </div>
                                     ) : (
-                                      <span style={{ color: '#94a3b8' }}>-</span>
+                                      <span style={{ color: 'var(--text-muted)' }}>-</span>
                                     )}
                                   </td>
                                 );
@@ -1282,7 +1282,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                                   {cell.pendingCAmount > 0 ? (
                                     <span>฿{formatCurrency(cell.pendingCAmount)}</span>
                                   ) : (
-                                    <span style={{ color: '#94a3b8' }}>-</span>
+                                    <span style={{ color: 'var(--text-muted)' }}>-</span>
                                   )}
                                 </td>
                               );
@@ -1296,7 +1296,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                                     {cell.reimbursedCount > 0 ? (
                                       <strong>{formatNumber(cell.reimbursedCount)} visit</strong>
                                     ) : (
-                                      <span style={{ color: '#94a3b8' }}>-</span>
+                                      <span style={{ color: 'var(--text-muted)' }}>-</span>
                                     )}
                                   </td>
                                 );
@@ -1315,7 +1315,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                                         </div>
                                       </div>
                                     ) : (
-                                      <span style={{ color: '#94a3b8' }}>-</span>
+                                      <span style={{ color: 'var(--text-muted)' }}>-</span>
                                     )}
                                   </td>
                                 );
@@ -1328,7 +1328,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                                   {cell.reimbursedAmount > 0 ? (
                                     <span>฿{formatCurrency(cell.reimbursedAmount)}</span>
                                   ) : (
-                                    <span style={{ color: '#94a3b8' }}>-</span>
+                                    <span style={{ color: 'var(--text-muted)' }}>-</span>
                                   )}
                                 </td>
                               );
@@ -1359,7 +1359,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                                       )}
                                     </div>
                                   ) : (
-                                    <span style={{ color: '#94a3b8' }}>-</span>
+                                    <span style={{ color: 'var(--text-muted)' }}>-</span>
                                   )}
                                 </td>
                               );
@@ -1712,7 +1712,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                         <tr key={idx}>
                           <td>
                             <div style={{ fontWeight: 600 }}>{t.runDate || '-'}</div>
-                            <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                               {t.refDocNo || t.batchNo || ''}
                             </div>
                           </td>
@@ -1722,7 +1722,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                           </td>
                           <td>
                             <div>{t.mophId || '-'}</div>
-                            <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                               {t.mophDesc || ''}
                             </div>
                           </td>
@@ -1770,7 +1770,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="state-container" style={{ padding: '3rem' }}>
-                  <p style={{ color: '#64748b' }}>
+                  <p style={{ color: 'var(--text-muted)' }}>
                     ยังไม่พบข้อมูลงบประมาณ SMT ในปีงบประมาณ {budgetYear} กรุณากดซิงค์ข้อมูลจากหน้า SMT / e-Budget
                   </p>
                 </div>
@@ -1833,7 +1833,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="state-container" style={{ padding: '3rem' }}>
-                  <p style={{ color: '#16a34a', fontWeight: 600 }}>
+                  <p style={{ color: 'var(--success)', fontWeight: 600 }}>
                     🎉 ยอดเยี่ยม! ไม่พบรายการที่ติด C หรือ Deny ในช่วงเวลาที่เลือก
                   </p>
                 </div>
@@ -1869,7 +1869,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                     <span className="zero-c-card-title">เคสติด C (C-Codes / Denial)</span>
                     <span className="zero-c-card-icon">❌</span>
                   </div>
-                  <div className="zero-c-card-main-val" style={{ color: '#ea580c' }}>
+                  <div className="zero-c-card-main-val" style={{ color: '#c2410c' }}>
                     ฿{formatCurrency(data.zeroCAudit?.summary.cCodes.amount || 0)}
                   </div>
                   <div className="zero-c-card-sub">
@@ -2040,8 +2040,8 @@ export const ExecutiveMonitorPage: React.FC = () => {
                   <div className="drilldown-filter-controls">
                     {/* Department Filter */}
                     <div className="filter-select-group">
-                      <label>แผนก/จุดบริการ:</label>
-                      <select
+                      <label htmlFor="exec-selectedAuditDept">แผนก/จุดบริการ:</label>
+                      <select id="exec-selectedAuditDept"
                         value={selectedAuditDept}
                         onChange={(e) => setSelectedAuditDept(e.target.value)}
                       >
@@ -2056,8 +2056,8 @@ export const ExecutiveMonitorPage: React.FC = () => {
 
                     {/* Issue Type Filter */}
                     <div className="filter-select-group">
-                      <label>ประเภทปัญหา:</label>
-                      <select
+                      <label htmlFor="exec-selectedIssueType">ประเภทปัญหา:</label>
+                      <select id="exec-selectedIssueType"
                         value={selectedIssueType}
                         onChange={(e) => setSelectedIssueType(e.target.value)}
                       >
@@ -2072,6 +2072,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                     <div className="filter-search-group">
                       <input
                         type="text"
+                        aria-label="ค้นหารายการที่ผิดพลาด"
                         placeholder="ค้นหา VN, AN, HN, ชื่อ, หรือรหัส error..."
                         value={auditSearchQuery}
                         onChange={(e) => setAuditSearchQuery(e.target.value)}
@@ -2128,7 +2129,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                             </td>
                             <td>
                               <div style={{ fontWeight: 600 }}>{c.hn ? `HN ${c.hn}` : '-'}</div>
-                              <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{c.patientName || '-'}</div>
+                              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{c.patientName || '-'}</div>
                             </td>
                             <td style={{ fontSize: '0.825rem' }}>{c.maininscl || '-'}</td>
                             <td>
@@ -2155,7 +2156,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                   </div>
                 ) : (
                   <div className="state-container" style={{ padding: '3rem' }}>
-                    <p style={{ color: '#16a34a', fontWeight: 600 }}>
+                    <p style={{ color: 'var(--success)', fontWeight: 600 }}>
                       🎉 ไม่พบรายการเคสผิดพลาดตามเงื่อนไขตัวกรองที่เลือก
                     </p>
                   </div>
@@ -2173,7 +2174,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                     <h3>
                       {selectedSubSchemeRight.rightIcon} รายละเอียดสิทธิย่อย: {selectedSubSchemeRight.rightName}
                     </h3>
-                    <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '0.85rem' }}>
+                    <p style={{ margin: '4px 0 0', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
                       {selectedSubSchemeRight.rightDescription}
                     </p>
                   </div>
@@ -2229,7 +2230,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
                         })
                       ) : (
                         <tr>
-                          <td colSpan={8} className="text-center" style={{ color: '#64748b', padding: '2rem' }}>
+                          <td colSpan={8} className="text-center" style={{ color: 'var(--text-muted)', padding: '2rem' }}>
                             ไม่พบข้อมูลสิทธิย่อย
                           </td>
                         </tr>

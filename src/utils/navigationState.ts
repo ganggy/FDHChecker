@@ -1,4 +1,18 @@
-export type AppPage = 'staff' | 'ipd' | 'ipdExport' | 'ipdClaimMonitor' | 'dailyClaimMonitor' | 'rightsServiceDashboard' | 'collaboration' | 'aiReports' | 'hospitalReports' | 'ssjRawServ' | 'annualCheckupReport' | 'officialReceivable' | 'receivableStandardReport' | 'admin' | 'fdh' | 'fdhImport' | 'fdhClaimDetail' | 'nhsoClose' | 'repstm' | 'repstmDownload' | 'repstmManage' | 'sssExport' | 'sssRepStm' | 'drugCatalog' | 'receivable' | 'receivableSettlement' | 'receivableAdjustment' | 'arTrialBalance' | 'insuranceOverview' | 'accountingRevenueBudget' | 'smtBudget' | 'misCompare' | 'hsubPayment' | 'pcuHerbal' | 'pcuPayout' | 'pcuCaseCost' | 'unitCostProfit' | 'repDeny' | 'eclaimUuc2' | 'specific' | 'fundFdh' | 'fund43' | 'fundKtb' | 'fundOther' | 'monitor' | 'fsMonitor' | 'revenueOpportunity' | 'mophDmht' | 'mophVaccine' | 'guide' | 'settings' | 'memberAdmin' | 'authenSync' | 'preValidator' | 'workQueue' | 'rejectTracking' | 'reconciliation' | 'stmZeroAudit' | 'repSheetZeroAudit' | 'repDailySummary' | 'ppfsBenchmark' | 'ppfsVisitMatch' | 'uuc1Tracking' | 'ucOutsideCup' | 'dentalAudit' | 'ktbApproveCode' | 'icd9Lookup' | 'executiveMonitor' | 'claimChannelHub';
+export const appPages = [
+  'staff', 'ipd', 'ipdExport', 'ipdClaimMonitor', 'dailyClaimMonitor', 'rightsServiceDashboard',
+  'collaboration', 'aiReports', 'hospitalReports', 'ssjRawServ', 'annualCheckupReport', 'officialReceivable',
+  'receivableStandardReport', 'admin', 'fdh', 'fdhImport', 'fdhClaimDetail', 'nhsoClose', 'repstm',
+  'repstmDownload', 'repstmManage', 'sssExport', 'sssRepStm', 'drugCatalog', 'receivable',
+  'receivableSettlement', 'receivableAdjustment', 'arTrialBalance', 'insuranceOverview',
+  'accountingRevenueBudget', 'smtBudget', 'misCompare', 'hsubPayment', 'pcuHerbal', 'pcuPayout',
+  'pcuCaseCost', 'unitCostProfit', 'repDeny', 'eclaimUuc2', 'specific', 'fundFdh', 'fund43', 'fundKtb',
+  'fundOther', 'monitor', 'fsMonitor', 'revenueOpportunity', 'mophDmht', 'mophVaccine', 'guide', 'settings',
+  'memberAdmin', 'authenSync', 'preValidator', 'workQueue', 'rejectTracking', 'reconciliation',
+  'stmZeroAudit', 'repSheetZeroAudit', 'repDailySummary', 'ppfsBenchmark', 'ppfsVisitMatch', 'uuc1Tracking',
+  'ucOutsideCup', 'dentalAudit', 'ktbApproveCode', 'icd9Lookup', 'executiveMonitor', 'claimChannelHub',
+] as const;
+
+export type AppPage = (typeof appPages)[number];
 
 export interface DashboardNavigationPayload {
   source?: 'dashboard';
@@ -23,6 +37,10 @@ export interface DashboardNavigationPayload {
     showIncompleteOnly?: boolean;
   };
 }
+
+/** หน้าเดิมที่ย้ายไปเป็นแท็บของหน้าอื่นแล้ว เปิดเมื่อใดจะถูกพาไปหน้าใหม่เสมอ */
+export const isConsolidatedArPage = (page: AppPage) =>
+  page === 'receivableAdjustment' || page === 'smtBudget' || page === 'officialReceivable' || page === 'receivableStandardReport';
 
 const STORAGE_KEY = 'fdh-dashboard-navigation';
 const AR_TAB_INTENT_KEY = 'fdh-ar-tab-intent';

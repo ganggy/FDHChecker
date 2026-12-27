@@ -497,7 +497,7 @@ export const MemberAdminPage = () => {
                         <div className="muted">{user.username}</div>
                       </td>
                       <td>
-                        <select value={user.group_id || ''} onChange={(event) => handleUserUpdate(user.id, { groupId: Number(event.target.value) || null })}>
+                        <select aria-label={`กลุ่มของ ${user.display_name || user.username}`} value={user.group_id || ''} onChange={(event) => handleUserUpdate(user.id, { groupId: Number(event.target.value) || null })}>
                           <option value="">ไม่มีกลุ่ม</option>
                           {data.groups.map((group) => (
                             <option key={group.id} value={group.id}>{group.group_name}</option>
@@ -750,6 +750,7 @@ export const MemberAdminPage = () => {
               >
                 <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>ปลดล็อกด้วย IP เจาะจง:</span>
                 <input
+                  aria-label="IP ที่ต้องการปลดล็อก"
                   placeholder="เช่น 192.168.1.50 หรือ ::1"
                   value={manualIp}
                   onChange={(e) => setManualIp(e.target.value)}

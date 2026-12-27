@@ -5,7 +5,7 @@ export default function StmZeroAuditPage() {
   const [mode, setMode] = useState<'stm' | 'rep-sheet-zero'>('stm');
 
   return (
-    <main className="stm-zero-page">
+    <div className="stm-zero-page">
       <div
         style={{
           display: 'flex',
@@ -48,6 +48,6 @@ export default function StmZeroAuditPage() {
         </button>
       </div>
       <StmZeroAuditPanel mode={mode} />
-    </main>
+    </div>
   );
 }

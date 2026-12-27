@@ -548,7 +548,7 @@ export const MisHosComparePage: React.FC = () => {
         </aside>
 
         {/* Main Content */}
-        <main className="mis-main">
+        <div className="mis-main">
           {activeCache?.warning && (
             <div className="mis-alert mis-alert-warn">⚠️ {activeCache.warning}</div>
           )}
@@ -1263,7 +1263,7 @@ export const MisHosComparePage: React.FC = () => {
               </div>
             </>
           )}
-        </main>
+        </div>
       </div>
     </div>
   );

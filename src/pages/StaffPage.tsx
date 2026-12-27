@@ -5,7 +5,7 @@ import { CheckTable } from '../components/CheckTable';
 import { DetailModal } from '../components/DetailModal';
 import { IssuesPanel } from '../components/IssuesPanel';
 import { FundSummaryBar } from '../components/FundSummaryBar';
-import { CountTabs, DateRangePicker, Field, Notice, Pager, WorkHead } from '../components/WorkPage';
+import { CountTabs, DateRangePicker, Field, Filters, Notice, Pager, WorkHead } from '../components/WorkPage';
 import { usePager } from '../hooks/usePager';
 import * as XLSX from 'xlsx';
 import { evaluateBillingLogic } from '../utils/billingUtils';
@@ -244,7 +244,7 @@ export const StaffPage: React.FC = () => {
             </button>
           </div>
         </div>
-        <div className="wp-filters">
+        <Filters activeCount={[selectedFund !== '', uucFilter !== 'all', specialFilter !== 'all', opdAuditFilter !== 'all'].filter(Boolean).length}>
           <Field label="ค้นหา HN / ชื่อ">
             <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
           </Field>
@@ -275,7 +275,7 @@ export const StaffPage: React.FC = () => {
               <option value="clear">ผ่านกฎ OPD ({opdAuditCounts.clear.toLocaleString()})</option>
             </select>
           </Field>
-        </div>
+        </Filters>
       </div>
 
       {error && !loading && <Notice tone="danger" title="ดึงข้อมูลไม่สำเร็จ" detail={error} />}

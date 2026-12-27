@@ -1,27 +1,25 @@
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap');
-
 :root {
   --primary: #2563eb;
   --primary-dark: #1d4ed8;
   --primary-light: #eff6ff;
   --primary-border: #bfdbfe;
 
-  --success: #16a34a;
+  --success: #15803d;
   --success-light: #f0fdf4;
   --success-border: #bbf7d0;
 
-  --danger: #dc2626;
+  --danger: #c81e1e;
   --danger-light: #fef2f2;
   --danger-border: #fecaca;
 
-  --warning: #d97706;
+  --warning: #b45309;
   --warning-light: #fffbeb;
   --warning-border: #fde68a;
 
   --purple: #7c3aed;
   --purple-light: #f5f3ff;
 
-  --teal: #0d9488;
+  --teal: #0f766e;
   --teal-light: #f0fdfa;
 
   --bg: #f8fafc;
@@ -30,9 +28,10 @@
 
   --text-primary: #0f172a;
   --text-secondary: #334155;
-  --text-muted: #64748b;
+  --text-muted: #5b6779;
 
   --border: #e2e8f0;
+  --border-control: #cbd5e1;
   --border-light: #f1f5f9;
   --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
   --shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
@@ -42,12 +41,14 @@
 
   --radius-sm: 6px;
   --radius: 8px;
+  --radius-control: 9px;
   --radius-md: 10px;
   --radius-lg: 12px;
   --radius-xl: 16px;
   --radius-full: 9999px;
 
-  font-family: 'Noto Sans Thai', 'Inter', system-ui, sans-serif;
+  /* ฟอนต์โหลดจาก index.html แบบไม่ขวางการแสดงผล ถ้าโหลดไม่ได้ใช้ฟอนต์ไทยของเครื่อง */
+  font-family: 'Noto Sans Thai', 'Leelawadee UI', 'Thonburi', system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.5;
   color: var(--text-primary);
@@ -2714,6 +2715,7 @@ p {
 }
 
 .modal-title {
+  margin: 0;
   font-size: 16px;
   font-weight: 700;
   color: var(--text-primary);
@@ -4590,9 +4592,105 @@ button:focus-visible,
 select:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-  outline: none;
-  box-shadow: var(--ring-soft);
+  border-color: var(--primary);
 }
+
+/* วงน้ำเงินคั่นด้วยวงขาว จึงเห็นได้ทั้งบนพื้นขาวและบนแถบเมนูสีเข้ม
+   ใช้ !important เพราะหลายหน้าปิด outline ของช่องกรอกด้วยตัวเลือกที่เจาะจงกว่า */
+:is(a, button, input, select, textarea, summary, [tabindex]:not(main, dialog)):focus-visible {
+  outline: 2px solid var(--primary-dark) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 2px #fff !important;
+}
+
+/* แถบแท็บตัดส่วนที่ล้นออก วงจึงต้องอยู่ด้านในปุ่ม */
+.nav2-tabs button:focus-visible {
+  outline-color: #fff !important;
+  outline-offset: -3px !important;
+}
+
+::-webkit-calendar-picker-indicator:focus-visible {
+  outline: 2px solid var(--primary-dark);
+}
+
+main:focus,
+dialog:focus {
+  outline: none;
+}
+
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 3000;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--primary-dark);
+  font: inherit;
+  font-weight: 700;
+}
+
+.skip-link:not(:focus) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+/* ปุ่มเปิดรายละเอียดในแถวตาราง หน้าตาเป็นข้อความเดิมแต่ใช้คีย์บอร์ดได้ */
+.row-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.row-open:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ล้างค่าเริ่มต้นของ <dialog> ให้คลาสฉากหลังของแต่ละกล่องคุมหน้าตาเอง */
+:where(dialog.app-dialog) {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+dialog.app-dialog::backdrop {
+  background: none;
+}
+
+/* กล่องที่ยังไม่ได้ย้ายมาใช้ <dialog> ปุ่ม AI ลอยทับปุ่มในกล่องได้ จึงซ่อนไว้ขณะกล่องเปิด */
+body:has(:is(.modal-overlay, [class*='modal-backdrop'], [class*='modal-overlay'], .repstm-delete-backdrop, .image-viewer)) .local-ai:not(.local-ai--open) {
+  display: none;
+}
+
+.page-error {
+  max-width: 640px;
+  margin: 48px auto;
+  padding: 24px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+.page-error h1 { margin: 0 0 6px; font-size: 20px; }
+.page-error p { margin: 0; color: var(--text-secondary); }
+.page-error__actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.page-error summary { color: var(--text-secondary); cursor: pointer; }
+.page-error pre { overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 
 .nav-btn.active {
   background: linear-gradient(135deg, rgba(255,255,255,0.28), rgba(255,255,255,0.17));
@@ -4734,11 +4832,11 @@ textarea:focus-visible {
 }
 
 .btn-success {
-  background: linear-gradient(135deg, #16a34a, #15803d);
+  background: linear-gradient(135deg, #15803d, #166534);
 }
 
 .btn-warning {
-  background: linear-gradient(135deg, #d97706, #b45309);
+  background: linear-gradient(135deg, #b45309, #92400e);
 }
 
 .btn-secondary,
@@ -5046,6 +5144,14 @@ button.receivable-workflow-step:hover {
   background: #eff6ff;
   border-color: #93c5fd;
   color: #1d4ed8;
+}
+
+@media (max-width: 480px) {
+  .receivable-workflow-step {
+    max-width: 100%;
+    white-space: normal;
+    text-align: left;
+  }
 }
 
 .receivable-workflow-step.is-active {

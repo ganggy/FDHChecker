@@ -7,6 +7,7 @@ import {
   normalizeAccountCode,
 } from './officialReceivableConstants.js';
 import {
+  buildAccountSummaryFromChangeItems,
   computeReceivablePeriodDiff,
   fetchCurrentHosxpReceivableItems,
   type AccountAdjustmentSummaryRow,
@@ -26,6 +27,13 @@ import { normalizeHnKey, normalizeIdentifier } from './arSubledgerAutoMatch.js';
 import { REVERSAL_REF_PREFIX, withLedgerWriteLock } from './arPeriodLock.js';
 import { reopenCapitationItems, reverseAutoMatchOnSubledger } from './subledgerReversal.js';
 import { LEGACY_MATCH_ERROR, loadLegacyMatchedDebts, releasePaymentUsage } from './paymentUsage.js';
+import {
+  applyIssuedMemosToSnapshot,
+  findMemosUsingPeriodRows,
+  loadIssuedMemoItems,
+  loadVisitLedgerRows,
+  planMemoItem,
+} from './memoLedger.js';
 
 const roundMoney = (val: unknown): number => {
   const num = Number(val);
@@ -456,6 +464,8 @@ export async function commitMonthlyReceivablePosting(
     }
 
     const legacyIds = new Set((await loadLegacyMatchedDebts(repConn)).map((debt) => Number(debt.id)));
+    const issuedMemos = await loadIssuedMemoItems(repConn);
+
     let postedCount = 0;
     let updatedCount = 0;
     let skippedSettledCount = 0;
@@ -468,6 +478,8 @@ export async function commitMonthlyReceivablePosting(
         if (selectedKeySet && !selectedKeySet.has(it.visit_key)) continue;
         // หนี้นี้โอนย้ายไปบัญชีอื่นแล้ว ตั้งซ้ำจะกลายเป็นหนี้สองก้อน
         if (transferredVisits.has(it.visit_key)) continue;
+        // ยอดที่เปลี่ยนลงด้วยหนังสือปรับสิทธิแล้ว ปรับที่งวดเดิมอีกจะนับสองครั้ง
+        if (issuedMemos.has(it.visit_key)) continue;
 
         const targetCode = normalizeAccountCode(it.debtor_code);
         if (!targetCode) continue;
@@ -542,6 +554,7 @@ export async function commitMonthlyReceivablePosting(
             // When filtered by pttype, don't delete other pttypes
             continue;
           }
+          if (issuedMemos.has(vKey)) continue;
           if (!currentVisitSet.has(vKey) && ex.settled_amount <= 0.009 && !legacyIds.has(ex.id)) {
             await repConn.query(`DELETE FROM ar_subledger_item WHERE id = ?`, [ex.id]);
             updatedCount += 1;
@@ -582,6 +595,8 @@ export async function compareLockedMonthlyPeriodWithHosxp(periodYm: string): Pro
   end_date: string;
   status: 'OPEN' | 'LOCKED';
   changes: ReceivableChangeItem[];
+  /** เปลี่ยนใน HOSxP แล้ว แต่ยังออกหนังสือไม่ได้ พร้อมเหตุผล */
+  blocked_changes: Array<ReceivableChangeItem & { blocked_reason: string }>;
   summary_by_account: AccountAdjustmentSummaryRow[];
   totals: {
     total_cases: number;
@@ -607,12 +622,18 @@ export async function compareLockedMonthlyPeriodWithHosxp(periodYm: string): Pro
       [ym]
     );
 
+    const issuedMemos = await loadIssuedMemoItems(repConn);
     // รายการที่โอนย้ายแล้วไม่นำมาเทียบ มิฉะนั้นจะถูกเสนอเป็นหนี้เพิ่มใหม่
+    // ยกเว้นรายการที่ปิดเพราะออกหนังสือ ซึ่งเทียบกับยอดในหนังสือล่าสุดแทน
     const transferredVisits = new Set<string>(
-      (snapRows || []).filter(isTransferredOut).map((r: any) => String(r.visit_key))
+      (snapRows || [])
+        .filter((r: any) => isTransferredOut(r) && !issuedMemos.has(String(r.visit_key)))
+        .map((r: any) => String(r.visit_key))
     );
-    const postedRows = (snapRows || []).filter((r: any) => !isTransferredOut(r));
-    const snapshotItems: ReceivableSnapshotItem[] = postedRows.map((r: any) => ({
+    const postedRows = (snapRows || []).filter(
+      (r: any) => !isTransferredOut(r) || issuedMemos.has(String(r.visit_key))
+    );
+    const postedItems: ReceivableSnapshotItem[] = postedRows.map((r: any) => ({
       visit_key: String(r.visit_key),
       patient_type: String(r.patient_type || 'OPD') === 'IPD' ? 'IPD' : 'OPD',
       vn: r.vn ? String(r.vn) : null,
@@ -629,6 +650,10 @@ export async function compareLockedMonthlyPeriodWithHosxp(periodYm: string): Pro
       paid_amount: 0,
       net_debt: roundMoney(r.initial_debt),
     }));
+    const snapshotItems = applyIssuedMemosToSnapshot(postedItems, issuedMemos, {
+      start_date: String(period.start_date),
+      end_date: String(period.end_date),
+    });
 
     const currentItems = await fetchCurrentHosxpReceivableItems(
       period.start_date,
@@ -643,6 +668,21 @@ export async function compareLockedMonthlyPeriodWithHosxp(periodYm: string): Pro
     }));
 
     const diff = computeReceivablePeriodDiff(snapshotItems, normalizedCurrent);
+    const ledgerRows = await loadVisitLedgerRows(repConn, diff.changes);
+    const legacyIds = new Set((await loadLegacyMatchedDebts(repConn)).map((debt) => Number(debt.id)));
+    const changes: ReceivableChangeItem[] = [];
+    const blockedChanges: Array<ReceivableChangeItem & { blocked_reason: string }> = [];
+    for (const change of diff.changes) {
+      const result = planMemoItem(
+        change,
+        ledgerRows.get(change.visit_key) || [],
+        issuedMemos.get(change.visit_key),
+        legacyIds
+      );
+      if ('blocked' in result) blockedChanges.push({ ...change, blocked_reason: result.blocked });
+      else changes.push(change);
+    }
+    const summary = buildAccountSummaryFromChangeItems(changes);
 
     return {
       period_id: Number(period.id),
@@ -651,9 +691,10 @@ export async function compareLockedMonthlyPeriodWithHosxp(periodYm: string): Pro
       start_date: String(period.start_date),
       end_date: String(period.end_date),
       status: String(period.status) === 'LOCKED' ? 'LOCKED' : 'OPEN',
-      changes: diff.changes,
-      summary_by_account: diff.accountSummary,
-      totals: diff.totals,
+      changes,
+      blocked_changes: blockedChanges,
+      summary_by_account: summary.accountSummary,
+      totals: summary.totals,
     };
   } finally {
     repConn.release();
@@ -810,6 +851,14 @@ export async function resetTrialBalancePeriodData(
     }
     if (String(payload.confirmPeriodYm || '').trim() !== String(p.period_ym)) {
       throw new Error(`รหัสงวดที่พิมพ์ยืนยันไม่ตรงกับ ${p.period_ym}`);
+    }
+    const memoNos = await findMemosUsingPeriodRows(
+      conn,
+      String(p.period_ym),
+      payload.scope === 'FULL_PERIOD_INCLUDING_OPENING' ? 'ALL' : 'MONTHLY_POSTING'
+    );
+    if (memoNos.length > 0) {
+      throw new Error(`งวดนี้มีหนังสือปรับสิทธิที่ยังใช้งาน (${memoNos.slice(0, 5).join(', ')}) กรุณายกเลิกหนังสือก่อนล้างข้อมูล`);
     }
 
     let deletedSubledger = 0;

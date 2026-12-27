@@ -18,6 +18,7 @@ import {
   normalizeAccountCode,
   type TrialBalanceAccountDef,
 } from './officialReceivableConstants.js';
+import { loadVisitLedgerRows, visitRefKey } from './memoLedger.js';
 import { fetchCurrentHosxpReceivableItems } from './receivableAdjustmentService.js';
 import { DEBTOR_METADATA, getHospitalInfo, resolveDebtorForPttype } from './receivableReportService.js';
 import {
@@ -281,7 +282,7 @@ const accountDefMap = new Map<string, TrialBalanceAccountDef>(
   TRIAL_BALANCE_ACCOUNTS.map((acc) => [acc.code, acc])
 );
 
-const resolveAccountInfo = (rawCode: string, fallbackName?: string): {
+export const resolveAccountInfo = (rawCode: string, fallbackName?: string): {
   code: string;
   name: string;
   groupCode: string;
@@ -1081,6 +1082,12 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
     pushIdx(byHn, normalizeHnKey(s.hn), s);
     pushIdx(byCid, normalizeIdentifier(s.cid), s);
   }
+  // รายการที่เกิดจากการโอนย้ายหรือหนังสือปรับสิทธิใช้ visit_key ของตัวเอง ใบสำคัญอ้างรหัส visit เดิม
+  for (const s of [...byVisitAcc.values()]) {
+    const ref = visitRefKey(s);
+    const key = `${ref}|${normalizeAccountCode(String(s.account_code || ''))}`;
+    if (ref && !byVisitAcc.has(key)) byVisitAcc.set(key, s);
+  }
 
   // Accumulate paid, writeoff, and lastDate per matched subledger row id
   const aggBySubId = new Map<
@@ -1619,22 +1626,36 @@ export async function importOpeningSubledgerItems(
   actor: string,
   originType: SubledgerOriginType = 'OPENING_IMPORT',
   options?: { updateOpeningBalances?: boolean }
-): Promise<{ imported_count: number; updated_opening_accounts: number; detail: TrialBalancePeriodDetail }> {
+): Promise<{
+  imported_count: number;
+  /** รายการที่ตั้งหนี้หรือปรับสิทธิไว้แล้ว จึงคงยอดเดิม */
+  skipped_posted_count: number;
+  updated_opening_accounts: number;
+  detail: TrialBalancePeriodDetail;
+}> {
   await ensureRepstmTables();
   if (!Array.isArray(items) || items.length === 0) {
     throw new Error('ไม่พบรายการผู้ป่วยค้างรับที่ต้องการนำเข้า');
   }
 
-  const connection = await getRepstmConnection();
-  try {
+  return withLedgerWriteLock(async (connection) => {
     const period = await getPeriodByIdOrThrow(connection, periodId);
     if (period.status === 'LOCKED') {
       throw new Error('งวดนี้ถูกล็อกส่งบัญชีแล้ว ไม่สามารถนำเข้ารายตัวได้');
     }
 
-    let importedCount = 0;
-    const openingRemainingByAccount = new Map<string, number>();
-
+    const rows: Array<{
+      it: OpeningSubledgerImportInput;
+      code: string;
+      hn: string;
+      initialDebt: number;
+      patientType: 'OPD' | 'IPD';
+      vn: string | null;
+      an: string | null;
+      serviceDate: string;
+      visitKey: string;
+    }> = [];
+    const positionsByKey = new Map<string, string[]>();
     for (let i = 0; i < items.length; i += 1) {
       const it = items[i];
       const code = normalizeAccountCode(it.account_code);
@@ -1648,108 +1669,160 @@ export async function importOpeningSubledgerItems(
       const an = normalizeNullableStr(it.an, 32);
       const serviceDate = normalizeDateStr(it.service_date) || period.start_date;
       const rowSuffix = it.row_number ? `R${it.row_number}` : `${i + 1}`;
-      const visitKey = it.is_batch_item
-        ? `BATCH:${code}:${serviceDate}:${rowSuffix}`
-        : patientType === 'IPD' && an
-          ? `IPD:${an}`
-          : vn
-            ? `OPD:${vn}`
-            : `IMP:${hn}:${serviceDate}:${rowSuffix}`;
-      const info = resolveAccountInfo(code);
-      const settled = Math.min(initialDebt, Math.max(0, roundMoney(it.settled_amount || 0)));
-      const writeoff = Math.max(0, roundMoney(it.writeoff_amount || 0));
-      const remaining = roundMoney(Math.max(0, initialDebt - settled));
-      const status: SubledgerStatus = remaining <= 0.009 ? 'SETTLED' : settled > 0.009 ? 'PARTIAL' : 'OPEN';
+      const visitKey = (
+        it.is_batch_item
+          ? `BATCH:${code}:${serviceDate}:${rowSuffix}`
+          : patientType === 'IPD' && an
+            ? `IPD:${an}`
+            : vn
+              ? `OPD:${vn}`
+              : `IMP:${hn}:${serviceDate}:${rowSuffix}`
+      ).slice(0, 64);
+      rows.push({ it, code, hn, initialDebt, patientType, vn, an, serviceDate, visitKey });
+      const position = `${it.source_sheet ? `${it.source_sheet} ` : ''}แถว ${it.row_number || i + 1}`;
+      const key = `${visitKey}|${code}`;
+      positionsByKey.set(key, [...(positionsByKey.get(key) || []), position]);
+    }
 
-      await connection.query(
-        `INSERT INTO ar_subledger_item
-           (visit_key, account_code, account_name, origin_type, origin_period_ym,
-            patient_type, vn, an, hn, cid, patient_name, service_date,
-            pttype, pttype_name, initial_debt, settled_amount, remaining_balance,
-            status, notes, counterparty_name, doc_no, rep_no, writeoff_amount,
-            source_sheet, date_anomaly, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           account_name = VALUES(account_name),
-           origin_type = VALUES(origin_type),
-           patient_name = VALUES(patient_name),
-           pttype = VALUES(pttype),
-           pttype_name = VALUES(pttype_name),
-           initial_debt = VALUES(initial_debt),
-           settled_amount = GREATEST(settled_amount, VALUES(settled_amount)),
-           remaining_balance = GREATEST(0, VALUES(initial_debt) - GREATEST(settled_amount, VALUES(settled_amount)) - adjusted_amount),
-           status = IF(GREATEST(0, VALUES(initial_debt) - GREATEST(settled_amount, VALUES(settled_amount)) - adjusted_amount) <= 0.009, 'SETTLED', IF(GREATEST(settled_amount, VALUES(settled_amount)) > 0.009, 'PARTIAL', 'OPEN')),
-           notes = COALESCE(VALUES(notes), notes),
-           counterparty_name = COALESCE(VALUES(counterparty_name), counterparty_name),
-           doc_no = COALESCE(VALUES(doc_no), doc_no),
-           rep_no = COALESCE(VALUES(rep_no), rep_no),
-           writeoff_amount = GREATEST(writeoff_amount, VALUES(writeoff_amount)),
-           source_sheet = COALESCE(VALUES(source_sheet), source_sheet),
-           date_anomaly = COALESCE(VALUES(date_anomaly), date_anomaly)`,
-        [
-          visitKey.slice(0, 64),
-          code.slice(0, 32),
-          info.name.slice(0, 255),
-          originType,
-          period.period_ym,
-          patientType,
-          vn,
-          an,
-          hn.slice(0, 32),
-          normalizeNullableStr(it.cid, 32),
-          String(it.patient_name || `HN ${hn}`).trim().slice(0, 255),
-          serviceDate,
-          normalizeNullableStr(it.pttype, 16),
-          normalizeNullableStr(it.pttype_name, 255),
-          initialDebt,
-          settled,
-          remaining,
-          status,
-          normalizeNullableStr(it.notes, 500),
-          normalizeNullableStr(it.counterparty_name, 255),
-          normalizeNullableStr(it.doc_no, 64),
-          normalizeNullableStr(it.rep_no, 64),
-          writeoff,
-          normalizeNullableStr(it.source_sheet, 100),
-          normalizeNullableStr(it.date_anomaly, 32),
-          actor || 'system',
-        ]
-      );
-      importedCount += 1;
-      openingRemainingByAccount.set(
-        code,
-        roundMoney((openingRemainingByAccount.get(code) || 0) + remaining)
+    const repeated = [...positionsByKey.values()].filter((positions) => positions.length > 1);
+    if (repeated.length > 0) {
+      const shown = repeated.slice(0, 5).map((positions) => positions.join(' กับ ')).join('; ');
+      throw new Error(
+        `ไฟล์มี visit เดียวกันในบัญชีเดียวกันมากกว่าหนึ่งแถว: ${shown}${repeated.length > 5 ? ` และอีก ${repeated.length - 5} ชุด` : ''} กรุณารวมเป็นแถวเดียวก่อนนำเข้า ยังไม่มีการบันทึก`
       );
     }
 
+    let importedCount = 0;
+    let skippedPostedCount = 0;
     let updatedOpeningAccounts = 0;
-    if (options?.updateOpeningBalances && openingRemainingByAccount.size > 0) {
-      for (const [code, openingTotal] of openingRemainingByAccount.entries()) {
+    const openingRemainingByAccount = new Map<string, number>();
+    const addOpening = (code: string, amount: number) =>
+      openingRemainingByAccount.set(code, roundMoney((openingRemainingByAccount.get(code) || 0) + amount));
+
+    await connection.beginTransaction();
+    try {
+      const existingRows = await loadVisitLedgerRows(
+        connection,
+        rows.map((r) => ({ visit_key: r.visitKey, patient_type: r.patientType, vn: r.vn, an: r.an })),
+        { forUpdate: true }
+      );
+
+      for (const { it, code, hn, initialDebt, patientType, vn, an, serviceDate, visitKey } of rows) {
+        // หนี้ที่ตั้งประจำเดือน โอนย้าย หรือปรับด้วยหนังสือแล้ว มีเดบิตอยู่ในงวดเดิม นำเข้าทับจะทำให้ยอดงวดนั้นหาย
+        const sameAccount = (existingRows.get(visitKey) || []).filter(
+          (r) => normalizeAccountCode(String(r.account_code || '')) === code
+        );
+        const kept = sameAccount.filter(
+          (r) => r.origin_type === 'MONTHLY_POSTING' || r.status === 'WRITTEN_OFF' || r.visit_key !== visitKey
+        );
+        if (kept.length > 0) {
+          skippedPostedCount += 1;
+          for (const r of kept) {
+            if (!r.origin_period_ym || r.origin_period_ym < period.period_ym) addOpening(code, roundMoney(r.remaining_balance));
+          }
+          continue;
+        }
         const info = resolveAccountInfo(code);
+        const settled = Math.min(initialDebt, Math.max(0, roundMoney(it.settled_amount || 0)));
+        const writeoff = Math.max(0, roundMoney(it.writeoff_amount || 0));
+        const remaining = roundMoney(Math.max(0, initialDebt - settled));
+        const status: SubledgerStatus = remaining <= 0.009 ? 'SETTLED' : settled > 0.009 ? 'PARTIAL' : 'OPEN';
+
         await connection.query(
-          `INSERT INTO ar_trial_balance_line
-             (period_id, account_code, account_name, opening_balance, closing_balance, unmatched_opening_balance)
-           VALUES (?, ?, ?, ?, ?, 0)
+          `INSERT INTO ar_subledger_item
+             (visit_key, account_code, account_name, origin_type, origin_period_ym,
+              patient_type, vn, an, hn, cid, patient_name, service_date,
+              pttype, pttype_name, initial_debt, settled_amount, remaining_balance,
+              status, notes, counterparty_name, doc_no, rep_no, writeoff_amount,
+              source_sheet, date_anomaly, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON DUPLICATE KEY UPDATE
              account_name = VALUES(account_name),
-             opening_balance = VALUES(opening_balance)`,
-          [period.id, code, info.name, openingTotal, openingTotal]
+             origin_type = VALUES(origin_type),
+             patient_name = VALUES(patient_name),
+             pttype = VALUES(pttype),
+             pttype_name = VALUES(pttype_name),
+             initial_debt = VALUES(initial_debt),
+             settled_amount = GREATEST(settled_amount, VALUES(settled_amount)),
+             remaining_balance = GREATEST(0, VALUES(initial_debt) - GREATEST(settled_amount, VALUES(settled_amount)) - adjusted_amount),
+             status = IF(GREATEST(0, VALUES(initial_debt) - GREATEST(settled_amount, VALUES(settled_amount)) - adjusted_amount) <= 0.009, 'SETTLED', IF(GREATEST(settled_amount, VALUES(settled_amount)) > 0.009, 'PARTIAL', 'OPEN')),
+             notes = COALESCE(VALUES(notes), notes),
+             counterparty_name = COALESCE(VALUES(counterparty_name), counterparty_name),
+             doc_no = COALESCE(VALUES(doc_no), doc_no),
+             rep_no = COALESCE(VALUES(rep_no), rep_no),
+             writeoff_amount = GREATEST(writeoff_amount, VALUES(writeoff_amount)),
+             source_sheet = COALESCE(VALUES(source_sheet), source_sheet),
+             date_anomaly = COALESCE(VALUES(date_anomaly), date_anomaly)`,
+          [
+            visitKey,
+            code.slice(0, 32),
+            info.name.slice(0, 255),
+            originType,
+            period.period_ym,
+            patientType,
+            vn,
+            an,
+            hn.slice(0, 32),
+            normalizeNullableStr(it.cid, 32),
+            String(it.patient_name || `HN ${hn}`).trim().slice(0, 255),
+            serviceDate,
+            normalizeNullableStr(it.pttype, 16),
+            normalizeNullableStr(it.pttype_name, 255),
+            initialDebt,
+            settled,
+            remaining,
+            status,
+            normalizeNullableStr(it.notes, 500),
+            normalizeNullableStr(it.counterparty_name, 255),
+            normalizeNullableStr(it.doc_no, 64),
+            normalizeNullableStr(it.rep_no, 64),
+            writeoff,
+            normalizeNullableStr(it.source_sheet, 100),
+            normalizeNullableStr(it.date_anomaly, 32),
+            actor || 'system',
+          ]
         );
-        updatedOpeningAccounts += 1;
+        importedCount += 1;
+        addOpening(code, remaining);
       }
+
+      if (options?.updateOpeningBalances && openingRemainingByAccount.size > 0) {
+        for (const [code, openingTotal] of openingRemainingByAccount.entries()) {
+          const info = resolveAccountInfo(code);
+          await connection.query(
+            `INSERT INTO ar_trial_balance_line
+               (period_id, account_code, account_name, opening_balance, closing_balance, unmatched_opening_balance)
+             VALUES (?, ?, ?, ?, ?, 0)
+             ON DUPLICATE KEY UPDATE
+               account_name = VALUES(account_name),
+               opening_balance = VALUES(opening_balance)`,
+            [period.id, code, info.name, openingTotal, openingTotal]
+          );
+          updatedOpeningAccounts += 1;
+        }
+      }
+
+      await connection.commit();
+    } catch (err) {
+      await connection.rollback();
+      throw err;
     }
 
+    const skippedNote = skippedPostedCount > 0 ? ` (คงยอดเดิมของรายการที่ตั้งหนี้แล้ว ${skippedPostedCount} รายการ)` : '';
     const detail = await recalculateWithConnection(connection, period, actor, {
       skipHosxpPull: true,
       auditAction: 'OPENING_SAVE',
       auditReason: options?.updateOpeningBalances
-        ? `นำเข้ารายตัวจาก Excel ${importedCount} รายการ และตั้งยอดยกมาคุม ${updatedOpeningAccounts} บัญชี`
-        : `นำเข้ารายตัวค้างรับเก่า ${importedCount} รายการ (${originType})`,
+        ? `นำเข้ารายตัวจาก Excel ${importedCount} รายการ และตั้งยอดยกมาคุม ${updatedOpeningAccounts} บัญชี${skippedNote}`
+        : `นำเข้ารายตัวค้างรับเก่า ${importedCount} รายการ (${originType})${skippedNote}`,
     });
-    return { imported_count: importedCount, updated_opening_accounts: updatedOpeningAccounts, detail };
-  } finally {
-    connection.release();
-  }
+    return {
+      imported_count: importedCount,
+      skipped_posted_count: skippedPostedCount,
+      updated_opening_accounts: updatedOpeningAccounts,
+      detail,
+    };
+  });
 }
 
 export async function previewMultiSheetWorkbookImport(
@@ -1789,6 +1862,7 @@ export async function commitMultiSheetWorkbookImport(
   actor: string
 ): Promise<{
   imported_count: number;
+  skipped_posted_count: number;
   updated_opening_accounts: number;
   parse_totals: WorkbookParseResult['totals'];
   detail: TrialBalancePeriodDetail;
@@ -1806,6 +1880,7 @@ export async function commitMultiSheetWorkbookImport(
   );
   return {
     imported_count: result.imported_count,
+    skipped_posted_count: result.skipped_posted_count,
     updated_opening_accounts: result.updated_opening_accounts,
     parse_totals: parsed.totals,
     detail: result.detail,
@@ -1851,10 +1926,13 @@ export async function previewUnsettledHosxpHistory(options: {
 
     // Load already imported subledger keys
     const [existingSubRows] = await repConn.query<any[]>(
-      `SELECT visit_key, account_code FROM ar_subledger_item`
+      `SELECT visit_key, account_code, vn, an FROM ar_subledger_item`
     );
     const existingKeys = new Set<string>(
-      (existingSubRows || []).map((r: any) => `${r.visit_key}|${normalizeAccountCode(String(r.account_code))}`)
+      (existingSubRows || []).flatMap((r: any) => {
+        const code = normalizeAccountCode(String(r.account_code));
+        return [`${r.visit_key}|${code}`, `${visitRefKey(r)}|${code}`];
+      })
     );
 
     const preview: Array<{
@@ -1917,63 +1995,69 @@ export async function applyCapitationZeroOut(
     : TRIAL_BALANCE_ACCOUNTS.filter((a) => a.isCapitationZeroOut).map((a) => a.code)
   ).map(normalizeAccountCode);
 
-  const connection = await getRepstmConnection();
-  try {
+  return withLedgerWriteLock(async (connection) => {
     const period = await getPeriodByIdOrThrow(connection, periodId);
     if (period.status === 'LOCKED') {
       throw new Error('งวดนี้ถูกล็อกส่งบัญชีแล้ว ไม่สามารถตัดเหมาสิ้นเดือนได้');
     }
 
-    if (targetCodes.length > 0) {
-      await connection.query(
-        `DELETE FROM ar_trial_balance_manual_entry
-         WHERE period_id = ?
-           AND entry_type = 'CAPITATION_CLEAR'
-           AND account_code IN (${targetCodes.map(() => '?').join(',')})`,
-        [period.id, ...targetCodes]
-      );
-    }
-
-    // Recalculate without old capitation clears to get exact balance to clear
-    const detailBefore = await recalculateWithConnection(connection, period, actor, {
-      skipHosxpPull: true,
-    });
-
     const clearedSummary: string[] = [];
-    for (const code of targetCodes) {
-      const line = detailBefore.lines.find((l) => l.account_code === code);
-      if (!line) continue;
-      if (line.closing_balance > 0.009) {
+    await connection.beginTransaction();
+    try {
+      if (targetCodes.length > 0) {
         await connection.query(
-          `INSERT INTO ar_trial_balance_manual_entry
-             (period_id, account_code, entry_type, amount, entry_date, ref_no, description, created_by)
-           VALUES (?, ?, 'CAPITATION_CLEAR', ?, ?, ?, ?, ?)`,
-          [
-            period.id,
-            code,
-            line.closing_balance,
-            period.end_date,
-            `CAP-${period.period_ym}`,
-            `ตัดเหมา/ปรับปรุงปิดงวดสิ้นเดือน (${line.account_name})`,
-            actor || 'system',
-          ]
+          `DELETE FROM ar_trial_balance_manual_entry
+           WHERE period_id = ?
+             AND entry_type = 'CAPITATION_CLEAR'
+             AND account_code IN (${targetCodes.map(() => '?').join(',')})`,
+          [period.id, ...targetCodes]
         );
-        clearedSummary.push(`${code}: ${line.closing_balance.toFixed(2)}`);
       }
-      // Close individual subledger items of capitation accounts in this month so they don't linger into Aging/Auto-Match (Q13=A)
-      await connection.query(
-        `UPDATE ar_subledger_item
-         SET capitation_amount = remaining_balance,
-             adjusted_amount = GREATEST(0, initial_debt - settled_amount),
-             remaining_balance = 0,
-             status = 'SETTLED',
-             last_settled_date = ?,
-             notes = LEFT(CONCAT_WS(' | ', notes, '${CAPITATION_NOTE}'), 500)
-         WHERE account_code = ?
-           AND status IN ('OPEN', 'PARTIAL')
-           AND service_date <= ?`,
-        [period.end_date, code, period.end_date]
-      );
+
+      // Recalculate without old capitation clears to get exact balance to clear
+      const detailBefore = await recalculateWithConnection(connection, period, actor, {
+        skipHosxpPull: true,
+      });
+
+      for (const code of targetCodes) {
+        const line = detailBefore.lines.find((l) => l.account_code === code);
+        if (!line) continue;
+        if (line.closing_balance > 0.009) {
+          await connection.query(
+            `INSERT INTO ar_trial_balance_manual_entry
+               (period_id, account_code, entry_type, amount, entry_date, ref_no, description, created_by)
+             VALUES (?, ?, 'CAPITATION_CLEAR', ?, ?, ?, ?, ?)`,
+            [
+              period.id,
+              code,
+              line.closing_balance,
+              period.end_date,
+              `CAP-${period.period_ym}`,
+              `ตัดเหมา/ปรับปรุงปิดงวดสิ้นเดือน (${line.account_name})`,
+              actor || 'system',
+            ]
+          );
+          clearedSummary.push(`${code}: ${line.closing_balance.toFixed(2)}`);
+        }
+        // Close individual subledger items of capitation accounts in this month so they don't linger into Aging/Auto-Match (Q13=A)
+        await connection.query(
+          `UPDATE ar_subledger_item
+           SET capitation_amount = remaining_balance,
+               adjusted_amount = GREATEST(0, initial_debt - settled_amount),
+               remaining_balance = 0,
+               status = 'SETTLED',
+               last_settled_date = ?,
+               notes = LEFT(CONCAT_WS(' | ', notes, '${CAPITATION_NOTE}'), 500)
+           WHERE account_code = ?
+             AND status IN ('OPEN', 'PARTIAL')
+             AND service_date <= ?`,
+          [period.end_date, code, period.end_date]
+        );
+      }
+      await connection.commit();
+    } catch (err) {
+      await connection.rollback();
+      throw err;
     }
 
     return await recalculateWithConnection(connection, period, actor, {
@@ -1983,9 +2067,7 @@ export async function applyCapitationZeroOut(
         ? `ตัดเหมาสิ้นเดือน ${clearedSummary.join(', ')}`
         : 'ไม่มียอดคงเหลือให้ตัดเหมาสิ้นเดือน',
     });
-  } finally {
-    connection.release();
-  }
+  });
 }
 
 export async function addManualEntry(
@@ -2728,23 +2810,11 @@ export async function reclassifySubledgerItems(
   }
   const targetInfo = resolveAccountInfo(targetCode);
 
-  const connection = await getRepstmConnection();
-  try {
+  return withLedgerWriteLock(async (connection) => {
     const period = await getPeriodByIdOrThrow(connection, periodId);
     if (period.status === 'LOCKED') {
       throw new Error('งวดนี้ถูกล็อกส่งบัญชีแล้ว ไม่สามารถโอนย้ายสิทธิข้ามบัญชีได้');
     }
-
-    const placeholders = ids.map(() => '?').join(',');
-    const [rows] = await connection.query<any[]>(
-      `SELECT * FROM ar_subledger_item WHERE id IN (${placeholders}) AND status IN ('OPEN', 'PARTIAL') AND remaining_balance > 0.005`,
-      ids
-    );
-    if (!Array.isArray(rows) || rows.length === 0) {
-      throw new Error('ไม่พบรายการค้างรับที่สามารถโอนย้ายได้');
-    }
-    const legacyIds = new Set((await loadLegacyMatchedDebts(connection)).map((debt) => Number(debt.id)));
-    if (rows.some((r) => legacyIds.has(Number(r.id)))) throw new Error(`มีลูกหนี้ที่${LEGACY_MATCH_ERROR}`);
 
     const entryDate = normalizeDateStr(payload.entryDate) || period.end_date;
     const docNo = normalizeNullableStr(payload.docNo, 64);
@@ -2755,6 +2825,17 @@ export async function reclassifySubledgerItems(
 
     await connection.beginTransaction();
     try {
+      const placeholders = ids.map(() => '?').join(',');
+      const [rows] = await connection.query<any[]>(
+        `SELECT * FROM ar_subledger_item WHERE id IN (${placeholders}) AND status IN ('OPEN', 'PARTIAL') AND remaining_balance > 0.005 FOR UPDATE`,
+        ids
+      );
+      if (!Array.isArray(rows) || rows.length === 0) {
+        throw new Error('ไม่พบรายการค้างรับที่สามารถโอนย้ายได้');
+      }
+      const legacyIds = new Set((await loadLegacyMatchedDebts(connection)).map((debt) => Number(debt.id)));
+      if (rows.some((r) => legacyIds.has(Number(r.id)))) throw new Error(`มีลูกหนี้ที่${LEGACY_MATCH_ERROR}`);
+
       for (const r of rows) {
         const srcCode = String(r.account_code);
         if (srcCode === targetCode) continue;
@@ -2864,9 +2945,7 @@ export async function reclassifySubledgerItems(
       total_amount: totalAmount,
       detail,
     };
-  } finally {
-    connection.release();
-  }
+  });
 }
 
 export interface LockedPeriodReversal {

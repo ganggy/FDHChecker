@@ -216,6 +216,7 @@ function nonNhsoHarness(failItems = false, legacyDebts: unknown[] = []) {
       }
       if (sql.includes("status = 'LOCKED'")) return [[]];
       if (sql.includes("m.ref_no = 'AUTO-MATCH'")) return [legacyDebts];
+      if (sql.includes('FROM ar_subledger_item')) return [[]];
       throw new Error(`unexpected repstm query: ${sql}`);
     },
     async beginTransaction() { trace.push('begin'); },
@@ -522,6 +523,7 @@ test('executeNonNhsoSettlement supports multi-installment partial payments and b
           }
           if (sql.includes("status = 'LOCKED'")) return [[]];
           if (sql.includes("m.ref_no = 'AUTO-MATCH'")) return [[]];
+          if (sql.includes('FROM ar_subledger_item')) return [[]];
           throw new Error(`unexpected sql: ${sql}`);
         },
         async beginTransaction() {},

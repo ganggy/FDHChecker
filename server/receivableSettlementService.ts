@@ -23,6 +23,7 @@ import {
   syncSubledgerSettlements,
 } from './arTrialBalanceService.js';
 import { assertDateNotInLockedPeriod } from './arPeriodLock.js';
+import { assertDebtsNotMoved } from './memoLedger.js';
 import {
   findUsedPayments,
   LEGACY_MATCH_ERROR,
@@ -614,6 +615,7 @@ export const executeSettlement = async (payload: ExecuteSettlementPayload, actor
       }
     }
     await assertDateNotInLockedPeriod(connection, transferDate, 'วันที่โอนเงิน');
+    await assertDebtsNotMoved(connection, items);
     const yymm = transferDate.slice(0, 7).replace('-', '');
     const [lastRows] = await connection.query("SELECT MAX(CAST(SUBSTRING_INDEX(settlement_no, '-', -1) AS UNSIGNED)) AS last_no FROM receivable_settlement_batch WHERE settlement_no LIKE ?", ['STL-' + yymm + '-%']);
     const seq = (Number((lastRows as Array<{ last_no: number }>)[0]?.last_no || 0) + 1).toString().padStart(4, '0');
@@ -1774,6 +1776,7 @@ export const executeNonNhsoSettlement = async (
         notes: combinedNotes,
       };
     });
+    await assertDebtsNotMoved(connection, resolvedItems);
 
     const yymm = transferDate.slice(0, 7).replace('-', '');
     const [lastRows] = await connection.query(

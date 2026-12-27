@@ -4,7 +4,14 @@ import { ensureRepstmTables } from './db/schema.js';
 import { RECEIVABLE_RIGHT_MAPPINGS } from './receivableMapping.js';
 import { getHospitalInfo, resolveDebtorForPttype } from './receivableReportService.js';
 import { assertDateNotInLockedPeriod, withLedgerWriteLock } from './arPeriodLock.js';
-import { postLockedPeriodReversal, type LockedPeriodReversal } from './arTrialBalanceService.js';
+import { postLockedPeriodReversal, resolveAccountInfo, type LockedPeriodReversal } from './arTrialBalanceService.js';
+import {
+  applyIssuedMemosToSnapshot,
+  applyMemoToSubledger,
+  loadIssuedMemoItems,
+  planMemoItems,
+  revertMemoOnSubledger,
+} from './memoLedger.js';
 
 export type PatientScope = 'ALL' | 'OPD' | 'IPD';
 
@@ -813,6 +820,7 @@ export async function comparePostingPeriodWithHosxp(periodId: number) {
       paid_amount: roundMoney(r.paid_amount),
       net_debt: roundMoney(r.net_debt),
     }));
+    snapshotItems = applyIssuedMemosToSnapshot(snapshotItems, await loadIssuedMemoItems(connection), period);
   } finally {
     connection.release();
   }
@@ -981,63 +989,85 @@ export async function createAdjustmentMemo(
   await ensureRepstmTables();
   return withLedgerWriteLock(async (connection) => {
     await assertDateNotInLockedPeriod(connection, valid.memo_date, 'วันที่หนังสือ');
-    const ym = valid.memo_date.slice(0, 7).replace('-', '');
-    const prefix = `ADJ-${ym}-`;
-    const [lastRows] = await connection.query<any[]>(
-      `SELECT memo_no FROM receivable_adjustment_memo WHERE memo_no LIKE ? ORDER BY memo_no DESC LIMIT 1`,
-      [`${prefix}%`]
-    );
-    let seq = 1;
-    if (lastRows?.[0]?.memo_no) {
-      const parsed = Number.parseInt(String(lastRows[0].memo_no).slice(prefix.length), 10);
-      if (Number.isFinite(parsed) && parsed > 0) seq = parsed + 1;
+    await connection.beginTransaction();
+    try {
+      const plans = await planMemoItems(connection, valid.items);
+      const ym = valid.memo_date.slice(0, 7).replace('-', '');
+      const prefix = `ADJ-${ym}-`;
+      const [lastRows] = await connection.query<any[]>(
+        `SELECT memo_no FROM receivable_adjustment_memo WHERE memo_no LIKE ? ORDER BY memo_no DESC LIMIT 1`,
+        [`${prefix}%`]
+      );
+      let seq = 1;
+      if (lastRows?.[0]?.memo_no) {
+        const parsed = Number.parseInt(String(lastRows[0].memo_no).slice(prefix.length), 10);
+        if (Number.isFinite(parsed) && parsed > 0) seq = parsed + 1;
+      }
+      const memoNo = `${prefix}${String(seq).padStart(4, '0')}`;
+
+      const [insertRes] = await connection.query<any>(
+        `INSERT INTO receivable_adjustment_memo (
+           memo_no, doc_book_no, memo_date, period_id, period_label, start_date, end_date,
+           subject, to_recipient, department_name, reason_summary,
+           total_cases, total_old_debt, total_new_debt, net_diff_amount,
+           summary_by_account_json, items_json,
+           prepared_by_name, prepared_by_position,
+           reviewer_name, reviewer_position,
+           approver_name, approver_position,
+           status, created_by
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ISSUED', ?)`,
+        [
+          memoNo,
+          valid.doc_book_no,
+          valid.memo_date,
+          valid.period_id,
+          valid.period_label,
+          valid.start_date,
+          valid.end_date,
+          valid.subject,
+          valid.to_recipient,
+          valid.department_name,
+          valid.reason_summary,
+          totals.total_cases,
+          totals.total_old_debt,
+          totals.total_new_debt,
+          totals.net_diff_amount,
+          JSON.stringify(accountSummary),
+          JSON.stringify(valid.items),
+          valid.prepared_by_name,
+          valid.prepared_by_position,
+          valid.reviewer_name,
+          valid.reviewer_position,
+          valid.approver_name,
+          valid.approver_position,
+          String(actor || 'system').slice(0, 64),
+        ]
+      );
+
+      const memoId = Number(insertRes.insertId);
+      const storedItems = await applyMemoToSubledger(
+        connection,
+        { id: memoId, memo_no: memoNo, memo_date: valid.memo_date },
+        valid.items,
+        plans,
+        (code, fallback) => resolveAccountInfo(code, fallback).name,
+        actor
+      );
+      await connection.query(`UPDATE receivable_adjustment_memo SET items_json = ? WHERE id = ?`, [
+        JSON.stringify(storedItems),
+        memoId,
+      ]);
+      await connection.commit();
+
+      const [rows] = await connection.query<any[]>(
+        `SELECT * FROM receivable_adjustment_memo WHERE id = ? LIMIT 1`,
+        [memoId]
+      );
+      return mapMemoRow(rows[0]);
+    } catch (err) {
+      await connection.rollback();
+      throw err;
     }
-    const memoNo = `${prefix}${String(seq).padStart(4, '0')}`;
-
-    const [insertRes] = await connection.query<any>(
-      `INSERT INTO receivable_adjustment_memo (
-         memo_no, doc_book_no, memo_date, period_id, period_label, start_date, end_date,
-         subject, to_recipient, department_name, reason_summary,
-         total_cases, total_old_debt, total_new_debt, net_diff_amount,
-         summary_by_account_json, items_json,
-         prepared_by_name, prepared_by_position,
-         reviewer_name, reviewer_position,
-         approver_name, approver_position,
-         status, created_by
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ISSUED', ?)`,
-      [
-        memoNo,
-        valid.doc_book_no,
-        valid.memo_date,
-        valid.period_id,
-        valid.period_label,
-        valid.start_date,
-        valid.end_date,
-        valid.subject,
-        valid.to_recipient,
-        valid.department_name,
-        valid.reason_summary,
-        totals.total_cases,
-        totals.total_old_debt,
-        totals.total_new_debt,
-        totals.net_diff_amount,
-        JSON.stringify(accountSummary),
-        JSON.stringify(valid.items),
-        valid.prepared_by_name,
-        valid.prepared_by_position,
-        valid.reviewer_name,
-        valid.reviewer_position,
-        valid.approver_name,
-        valid.approver_position,
-        String(actor || 'system').slice(0, 64),
-      ]
-    );
-
-    const [rows] = await connection.query<any[]>(
-      `SELECT * FROM receivable_adjustment_memo WHERE id = ? LIMIT 1`,
-      [Number(insertRes.insertId)]
-    );
-    return mapMemoRow(rows[0]);
   });
 }
 
@@ -1095,6 +1125,7 @@ export async function cancelAdjustmentMemo(
       if (!rows?.[0]) throw new Error('ไม่พบหนังสือขอเปลี่ยนแปลงลูกหนี้สิทธิ์ที่ระบุ');
       const memo = mapMemoRow(rows[0]);
       if (memo.status === 'CANCELLED') throw new Error(`หนังสือ ${memo.memo_no} ถูกยกเลิกไปแล้ว`);
+      await revertMemoOnSubledger(connection, { id: memoId, memo_no: memo.memo_no }, memo.items, cleanReason);
 
       const reversal = await postLockedPeriodReversal(
         connection,

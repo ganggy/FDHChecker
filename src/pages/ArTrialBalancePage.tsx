@@ -72,6 +72,10 @@ const escapeHtml = (value: unknown): string =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
+/** รายการที่ตั้งหนี้หรือปรับสิทธิไว้แล้วจะไม่ถูกไฟล์นำเข้าเขียนทับ */
+const keptPostedNote = (count: number): string =>
+  count > 0 ? ` · คงยอดเดิม ${count.toLocaleString('th-TH')} รายการที่ตั้งหนี้ไว้แล้ว` : '';
+
 const ENTRY_TYPE_LABELS: Record<TrialBalanceManualEntryType, string> = {
   CAPITATION_CLEAR: 'ตัดเหมา/ปรับปรุงสิ้นเดือน',
   MANUAL_DEBIT: 'ปรับปรุงเพิ่ม (Dr.)',
@@ -585,7 +589,7 @@ export const ArTrialBalancePage: React.FC = () => {
       const result = await arTrialBalanceApi.importOpeningSubledger(detail.period.id, items);
       setDetail(result.detail);
       syncDraftFromDetail(result.detail);
-      setNotice(`นำเข้ารายตัวค้างรับเก่าสำเร็จ ${result.imported_count} รายการ`);
+      setNotice(`นำเข้ารายตัวค้างรับเก่าสำเร็จ ${result.imported_count} รายการ${keptPostedNote(result.skipped_posted_count)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'นำเข้าไฟล์รายตัวค้างรับไม่สำเร็จ');
     } finally {
@@ -678,8 +682,8 @@ export const ArTrialBalancePage: React.FC = () => {
       setWorkbookOverrides({});
       setNotice(
         workbookUpdateOpening
-          ? `นำเข้าทะเบียนลูกหนี้ "${workbookRawPayload.fileName}" สำเร็จ ${result.imported_count.toLocaleString()} รายการ และตั้งยอดยกมาคุม ${result.updated_opening_accounts} บัญชี`
-          : `นำเข้าทะเบียนลูกหนี้ "${workbookRawPayload.fileName}" สำเร็จ ${result.imported_count.toLocaleString()} รายการ`
+          ? `นำเข้าทะเบียนลูกหนี้ "${workbookRawPayload.fileName}" สำเร็จ ${result.imported_count.toLocaleString()} รายการ และตั้งยอดยกมาคุม ${result.updated_opening_accounts} บัญชี${keptPostedNote(result.skipped_posted_count)}`
+          : `นำเข้าทะเบียนลูกหนี้ "${workbookRawPayload.fileName}" สำเร็จ ${result.imported_count.toLocaleString()} รายการ${keptPostedNote(result.skipped_posted_count)}`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'นำเข้าทะเบียนลูกหนี้หลายชีตไม่สำเร็จ');
@@ -1102,7 +1106,7 @@ export const ArTrialBalancePage: React.FC = () => {
       syncDraftFromDetail(res.detail);
       setHosxpPreview([]);
       setHosxpSelectedKeys(new Set());
-      setNotice(`นำเข้ารายตัวค้างรับจาก HOSxP สำเร็จ ${res.imported_count} รายการ`);
+      setNotice(`นำเข้ารายตัวค้างรับจาก HOSxP สำเร็จ ${res.imported_count} รายการ${keptPostedNote(res.skipped_posted_count)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'นำเข้ารายการจาก HOSxP ไม่สำเร็จ');
     } finally {

@@ -24,6 +24,7 @@ function settlementHarness(failItems = false, lockedPeriods: () => unknown[] = (
       if (sql.includes('INSERT INTO receivable_settlement_batch')) { staged = ++next; actor = String(values[11]); inserted.batch = values; return [{ insertId: staged }]; }
       if (sql.includes('INSERT INTO receivable_settlement_item')) { if (failItems) throw new Error('synthetic item failure'); inserted.items = values[0] as unknown[][]; return [[]]; }
       if (sql.includes("status = 'LOCKED'")) return [lockedPeriods()];
+      if (sql.includes('FROM ar_subledger_item')) return [[]];
       throw new Error('unexpected fixture query');
     },
     async beginTransaction() { trace.push('begin'); }, async commit() { saved = staged; trace.push('commit'); },

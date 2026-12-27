@@ -202,6 +202,7 @@ export interface WorkbookPreviewResponse {
 
 export interface WorkbookCommitResponse {
   imported_count: number;
+  skipped_posted_count: number;
   updated_opening_accounts: number;
   parse_totals: WorkbookPreviewResponse['totals'];
   detail: TrialBalancePeriodDetail;
@@ -438,7 +439,7 @@ export const arTrialBalanceApi = {
       notes?: string | null;
     }>
   ) =>
-    requestJson<{ imported_count: number; detail: TrialBalancePeriodDetail }>(
+    requestJson<{ imported_count: number; skipped_posted_count: number; detail: TrialBalancePeriodDetail }>(
       `${API_BASE}/periods/${periodId}/opening-subledger`,
       {
         method: 'POST',
@@ -454,7 +455,7 @@ export const arTrialBalanceApi = {
       body: JSON.stringify(payload),
     }),
   importHosxpHistory: (periodId: number, items: HosxpHistoryPreviewItem[]) =>
-    requestJson<{ imported_count: number; detail: TrialBalancePeriodDetail }>(
+    requestJson<{ imported_count: number; skipped_posted_count: number; detail: TrialBalancePeriodDetail }>(
       `${API_BASE}/periods/${periodId}/hosxp-history/import`,
       {
         method: 'POST',
@@ -767,6 +768,19 @@ export interface RetroactiveMonthlyDiffResult {
     new_debtor_name: string | null;
     new_net_debt: number;
     diff_amount: number;
+  }>;
+  /** เปลี่ยนใน HOSxP แล้ว แต่ยังออกหนังสือไม่ได้ */
+  blocked_changes: Array<{
+    visit_key: string;
+    vn: string | null;
+    an: string | null;
+    hn: string;
+    patient_name: string;
+    service_date: string;
+    old_debtor_code: string | null;
+    new_debtor_code: string | null;
+    diff_amount: number;
+    blocked_reason: string;
   }>;
   summary_by_account: Array<{
     debtor_code: string;

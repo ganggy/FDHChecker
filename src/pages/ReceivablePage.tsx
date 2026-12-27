@@ -309,7 +309,7 @@ export const ReceivablePage: React.FC = () => {
       setDiffSelected(sel);
       setDiffReasons(rsn);
       setMemoSubject(`ขออนุมัติปรับปรุงเปลี่ยนแปลงลูกหนี้ค่ารักษาพยาบาล (${res.period_label})`);
-      if (res.changes.length === 0) {
+      if (res.changes.length === 0 && res.blocked_changes.length === 0) {
         setMessage(`ตรวจสอบงวด ${res.period_label} แล้ว: ไม่พบรายการที่ถูกแก้สิทธิหรือยอดเงินใน HOSxP`);
       }
     } catch (err) {
@@ -371,8 +371,10 @@ export const ReceivablePage: React.FC = () => {
         throw new Error(json.error || 'ออกบันทึกข้อความปรับปรุงสิทธิไม่สำเร็จ');
       }
       setMessage(
-        `ออกหนังสือปรับปรุงเลขที่ ${json.data?.memo_no || '-'} สำเร็จ (${selectedDiffItems.length} รายการ) — ยอดปรับเพิ่ม/ลดจะถูกนำไปคำนวณในงบทดลองเดือนของวันที่ออกหนังสือ (${memoDate.slice(0, 7)}) อัตโนมัติ`
+        `ออกหนังสือปรับปรุงเลขที่ ${json.data?.memo_no || '-'} สำเร็จ (${selectedDiffItems.length} รายการ) — ยอดปรับเพิ่ม/ลดจะถูกนำไปคำนวณในงบทดลองเดือนของวันที่ออกหนังสือ (${memoDate.slice(0, 7)}) อัตโนมัติ และย้ายหนี้รายตัวไปบัญชีใหม่แล้ว`
       );
+      const issued = new Set(selectedDiffItems.map((c) => c.visit_key));
+      setDiffResult({ ...diffResult, changes: diffResult.changes.filter((c) => !issued.has(c.visit_key)) });
       await loadPeriodsAndMemos();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'ออกบันทึกข้อความไม่สำเร็จ');
@@ -825,6 +827,42 @@ export const ReceivablePage: React.FC = () => {
                 <div className="wp-listbar">
                   แสดง {SHOWN_CHANGES.toLocaleString('th-TH')} รายการแรก รายการที่เหลือถูกเลือกไว้ด้วยและจะอยู่ในหนังสือ
                 </div>
+              )}
+            </section>
+          )}
+
+          {diffResult && diffResult.blocked_changes.length > 0 && (
+            <section className="wp-panel no-print">
+              <div className="ar-panel-head">
+                <div>
+                  <h2>ยังออกหนังสือไม่ได้ {diffResult.blocked_changes.length.toLocaleString('th-TH')} รายการ</h2>
+                  <p>แก้ตามเหตุผลของแต่ละรายการ แล้วกดตรวจเทียบอีกครั้ง</p>
+                </div>
+              </div>
+              <div className="wp-table-wrap">
+                <table className="wp-table">
+                  <thead>
+                    <tr><th>ผู้ป่วย</th><th>วันรับบริการ</th><th>บัญชีเดิม</th><th>บัญชีใหม่</th><th className="is-right">ผลต่างสุทธิ</th><th>เหตุผล</th></tr>
+                  </thead>
+                  <tbody>
+                    {diffResult.blocked_changes.slice(0, SHOWN_CHANGES).map((c) => (
+                      <tr key={c.visit_key}>
+                        <td data-label="ผู้ป่วย" className="is-name">
+                          <span>{c.patient_name}</span>
+                          <small>HN {c.hn} · {c.vn || c.an || '-'}</small>
+                        </td>
+                        <td data-label="วันรับบริการ" className="is-nowrap">{formatThaiShortDate(c.service_date)}</td>
+                        <td data-label="บัญชีเดิม"><span className="wp-code">{c.old_debtor_code || '-'}</span></td>
+                        <td data-label="บัญชีใหม่"><span className="wp-code">{c.new_debtor_code || '-'}</span></td>
+                        <td data-label="ผลต่าง" className="is-right">{formatMoney(c.diff_amount)}</td>
+                        <td data-label="เหตุผล">{c.blocked_reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {diffResult.blocked_changes.length > SHOWN_CHANGES && (
+                <div className="wp-listbar">แสดง {SHOWN_CHANGES.toLocaleString('th-TH')} รายการแรก</div>
               )}
             </section>
           )}

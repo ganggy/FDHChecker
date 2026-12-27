@@ -1,9 +1,13 @@
+import { bangkokDate } from '../utils/dateUtils';
 import { useHospitalProfile } from '../hooks/useHospitalProfile';
 import { ppfsCostOf, ppfsUrlOf } from '../utils/ppfsCost';
-import { bangkokDate } from '../utils/dateUtils';
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import * as XLSX from 'xlsx';
-import './HsubPaymentReconcilePage.css';
+import { ArTabs, Metric, Metrics } from '../components/ArPage';
+import { NetworkNav, OfflineNotice, SearchBox } from '../components/NetworkFinanceParts';
+import { Progress, RsDialog } from '../components/RepStmParts';
+import { Field, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
+import { baht, count, minus } from '../utils/networkFinance';
 
 interface HsubHospitalSummary {
   hcode: string;
@@ -92,15 +96,13 @@ interface HsubPaymentItem {
 
 export const HsubPaymentReconcilePage: React.FC = () => {
   const { hospital, network } = useHospitalProfile();
-  const unitCodes = network.units.map((unit) => unit.code).join(', ') || 'ยังไม่ได้ตั้งค่า';
   const [summary, setSummary] = useState<HsubDashboardSummary | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [importing, setImporting] = useState<boolean>(false);
-  const [importFeedback, setImportFeedback] = useState<string | null>(null);
+  const [importResult, setImportResult] = useState<{ title: string; detail?: string; imported: number; errors: string[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // File upload & drag-drop state
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadProgress, setUploadProgress] = useState<{
     current: number;
     total: number;
@@ -125,7 +127,14 @@ export const HsubPaymentReconcilePage: React.FC = () => {
   const [txPage, setTxPage] = useState<number>(1);
   const [txLimit] = useState<number>(50);
   const [txLoading, setTxLoading] = useState<boolean>(false);
-  const [pcuHerbalCosts, setPcuHerbalCosts] = useState<Record<string, number>>({});
+  const [txError, setTxError] = useState<string | null>(null);
+  // ทุนยาจาก รพ.สต. ต้องรู้ว่าอ่านครบหรือไม่ เพราะแห่งที่อ่านไม่ได้จะมีทุนเป็น 0
+  const [herbal, setHerbal] = useState<{
+    ready: boolean;
+    failed: boolean;
+    period: string;
+    units: Array<{ pcu_code: string; pcu_name: string; is_online: boolean; total_drug_cost: number }>;
+  }>({ ready: false, failed: false, period: '', units: [] });
 
   // Load summary
   const loadSummary = useCallback(async () => {
@@ -144,20 +153,19 @@ export const HsubPaymentReconcilePage: React.FC = () => {
       setSummary(json.data);
 
       // Fetch herbal costs from HOSxP PCU
+      setHerbal({ ready: false, failed: false, period: '', units: [] });
       try {
         const resHerbal = await fetch('/api/pcu-herbal/summary');
         const jsonHerbal = await resHerbal.json();
-        if (jsonHerbal.success && jsonHerbal.data?.pcus) {
-          const costMap: Record<string, number> = {};
-          for (const p of jsonHerbal.data.pcus) {
-            costMap[p.pcu_code] = p.total_drug_cost || 0;
-          }
-          setPcuHerbalCosts(costMap);
-        }
+        if (!jsonHerbal.success || !jsonHerbal.data?.pcus) throw new Error(jsonHerbal.error || 'ไม่มีข้อมูลทุนยา');
+        const { period, pcus } = jsonHerbal.data;
+        setHerbal({ ready: true, failed: false, period: period?.startDate ? `${period.startDate} ถึง ${period.endDate}` : '', units: pcus });
       } catch (err) {
         console.warn('Herbal cost summary skipped', err);
+        setHerbal({ ready: true, failed: true, period: '', units: [] });
       }
     } catch (err: any) {
+      setSummary(null);
       setError(err.message || 'เกิดข้อผิดพลาดในการโหลดข้อมูล');
     } finally {
       setLoading(false);
@@ -167,6 +175,7 @@ export const HsubPaymentReconcilePage: React.FC = () => {
   // Load transactions
   const loadTransactions = useCallback(async () => {
     setTxLoading(true);
+    setTxError(null);
     try {
       const params = new URLSearchParams({
         page: String(txPage),
@@ -178,12 +187,14 @@ export const HsubPaymentReconcilePage: React.FC = () => {
 
       const res = await fetch(`/api/hsub/transactions?${params.toString()}`);
       const json = await res.json();
-      if (res.ok && json.success) {
-        setTransactions(json.data.rows || []);
-        setTxTotal(json.data.total || 0);
-      }
+      if (!res.ok || !json.success) throw new Error(json.error || 'โหลดรายการไม่สำเร็จ');
+      setTransactions(json.data.rows || []);
+      setTxTotal(json.data.total || 0);
     } catch (err) {
       console.error('Error loading transactions:', err);
+      setTransactions([]);
+      setTxTotal(0);
+      setTxError(err instanceof Error ? err.message : 'โหลดรายการไม่สำเร็จ');
     } finally {
       setTxLoading(false);
     }
@@ -201,6 +212,8 @@ export const HsubPaymentReconcilePage: React.FC = () => {
 
   // Client-side Excel File Processing
   const processFiles = async (files: File[]) => {
+    // ลากไฟล์มาวางซ้ำระหว่างนำเข้าต้องไม่เริ่มรอบใหม่ซ้อน
+    if (importing) return;
     const excelFiles = files.filter((f) => {
       const name = f.name.toLowerCase();
       return name.endsWith('.xls') || name.endsWith('.xlsx') || name.endsWith('.csv');
@@ -213,7 +226,7 @@ export const HsubPaymentReconcilePage: React.FC = () => {
 
     setImporting(true);
     setError(null);
-    setImportFeedback(null);
+    setImportResult(null);
 
     let totalImported = 0;
     let totalRecords = 0;
@@ -266,11 +279,12 @@ export const HsubPaymentReconcilePage: React.FC = () => {
     setUploadProgress(null);
     setImporting(false);
 
-    let feedbackMsg = `นำเข้าสำเร็จ ${totalImported}/${excelFiles.length} ไฟล์ (${totalRecords.toLocaleString()} รายการ, ยอดพึงจ่าย ฿${totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`;
-    if (errors.length > 0) {
-      feedbackMsg += ` [พบข้อผิดพลาด ${errors.length} ไฟล์: ${errors.slice(0, 3).join(', ')}]`;
-    }
-    setImportFeedback(feedbackMsg);
+    setImportResult({
+      title: totalImported > 0 ? `นำเข้าแล้ว ${totalImported} จาก ${excelFiles.length} ไฟล์` : 'นำเข้าไม่สำเร็จ',
+      detail: totalImported > 0 ? `${count(totalRecords)} รายการ ยอดพึงจ่าย ${baht(totalPaid)} บาท` : undefined,
+      imported: totalImported,
+      errors,
+    });
 
     await loadSummary();
     if (activeTab === 'transactions') {
@@ -299,7 +313,7 @@ export const HsubPaymentReconcilePage: React.FC = () => {
   const handleImportDir = async () => {
     if (importing) return;
     setImporting(true);
-    setImportFeedback(null);
+    setImportResult(null);
     setError(null);
     setShowServerModal(false);
     try {
@@ -313,9 +327,12 @@ export const HsubPaymentReconcilePage: React.FC = () => {
         throw new Error(json.error || 'นำเข้าไฟล์ล้มเหลว');
       }
       const d = json.data;
-      setImportFeedback(
-        `นำเข้าสำเร็จ! ประมวลผล ${d.imported_files}/${d.total_files} ไฟล์ (${d.total_records.toLocaleString()} รายการ, ยอดพึงจ่าย ฿${d.total_paid.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
-      );
+      setImportResult({
+        title: `นำเข้าแล้ว ${d.imported_files} จาก ${d.total_files} ไฟล์`,
+        detail: `${count(d.total_records)} รายการ ยอดพึงจ่าย ${baht(d.total_paid)} บาท`,
+        imported: d.imported_files,
+        errors: d.imported_files < d.total_files ? [`มี ${d.total_files - d.imported_files} ไฟล์ที่ไม่ได้นำเข้า`] : [],
+      });
       await loadSummary();
       if (activeTab === 'transactions') {
         await loadTransactions();
@@ -411,7 +428,7 @@ export const HsubPaymentReconcilePage: React.FC = () => {
       // ทุน PPFS = ทุน Triferdine + ทุน Folic
       const ppfsCost = Math.round((trifCost + folicCost) * 100) / 100;
       // ทุนยา = ทุนยาสมุนไพรจริงจาก HOSxP PCU
-      const herbalCost = pcuHerbalCosts[item.code] || 0;
+      const herbalCost = herbal.units.find((unit) => unit.pcu_code === item.code)?.total_drug_cost || 0;
       const totalDeductedCost = Math.round((ppfsCost + herbalCost) * 100) / 100;
 
       // FORMULA: hsub - ทุน PPFS - ทุนยา = ยอดจ่ายคืน รพสตสุทธิ
@@ -440,7 +457,7 @@ export const HsubPaymentReconcilePage: React.FC = () => {
         ppfsUrl: ppfsUrlOf(network.ppfs_url_template, item.code),
       };
     });
-  }, [summary, pcuHerbalCosts, network]);
+  }, [summary, herbal.units, network]);
 
   // Mother hospital row
   const motherHospitalRow = useMemo(() => {
@@ -556,921 +573,323 @@ export const HsubPaymentReconcilePage: React.FC = () => {
 
   const totalPages = Math.ceil(txTotal / txLimit);
 
+  const fundTotal = (key: string) => summary?.fund_categories.find((f) => f.category_key === key)?.total_amount || 0;
+  const homeCare = summary?.fund_categories.find((f) => f.category_key === 'hc_drug');
+  const sumHospitals = (key: 'hc_drug_total' | 'ae_total' | 'ae_drug_total' | 'inst_total' | 'pp_total') =>
+    summary?.hospitals.reduce((total, h) => total + h[key], 0) || 0;
+  // รายการในสรุปถูกกรองตามที่เลือกแล้ว จึงรวมกับรายชื่อหน่วยในเครือข่าย ให้เปลี่ยนไปหน่วยอื่นได้เลย
+  const hospitalOptions = [...new Map([
+    ...network.units.map((unit) => [unit.code, unit.name] as const),
+    ...(summary?.hospitals || []).map((h) => [h.hcode, h.hospital_name] as const),
+  ])];
+  const isFiltered = selectedHcode !== 'all' || selectedRep !== 'all';
+  const clearFilters = () => { setSelectedHcode('all'); setSelectedRep('all'); setTxPage(1); };
+  const amount = (value: number) => (value > 0 ? baht(value) : '-');
+
   return (
-    <div className="hsub-page">
-      {/* Header */}
-      <div className="hsub-header">
-        <div>
-          <span className="hsub-title-badge">CUP Network Sub-Center Statements</span>
-          <h1 className="hsub-title">
-            🏥 รายงานพึงจ่าย รพ.สต. (H-Sub) & เทียบหมวดเงิน e-Budget
-          </h1>
-          <p className="hsub-subtitle">
-            ประมวลผลรายงาน Statement พึงจ่าย รพ.สต. (โฟลเดอร์ <code>D:\hsub</code>) เครือข่าย CUP {hospital.name}{' '}
-            แยกตาม รพ.สต. ({unitCodes}) และจับคู่กระทบยอดกับ e-Budget สปสช. เพื่อชี้แจงแหล่งเงินและผังบัญชี
-          </p>
-        </div>
-        <div className="hsub-header-actions">
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept=".xls,.xlsx,.csv"
-            style={{ display: 'none' }}
-            onChange={handleFileInputChange}
-          />
-          <button
-            className="hsub-btn hsub-btn-import"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={importing}
-          >
-            {importing ? '⏳ กำลังประมวลผลนำเข้า...' : '📁 เลือกไฟล์จากเครื่อง (เลือกหลายไฟล์ได้)'}
-          </button>
-          <button
-            className="hsub-btn hsub-btn-secondary"
-            onClick={() => setShowServerModal(true)}
-            disabled={importing}
-          >
-            🖥️ โฟลเดอร์เซิร์ฟเวอร์
-          </button>
-          <button
-            className="hsub-btn hsub-btn-export"
-            onClick={handleExportExcel}
-            disabled={!summary || summary.total_records === 0}
-          >
-            📊 ส่งออก Excel
-          </button>
-        </div>
-      </div>
+    <div className="wp ar-page">
+      <WorkHead title="พึงจ่าย รพ.สต. (H-Sub)" subtitle="นำเข้า Statement พึงจ่ายของ รพ.สต. ดูยอดราย รพ.สต. และเทียบกับเงินโอน e-Budget">
+        <button type="button" className="wp-button" onClick={handleExportExcel} disabled={!summary || summary.total_records === 0}>ส่งออก Excel</button>
+      </WorkHead>
+      <NetworkNav current="hsubPayment" />
 
-      {/* Drag & Drop Zone */}
-      <div
-        className={`hsub-dropzone ${isDragging ? 'active' : ''}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setIsDragging(true);
-        }}
-        onDragLeave={() => setIsDragging(false)}
-        onDrop={handleDrop}
-        onClick={() => fileInputRef.current?.click()}
-      >
-        <div className="hsub-dropzone-icon">📥</div>
-        <div className="hsub-dropzone-text">ลากไฟล์ Excel / CSV (.xls, .xlsx, .csv) ของ รพ.สต. มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์</div>
-        <div className="hsub-dropzone-hint">
-          รองรับการเลือกทีละหลายไฟล์พร้อมกันจากโฟลเดอร์ <code>D:\hsub</code> หรือที่จัดเก็บในเครื่องของคุณ
-        </div>
-      </div>
-
-      {/* Upload Progress Bar */}
-      {uploadProgress && (
-        <div className="hsub-progress-box">
-          <div className="hsub-progress-header">
-            <span>⏳ กำลังนำเข้า: <strong>{uploadProgress.filename}</strong></span>
-            <span>{uploadProgress.current} / {uploadProgress.total} ไฟล์ ({uploadProgress.percentage}%)</span>
-          </div>
-          <div className="hsub-progress-bar-bg">
-            <div className="hsub-progress-bar-fill" style={{ width: `${uploadProgress.percentage}%` }} />
-          </div>
-        </div>
-      )}
-
-      {/* Feedback Messages */}
-      {loading && (
-        <div className="hsub-banner hsub-banner-success">
-          <span>⏳</span>
-          <span>กำลังโหลดข้อมูลสรุปพึงจ่าย รพ.สต. ...</span>
-        </div>
-      )}
-      {importFeedback && (
-        <div className="hsub-banner hsub-banner-success">
-          <span>✅</span>
-          <span>{importFeedback}</span>
-        </div>
-      )}
-      {error && (
-        <div className="hsub-banner hsub-banner-error">
-          <span>⚠️</span>
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* KPI Overview Grid */}
-      <div className="hsub-kpi-grid">
-        <div className="hsub-kpi-card primary">
-          <div className="hsub-kpi-label">ยอดพึงจ่ายรวมสุทธิ (Total Paid)</div>
-          <div className="hsub-kpi-value">
-            ฿{summary ? Number(summary.total_paid).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'}
-          </div>
-          <div className="hsub-kpi-sub">
-            {summary && summary.total_claim > 0
-              ? `คิดเป็น ${((summary.total_paid / summary.total_claim) * 100).toFixed(1)}% ของยอดเรียกเก็บ`
-              : 'ยอดเงินที่ต้องจัดสรรให้ รพ.สต.'}
-          </div>
-        </div>
-
-        <div className="hsub-kpi-card secondary">
-          <div className="hsub-kpi-label">ยอดเรียกเก็บรวม (Total Claimed)</div>
-          <div className="hsub-kpi-value">
-            ฿{summary ? Number(summary.total_claim).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'}
-          </div>
-          <div className="hsub-kpi-sub">
-            {summary ? `${summary.total_records.toLocaleString()} รายการบริการ` : '-'}
-          </div>
-        </div>
-
-        <div className="hsub-kpi-card accent">
-          <div className="hsub-kpi-label">รพ.สต. ในเครือข่าย CUP</div>
-          <div className="hsub-kpi-value">
-            {summary ? summary.hospitals.length : 0} แห่ง
-          </div>
-          <div className="hsub-kpi-sub">
-            {summary ? `นำเข้าแล้ว ${summary.total_files} ไฟล์ Statement` : '-'}
-          </div>
-        </div>
-
-        <div className="hsub-kpi-card warning">
-          <div className="hsub-kpi-label">หมวดค่ายา Home Care (98.8%)</div>
-          <div className="hsub-kpi-value">
-            ฿{summary?.fund_categories.find(f => f.category_key === 'hc_drug')?.total_amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) || '0.00'}
-          </div>
-          <div className="hsub-kpi-sub">
-            ค่ายาและเวชภัณฑ์ผู้ป่วยที่บ้าน
-          </div>
-        </div>
-
-        <div className="hsub-kpi-card success">
-          <div className="hsub-kpi-label">หมวดส่งเสริม PP & ฉุกเฉิน AE</div>
-          <div className="hsub-kpi-value">
-            ฿{
-              summary
-                ? (
-                    (summary.fund_categories.find(f => f.category_key === 'pp_amt')?.total_amount || 0) +
-                    (summary.fund_categories.find(f => f.category_key === 'ae_amt')?.total_amount || 0) +
-                    (summary.fund_categories.find(f => f.category_key === 'ae_drug')?.total_amount || 0)
-                  ).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                : '0.00'
-            }
-          </div>
-          <div className="hsub-kpi-sub">
-            งบสร้างเสริมสุขภาพ + ฉุกเฉินปฐมภูมิ
-          </div>
-        </div>
-      </div>
-
-      {/* Tabs Navigation */}
-      <div className="hsub-tabs">
-        <button
-          className={`hsub-tab-btn ${activeTab === 'hospitals' ? 'active' : ''}`}
-          onClick={() => setActiveTab('hospitals')}
+      <section className="wp-panel" aria-label="นำเข้า Statement">
+        <div className="ar-panel-head"><h2>นำเข้า Statement</h2></div>
+        <div
+          className={`nf-drop ${isDragging ? 'is-over' : ''}`}
+          onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={handleDrop}
         >
-          🏥 สรุปจัดสรรตาม รพ.สต. ({summary?.hospitals.length || 0} แห่ง)
-        </button>
-        <button
-          className={`hsub-tab-btn ${activeTab === 'settlement' ? 'active' : ''}`}
-          onClick={() => setActiveTab('settlement')}
-        >
-          🔄 เทียบชดเชย PPFS (รพ.{hospital.code} + รพ.สต. ในเครือข่าย) & หักต้นทุน
-        </button>
-        <button
-          className={`hsub-tab-btn ${activeTab === 'ebudget' ? 'active' : ''}`}
-          onClick={() => setActiveTab('ebudget')}
-        >
-          🏦 เทียบหมวดเงิน e-Budget / แหล่งเงิน ({summary?.ebudget_matches.length || 0} REP)
-        </button>
-        <button
-          className={`hsub-tab-btn ${activeTab === 'transactions' ? 'active' : ''}`}
-          onClick={() => setActiveTab('transactions')}
-        >
-          📋 รายการธุรกรรมรายบุคคล ({txTotal.toLocaleString()} รายการ)
-        </button>
-        <button
-          className="hsub-tab-btn"
-          style={{ marginLeft: 'auto', background: '#ecfdf5', color: '#047857', borderColor: '#a7f3d0', fontWeight: 600 }}
-          onClick={() => {
-            window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'pcuPayout' } }));
-          }}
-          title="ไปที่หน้าคำนวณและจำลองสั่งจ่ายเงิน รพ.สต."
-        >
-          💳 คำนวณสั่งจ่าย รพ.สต. ↗
-        </button>
-      </div>
-
-      {/* Filters Bar */}
-      <div className="hsub-filters-bar">
-        <div className="hsub-filter-group">
-          <label htmlFor="hsub-filter-hcode">รพ.สต.:</label>
-          <select
-            id="hsub-filter-hcode"
-            className="hsub-select"
-            value={selectedHcode}
-            onChange={(e) => {
-              setSelectedHcode(e.target.value);
-              setTxPage(1);
-            }}
-          >
-            <option value="all">ทั้งหมด ({network.units.length} แห่ง)</option>
-            {summary?.hospitals.map((h) => (
-              <option key={h.hcode} value={h.hcode}>
-                {h.hospital_name} ({h.hcode})
-              </option>
-            ))}
-          </select>
+          <div>
+            <strong>ลากไฟล์ Excel หรือ CSV มาวางที่นี่</strong>
+            <p>เลือกได้หลายไฟล์พร้อมกัน (.xls, .xlsx, .csv)</p>
+          </div>
+          <div className="wp-actions">
+            <label className={`wp-button is-primary ${importing ? 'is-disabled' : ''}`}>
+              {importing ? 'กำลังนำเข้า...' : 'เลือกไฟล์'}
+              <input type="file" multiple accept=".xls,.xlsx,.csv" disabled={importing} onChange={handleFileInputChange} />
+            </label>
+            <button type="button" className="wp-button" onClick={() => setShowServerModal(true)} disabled={importing}>จากโฟลเดอร์บนเซิร์ฟเวอร์</button>
+          </div>
         </div>
-
-        <div className="hsub-filter-group">
-          <label htmlFor="hsub-filter-rep">หนังสือ REP:</label>
-          <select
-            id="hsub-filter-rep"
-            className="hsub-select"
-            value={selectedRep}
-            onChange={(e) => {
-              setSelectedRep(e.target.value);
-              setTxPage(1);
-            }}
-          >
-            <option value="all">ทุกหนังสือ REP</option>
-            {uniqueReps.map((r) => (
-              <option key={r} value={r}>
-                REP {r}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {activeTab === 'transactions' && (
-          <div className="hsub-filter-group" style={{ marginLeft: 'auto' }}>
-            <input
-              type="text"
-              className="hsub-input"
-              placeholder="ค้นหา HN, เลขบัตร ปชช., ชื่อ, TRAN ID..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  setTxPage(1);
-                  loadTransactions();
-                }
-              }}
-            />
-            <button
-              className="hsub-btn hsub-btn-export"
-              onClick={() => {
-                setTxPage(1);
-                loadTransactions();
-              }}
-            >
-              🔍 ค้นหา
-            </button>
+        {uploadProgress && (
+          <div className="rs-body" role="status">
+            <div className="rs-overall"><span>กำลังนำเข้า {uploadProgress.filename}</span><span>ไฟล์ที่ {uploadProgress.current} จาก {uploadProgress.total}</span></div>
+            <Progress percent={uploadProgress.percentage} label="ความคืบหน้าการนำเข้า" />
           </div>
         )}
-      </div>
+      </section>
 
-      {/* TAB 1: Hospitals Allocation Summary */}
-      {activeTab === 'hospitals' && (
-        <div className="hsub-card">
-          <h2 className="hsub-card-title">
-            <span>🏥</span> สรุปยอดเงินพึงจ่ายจัดสรรให้ รพ.สต. ในเครือข่าย CUP (รหัส {unitCodes})
-          </h2>
-          <div className="hsub-table-responsive">
-            <table className="hsub-table">
-              <thead>
-                <tr>
-                  <th>รหัส</th>
-                  <th>หน่วยบริการ (รพ.สต.)</th>
-                  <th className="text-right">จำนวนรายการ</th>
-                  <th className="text-right">ยอดเรียกเก็บ (บาท)</th>
-                  <th className="text-right">ค่ายา Home Care</th>
-                  <th className="text-right">ฉุกเฉิน AE</th>
-                  <th className="text-right">ยาฉุกเฉิน</th>
-                  <th className="text-right">อุปกรณ์</th>
-                  <th className="text-right">ส่งเสริม PP</th>
-                  <th className="text-right">รวมพึงจ่าย (บาท)</th>
-                  <th style={{ width: '180px' }}>สัดส่วนจัดสรร</th>
-                </tr>
-              </thead>
-              <tbody>
-                {summary?.hospitals.map((h) => {
-                  const pct = summary.total_paid > 0 ? (h.total_paid / summary.total_paid) * 100 : 0;
-                  return (
-                    <tr key={h.hcode}>
-                      <td>
-                        <span className="hsub-badge hsub-badge-blue">{h.hcode}</span>
-                      </td>
-                      <td>
-                        <strong>{h.hospital_name}</strong>
-                      </td>
-                      <td className="text-right">{h.record_count.toLocaleString()}</td>
-                      <td className="text-right">{h.claim_total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                      <td className="text-right">{h.hc_drug_total > 0 ? h.hc_drug_total.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}</td>
-                      <td className="text-right">{h.ae_total > 0 ? h.ae_total.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}</td>
-                      <td className="text-right">{h.ae_drug_total > 0 ? h.ae_drug_total.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}</td>
-                      <td className="text-right">{h.inst_total > 0 ? h.inst_total.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}</td>
-                      <td className="text-right">{h.pp_total > 0 ? h.pp_total.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}</td>
-                      <td className="text-right" style={{ fontWeight: 700, color: '#0d9488' }}>
-                        ฿{h.total_paid.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </td>
-                      <td>
-                        <div className="hsub-alloc-bar-container">
-                          <div className="hsub-alloc-bar">
-                            <div className="hsub-alloc-bar-fill" style={{ width: `${pct}%` }} />
-                          </div>
-                          <span style={{ fontSize: '0.8rem', fontWeight: 600, minWidth: '40px' }}>
-                            {pct.toFixed(1)}%
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={2}>รวมทั้งสิ้น (CUP {network.units.length} แห่ง)</td>
-                  <td className="text-right">{summary?.total_records.toLocaleString()}</td>
-                  <td className="text-right">฿{summary?.total_claim.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                  <td className="text-right">
-                    ฿{summary?.hospitals.reduce((acc, h) => acc + h.hc_drug_total, 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) || '0.00'}
-                  </td>
-                  <td className="text-right">
-                    ฿{summary?.hospitals.reduce((acc, h) => acc + h.ae_total, 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) || '0.00'}
-                  </td>
-                  <td className="text-right">
-                    ฿{summary?.hospitals.reduce((acc, h) => acc + h.ae_drug_total, 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) || '0.00'}
-                  </td>
-                  <td className="text-right">
-                    ฿{summary?.hospitals.reduce((acc, h) => acc + h.inst_total, 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) || '0.00'}
-                  </td>
-                  <td className="text-right">
-                    ฿{summary?.hospitals.reduce((acc, h) => acc + h.pp_total, 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) || '0.00'}
-                  </td>
-                  <td className="text-right" style={{ color: '#0d9488' }}>
-                    ฿{summary?.total_paid.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </td>
-                  <td>100.0%</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+      {importResult && (
+        <Notice tone={importResult.errors.length === 0 ? 'success' : importResult.imported > 0 ? 'warning' : 'danger'} title={importResult.title} detail={importResult.detail}>
+          {importResult.errors.length > 0 && <ul className="rs-list">{importResult.errors.map((message) => <li key={message}>{message}</li>)}</ul>}
+        </Notice>
+      )}
+      {error && <Notice tone="danger" title="ทำรายการไม่สำเร็จ" detail={error} actions={<button type="button" className="wp-button is-small" onClick={loadSummary}>โหลดข้อมูลใหม่</button>} />}
+
+      <section className="wp-panel" aria-label="ตัวกรอง">
+        <div className="wp-toolbar nf-bar">
+          <Field label="รพ.สต.">
+            <select value={selectedHcode} onChange={(e) => { setSelectedHcode(e.target.value); setTxPage(1); }}>
+              <option value="all">ทั้งหมด</option>
+              {hospitalOptions.map(([code, name]) => <option key={code} value={code}>{code} {name}</option>)}
+            </select>
+          </Field>
+          <Field label="หนังสือ REP">
+            <select value={selectedRep} onChange={(e) => { setSelectedRep(e.target.value); setTxPage(1); }}>
+              <option value="all">ทุกฉบับ</option>
+              {uniqueReps.map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </Field>
+          {isFiltered && <button type="button" className="wp-button" onClick={clearFilters}>ล้างตัวกรอง</button>}
         </div>
+      </section>
+
+      {!summary && loading && <p className="wp-panel wp-empty" role="status">กำลังโหลดยอดพึงจ่าย...</p>}
+      {summary && (
+        <Metrics>
+          <Metric label="ยอดพึงจ่ายรวม" value={baht(summary.total_paid)} unit="บาท" note={summary.total_claim > 0 ? `${((summary.total_paid / summary.total_claim) * 100).toFixed(1)}% ของยอดเรียกเก็บ` : undefined} />
+          <Metric label="ยอดเรียกเก็บรวม" value={baht(summary.total_claim)} unit="บาท" note={`${count(summary.total_records)} รายการ จาก ${count(summary.total_files)} ไฟล์`} />
+          <Metric label="ค่ายา Home Care" value={baht(homeCare?.total_amount)} unit="บาท" note={homeCare ? `${homeCare.percentage}% ของยอดพึงจ่าย` : undefined} />
+          <Metric label="ส่งเสริม PP และฉุกเฉิน AE" value={baht(fundTotal('pp_amt') + fundTotal('ae_amt') + fundTotal('ae_drug'))} unit="บาท" note="รวมยาฉุกเฉิน" />
+        </Metrics>
       )}
 
-      {/* TAB: PPFS & Drug Cost Settlement Reconcile */}
-      {activeTab === 'settlement' && (
-        <div className="hsub-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-            <div>
-              <h2 className="hsub-card-title" style={{ margin: '0 0 0.25rem 0' }}>
-                <span>🔄</span> ตารางเปรียบเทียบชดเชย PPFS (รพ.{hospital.code} vs รพ.สต. ในเครือข่าย) & หักต้นทุนยา H-Sub
-              </h2>
-              <div style={{ fontSize: '0.85rem', color: '#64748b' }}>
-                เทียบชดเชยยา Triferdine / Folic Acid จากระบบ PPFS MIS ของเขต สปสช. และหักต้นทุนยาออกจากยอดชดเชย H-Sub เพื่อเตรียมจัดสรรจ่าย รพ.สต.
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="hsub-btn hsub-btn-export"
-                onClick={handleExportSettlementExcel}
-              >
-                📊 ส่งออก Excel ตารางนี้
-              </button>
-              <button
-                type="button"
-                className="hsub-btn"
-                style={{ background: '#0284c7', color: '#ffffff' }}
-                onClick={() => {
-                  window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'pcuPayout' } }));
-                }}
-              >
-                💳 เปิดหน้าจำลองสั่งจ่ายเงิน (Payout) ↗
-              </button>
-            </div>
-          </div>
+      <ArTabs
+        label="มุมมองข้อมูล"
+        value={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { key: 'hospitals', label: 'ยอดราย รพ.สต.' },
+          { key: 'settlement', label: 'หักทุนและยอดจ่ายคืน' },
+          { key: 'ebudget', label: 'เทียบ e-Budget' },
+          { key: 'transactions', label: 'รายบุคคล' },
+        ]}
+      />
 
-          {/* Formula alert box */}
-          <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '8px', padding: '0.75rem 1.25rem', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <span style={{ fontSize: '1.35rem' }}>💡</span>
-            <div>
-              <strong style={{ color: '#065f46', fontSize: '0.95rem' }}>สูตรคำนวณสั่งจ่ายคืน รพ.สต. สุทธิ:</strong>
-              <span style={{ marginLeft: '0.6rem', fontFamily: 'monospace', fontWeight: 700, color: '#047857', fontSize: '1rem', background: '#d1fae5', padding: '0.2rem 0.5rem', borderRadius: '4px' }}>
-                ยอดชดเชย H-Sub (1) - ทุน PPFS (2) - ทุนยา (3) = ยอดจ่ายคืน รพ.สต. สุทธิ
-              </span>
-            </div>
-          </div>
-
-          {/* Cards banner */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
-            {/* Card 1: Main hospital */}
-            <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '10px', padding: '1rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                <span style={{ fontWeight: 700, color: '#166534', fontSize: '0.95rem' }}>
-                  🏥 {hospital.name} ({hospital.code} - รพ.แม่ข่าย)
-                </span>
-                <span className="hsub-badge hsub-badge-green">MIS</span>
-              </div>
-              <div style={{ fontSize: '0.85rem', color: '#14532d', lineHeight: 1.6 }}>
-                <div>• Triferdine (PNC): <strong>{motherHospitalRow.trifQty.toLocaleString()} ครั้ง | {motherHospitalRow.trifPaid.toLocaleString()} ฿</strong> (ทุน ~{motherHospitalRow.trifCost.toLocaleString()} ฿ | กำไร {(motherHospitalRow.trifPaid - motherHospitalRow.trifCost).toLocaleString()} ฿)</div>
-                <div>• Ferrofolic (Folic): <strong>{motherHospitalRow.folicQty.toLocaleString()} ครั้ง | {motherHospitalRow.folicPaid.toLocaleString()} ฿</strong> (ทุน ~{motherHospitalRow.folicCost.toLocaleString()} ฿ | กำไร {(motherHospitalRow.folicPaid - motherHospitalRow.folicCost).toLocaleString()} ฿)</div>
-                <div style={{ borderTop: '1px dashed #86efac', marginTop: '0.4rem', paddingTop: '0.4rem', fontWeight: 700 }}>
-                  รวม PPFS รพ.แม่ข่าย: <span style={{ color: '#047857' }}>{(motherHospitalRow.trifPaid + motherHospitalRow.folicPaid).toLocaleString()} ฿</span> (ทุนรวม {motherHospitalRow.ppfsCost.toLocaleString()} ฿)
-                </div>
-              </div>
-              <div style={{ marginTop: '0.6rem' }}>
-                <a
-                  href={motherHospitalRow.ppfsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ fontSize: '0.8rem', color: '#15803d', textDecoration: 'underline', fontWeight: 600 }}
-                >
-                  🔗 ตรวจสอบหน้า PPFS MIS {hospital.name} ↗
-                </a>
-              </div>
-            </div>
-
-            {/* Card 2: 5 PCUs Revenue */}
-            <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '1rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                <span style={{ fontWeight: 700, color: '#1e40af', fontSize: '0.95rem' }}>
-                  🏢 ชดเชย H-Sub รพ.สต. ในเครือข่าย (ยอดตั้งต้น)
-                </span>
-                <span className="hsub-badge hsub-badge-blue">{network.units.length} แห่ง</span>
-              </div>
-              <div style={{ fontSize: '0.85rem', color: '#1e3a8a', lineHeight: 1.6 }}>
-                <div>• ชดเชยยา H-Sub (Home Care+AE): <strong>฿{settlementGrandTotals.hsubDrugTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></div>
-                <div>• ชดเชย H-Sub รวมทุกหมวด: <strong>฿{settlementGrandTotals.hsubTotalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></div>
-                <div style={{ color: '#475569', fontSize: '0.8rem' }}>• ชดเชย PPFS MIS (อ้างอิง): ฿{(settlementGrandTotals.trifPaid + settlementGrandTotals.folicPaid).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
-                <div style={{ borderTop: '1px dashed #93c5fd', marginTop: '0.4rem', paddingTop: '0.4rem', fontWeight: 700 }}>
-                  ยอดตั้งต้น H-Sub ค่ายา: <span style={{ color: '#1d4ed8' }}>฿{settlementGrandTotals.hsubDrugTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Card 3: Deductions & Net */}
-            <div style={{ background: '#fefce8', border: '1px solid #fef08a', borderRadius: '10px', padding: '1rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                <span style={{ fontWeight: 700, color: '#854d0e', fontSize: '0.95rem' }}>
-                  ⚖️ หักต้นทุนยา & ยอดจ่ายคืนสุทธิ
-                </span>
-                <span style={{ background: '#fef08a', color: '#854d0e', fontSize: '0.75rem', fontWeight: 600, padding: '0.15rem 0.5rem', borderRadius: '4px' }}>หักต้นทุน</span>
-              </div>
-              <div style={{ fontSize: '0.85rem', color: '#713f12', lineHeight: 1.6 }}>
-                <div>• หักทุน PPFS (Trif+Folic): <strong style={{ color: '#b45309' }}>-฿{settlementGrandTotals.ppfsCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></div>
-                <div>• หักทุนยาสมุนไพร (HOSxP): <strong style={{ color: '#c2410c' }}>-฿{settlementGrandTotals.herbalCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></div>
-                <div>• รวมต้นทุนที่หัก: <strong style={{ color: '#dc2626' }}>-฿{settlementGrandTotals.totalDeductedCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></div>
-                <div style={{ borderTop: '1px dashed #fde047', marginTop: '0.4rem', paddingTop: '0.4rem', fontWeight: 700, fontSize: '0.95rem' }}>
-                  ยอดจ่ายคืน รพ.สต. สุทธิ: <span style={{ color: '#047857' }}>฿{settlementGrandTotals.netPayable.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Detailed Itemized Table */}
-          <div className="hsub-table-responsive">
-            <table className="hsub-table">
-              <thead>
-                <tr>
-                  <th>รหัส</th>
-                  <th>หน่วยบริการ (รพ.สต.)</th>
-                  <th className="text-right">ชดเชยยา H-Sub (1)</th>
-                  <th className="text-right">ทุน PPFS Triferdine (2.1)</th>
-                  <th className="text-right">ทุน PPFS Folic (2.2)</th>
-                  <th className="text-right" style={{ background: '#fef3c7', color: '#92400e' }}>รวมทุน PPFS (2)</th>
-                  <th className="text-right" style={{ background: '#ffedd5', color: '#9a3412' }}>ทุนยาสมุนไพร (3)</th>
-                  <th className="text-right" style={{ background: '#fee2e2', color: '#991b1b' }}>รวมทุนที่หัก (2+3)</th>
-                  <th className="text-right" style={{ background: '#ecfdf5', color: '#047857', fontWeight: 700, fontSize: '0.95rem' }}>
-                    ยอดจ่ายคืน รพ.สต. สุทธิ (1 - 2 - 3)
-                  </th>
-                  <th className="text-right" style={{ background: '#f1f5f9', color: '#475569' }}>ชดเชย PPFS (อ้างอิง)</th>
-                  <th className="text-center">PPFS MIS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {settlementRows.map((r) => (
-                  <tr key={r.hcode}>
-                    <td>
-                      <span className="hsub-badge hsub-badge-blue">{r.hcode}</span>
-                    </td>
-                    <td>
-                      <strong>{r.name}</strong>
-                    </td>
-                    <td className="text-right font-mono" style={{ color: '#0284c7' }}>
-                      ฿{r.hsubDrugTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                      <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
-                        ยอดรวม Statement: ฿{r.hsubTotalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                      </div>
-                    </td>
-                    <td className="text-right font-mono" style={{ color: '#b45309' }}>
-                      -฿{r.trifCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                      <div style={{ fontSize: '0.7rem', color: '#64748b' }}>{r.trifQty.toLocaleString()} ครั้ง</div>
-                    </td>
-                    <td className="text-right font-mono" style={{ color: '#b45309' }}>
-                      -฿{r.folicCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                      <div style={{ fontSize: '0.7rem', color: '#64748b' }}>{r.folicQty.toLocaleString()} ครั้ง</div>
-                    </td>
-                    <td className="text-right font-mono font-bold" style={{ background: '#fef3c7', color: '#b45309' }}>
-                      -฿{r.ppfsCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="text-right font-mono" style={{ background: '#ffedd5', color: '#c2410c' }}>
-                      -฿{r.herbalCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="text-right font-mono font-bold" style={{ background: '#fee2e2', color: '#dc2626' }}>
-                      -฿{r.totalDeductedCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="text-right font-mono font-bold" style={{ background: '#ecfdf5', color: '#047857', fontSize: '1.05rem' }}>
-                      ฿{r.netPayable.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="text-right font-mono" style={{ background: '#f8fafc', color: '#475569' }}>
-                      ฿{(r.trifPaid + r.folicPaid).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="text-center">
-                      <a
-                        href={r.ppfsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ fontSize: '0.75rem', color: '#2563eb', textDecoration: 'underline' }}
-                        title="เปิดดูรายงาน PPFS MIS สปสช."
-                      >
-                        🔗 MIS ↗
-                      </a>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                {/* Grand Total 5 PCUs */}
-                <tr style={{ background: '#f1f5f9', fontWeight: 700 }}>
-                  <td colSpan={2}>รวมทั้งสิ้น (CUP รพ.สต. ในเครือข่าย)</td>
-                  <td className="text-right" style={{ color: '#0284c7' }}>
-                    ฿{settlementGrandTotals.hsubDrugTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    <div style={{ fontSize: '0.7rem', fontWeight: 'normal' }}>
-                      รวม Statement: ฿{settlementGrandTotals.hsubTotalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </div>
-                  </td>
-                  <td className="text-right" style={{ color: '#b45309' }}>
-                    -฿{settlementGrandTotals.trifCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    <div style={{ fontSize: '0.7rem', fontWeight: 'normal' }}>{settlementGrandTotals.trifQty.toLocaleString()} ครั้ง</div>
-                  </td>
-                  <td className="text-right" style={{ color: '#b45309' }}>
-                    -฿{settlementGrandTotals.folicCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    <div style={{ fontSize: '0.7rem', fontWeight: 'normal' }}>{settlementGrandTotals.folicQty.toLocaleString()} ครั้ง</div>
-                  </td>
-                  <td className="text-right" style={{ background: '#fef3c7', color: '#b45309' }}>
-                    -฿{settlementGrandTotals.ppfsCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                  </td>
-                  <td className="text-right" style={{ background: '#ffedd5', color: '#c2410c' }}>
-                    -฿{settlementGrandTotals.herbalCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                  </td>
-                  <td className="text-right" style={{ background: '#fee2e2', color: '#dc2626' }}>
-                    -฿{settlementGrandTotals.totalDeductedCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                  </td>
-                  <td className="text-right" style={{ background: '#ecfdf5', color: '#047857', fontSize: '1.1rem' }}>
-                    ฿{settlementGrandTotals.netPayable.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                  </td>
-                  <td className="text-right" style={{ background: '#f8fafc', color: '#475569' }}>
-                    ฿{(settlementGrandTotals.trifPaid + settlementGrandTotals.folicPaid).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                  </td>
-                  <td className="text-center">-</td>
-                </tr>
-
-                {/* Mother Hospital Separate Row */}
-                <tr style={{ background: '#f0fdf4', borderTop: '2px solid #86efac' }}>
-                  <td>
-                    <span className="hsub-badge hsub-badge-green" style={{ background: '#166534', color: '#fff' }}>
-                      {motherHospitalRow.hcode}
-                    </span>
-                  </td>
-                  <td>
-                    <strong style={{ color: '#166534' }}>{motherHospitalRow.name}</strong>
-                    <span style={{ marginLeft: '0.4rem', fontSize: '0.75rem', background: '#dcfce7', color: '#15803d', padding: '0.1rem 0.4rem', borderRadius: '4px', fontWeight: 600 }}>
-                      รพ.แม่ข่าย (ไม่ปะปนกับ รพ.สต.)
-                    </span>
-                  </td>
-                  <td className="text-right font-mono" style={{ color: '#64748b' }}>
-                    - <div style={{ fontSize: '0.7rem' }}>แยกส่วน รพ.</div>
-                  </td>
-                  <td className="text-right font-mono" style={{ color: '#b45309' }}>
-                    -฿{motherHospitalRow.trifCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    <div style={{ fontSize: '0.7rem', color: '#64748b' }}>{motherHospitalRow.trifQty.toLocaleString()} ครั้ง</div>
-                  </td>
-                  <td className="text-right font-mono" style={{ color: '#b45309' }}>
-                    -฿{motherHospitalRow.folicCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    <div style={{ fontSize: '0.7rem', color: '#64748b' }}>{motherHospitalRow.folicQty.toLocaleString()} ครั้ง</div>
-                  </td>
-                  <td className="text-right font-mono font-bold" style={{ background: '#fef3c7', color: '#b45309' }}>
-                    -฿{motherHospitalRow.ppfsCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                  </td>
-                  <td className="text-right font-mono" style={{ background: '#ffedd5', color: '#64748b' }}>
-                    -
-                  </td>
-                  <td className="text-right font-mono font-bold" style={{ background: '#fee2e2', color: '#dc2626' }}>
-                    -฿{motherHospitalRow.totalDeductedCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                  </td>
-                  <td className="text-right font-mono font-bold" style={{ background: '#ecfdf5', color: '#047857' }}>
-                    - <div style={{ fontSize: '0.7rem' }}>แยกส่วน รพ.</div>
-                  </td>
-                  <td className="text-right font-mono" style={{ background: '#f8fafc', color: '#047857', fontWeight: 700 }}>
-                    ฿{(motherHospitalRow.trifPaid + motherHospitalRow.folicPaid).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                  </td>
-                  <td className="text-center">
-                    <a
-                      href={motherHospitalRow.ppfsUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ fontSize: '0.75rem', color: '#16a34a', textDecoration: 'underline', fontWeight: 600 }}
-                    >
-                      🔗 MIS รพ. ↗
-                    </a>
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: eBudget & Funds Breakdown */}
-      {activeTab === 'ebudget' && (
-        <>
-          {/* Fund Categories Explanations Cards */}
-          <div className="hsub-card">
-            <h2 className="hsub-card-title">
-              <span>💡</span> วิเคราะห์แหล่งเงิน & หมวดงบประมาณ (เงินแต่ละก้อนเป็นเงินของอะไรบ้าง)
-            </h2>
-            <div className="hsub-fund-cards-grid">
-              {summary?.fund_categories.map((cat) => (
-                <div key={cat.category_key} className="hsub-fund-item-card">
-                  <div>
-                    <div className="hsub-fund-item-header">
-                      <span className="hsub-fund-item-title">{cat.category_name}</span>
-                      <span className="hsub-badge hsub-badge-green">{cat.percentage}%</span>
-                    </div>
-                    <p className="hsub-fund-item-desc">{cat.description}</p>
-                    <div className="hsub-fund-item-moph">
-                      <div>รหัสบัญชี สธ. ที่เกี่ยวข้อง:</div>
-                      <span className="hsub-fund-item-moph-id">{cat.moph_account_suggested}</span>
-                      <div style={{ color: '#64748b', fontSize: '0.78rem' }}>{cat.moph_desc_suggested}</div>
-                    </div>
-                  </div>
-                  <div className="hsub-fund-item-footer">
-                    <div>
-                      <div style={{ fontSize: '0.78rem', color: '#64748b' }}>จำนวน {cat.record_count.toLocaleString()} รายการ</div>
-                      <div className="hsub-fund-item-amount">฿{cat.total_amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
-                    </div>
-                    <div className="hsub-fund-item-pct">{cat.percentage}% ของยอดรวม</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* eBudget Matching Table */}
-          <div className="hsub-card">
-            <h2 className="hsub-card-title">
-              <span>🔄</span> การกระทบยอดหนังสือ REP พึงจ่าย กับโอนเงิน e-Budget (smt_budget_transfers)
-            </h2>
-            <div className="hsub-table-responsive">
-              <table className="hsub-table">
+      {activeTab === 'hospitals' && summary && (
+        <section className="wp-panel" aria-label="ยอดพึงจ่ายราย รพ.สต.">
+          <div className="wp-listbar"><strong>{summary.hospitals.length} แห่ง</strong><span>จำนวนเงินเป็นบาท</span></div>
+          {summary.hospitals.length === 0 ? <p className="wp-empty">ยังไม่มียอดพึงจ่ายตามเงื่อนไขนี้</p> : (
+            <div className="wp-table-wrap">
+              <table className="wp-table">
                 <thead>
                   <tr>
-                    <th>หนังสือ REP</th>
-                    <th className="text-right">รายการ</th>
-                    <th className="text-right">ยอดพึงจ่าย H-Sub</th>
-                    <th>รพ.สต. ที่ได้รับ</th>
-                    <th>หมวดเงินในรายงาน</th>
-                    <th>สถานะเทียบ e-Budget</th>
-                    <th>Batch e-Budget</th>
-                    <th>กองทุน e-Budget</th>
-                    <th>ผังบัญชี สธ. (MOPH)</th>
-                    <th>คำอธิบายความสอดคล้อง</th>
+                    <th>หน่วยบริการ</th><th className="is-right">รายการ</th><th className="is-right">เรียกเก็บ</th><th className="is-right">ยา Home Care</th><th className="is-right">ฉุกเฉิน AE</th>
+                    <th className="is-right">ยาฉุกเฉิน</th><th className="is-right">อุปกรณ์</th><th className="is-right">ส่งเสริม PP</th><th className="is-right">พึงจ่าย</th><th>สัดส่วน</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {summary?.ebudget_matches.map((m) => (
-                    <tr key={m.rep}>
-                      <td>
-                        <strong>{m.rep}</strong>
-                      </td>
-                      <td className="text-right">{m.hsub_record_count.toLocaleString()}</td>
-                      <td className="text-right" style={{ fontWeight: 600, color: '#0d9488' }}>
-                        ฿{m.hsub_total_paid.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
-                          {m.hsub_hcodes.map((hc) => (
-                            <span key={hc} className="hsub-badge hsub-badge-blue">{hc}</span>
-                          ))}
-                        </div>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
-                          {m.hsub_fund_tags.map((tag) => (
-                            <span key={tag} className="hsub-badge hsub-badge-purple">{tag}</span>
-                          ))}
-                        </div>
-                      </td>
-                      <td>
-                        {m.match_type === 'exact_rep' && (
-                          <span className="hsub-badge hsub-badge-green">✓ ตรงตัวใน e-Budget</span>
-                        )}
-                        {m.match_type === 'fiscal_group' && (
-                          <span className="hsub-badge hsub-badge-blue">✓ งวดโอนงบเหมาจ่าย</span>
-                        )}
-                        {m.match_type === 'unmatched' && (
-                          <span className="hsub-badge hsub-badge-amber">งบปฐมภูมิ/รอโอน</span>
-                        )}
-                      </td>
-                      <td>
-                        {m.ebudget_batch_no ? (
-                          <span className="hsub-badge hsub-badge-gray">Batch {m.ebudget_batch_no}</span>
-                        ) : '-'}
-                      </td>
-                      <td>
-                        <div style={{ fontSize: '0.82rem' }}>{m.ebudget_fund_name || '-'}</div>
-                      </td>
-                      <td>
-                        <div style={{ fontSize: '0.8rem', color: '#0369a1', fontWeight: 600 }}>{m.ebudget_moph_id || '-'}</div>
-                        <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{m.ebudget_moph_desc || ''}</div>
-                      </td>
-                      <td>
-                        <span style={{ fontSize: '0.8rem', color: '#475569' }}>{m.explanation}</span>
-                      </td>
+                  {summary.hospitals.map((h) => {
+                    const pct = summary.total_paid > 0 ? (h.total_paid / summary.total_paid) * 100 : 0;
+                    return (
+                      <tr key={h.hcode}>
+                        <td data-label="หน่วยบริการ" className="is-name"><strong>{h.hospital_name}</strong><small>{h.hcode}</small></td>
+                        <td data-label="รายการ" className="is-right">{count(h.record_count)}</td>
+                        <td data-label="เรียกเก็บ" className="is-right">{baht(h.claim_total)}</td>
+                        <td data-label="ยา Home Care" className="is-right">{amount(h.hc_drug_total)}</td>
+                        <td data-label="ฉุกเฉิน AE" className="is-right">{amount(h.ae_total)}</td>
+                        <td data-label="ยาฉุกเฉิน" className="is-right">{amount(h.ae_drug_total)}</td>
+                        <td data-label="อุปกรณ์" className="is-right">{amount(h.inst_total)}</td>
+                        <td data-label="ส่งเสริม PP" className="is-right">{amount(h.pp_total)}</td>
+                        <td data-label="พึงจ่าย" className="is-right"><strong>{baht(h.total_paid)}</strong></td>
+                        <td data-label="สัดส่วน"><span>{pct.toFixed(1)}%</span></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td>รวม</td>
+                    <td data-label="รายการ" className="is-right">{count(summary.total_records)}</td>
+                    <td data-label="เรียกเก็บ" className="is-right">{baht(summary.total_claim)}</td>
+                    <td data-label="ยา Home Care" className="is-right">{baht(sumHospitals('hc_drug_total'))}</td>
+                    <td data-label="ฉุกเฉิน AE" className="is-right">{baht(sumHospitals('ae_total'))}</td>
+                    <td data-label="ยาฉุกเฉิน" className="is-right">{baht(sumHospitals('ae_drug_total'))}</td>
+                    <td data-label="อุปกรณ์" className="is-right">{baht(sumHospitals('inst_total'))}</td>
+                    <td data-label="ส่งเสริม PP" className="is-right">{baht(sumHospitals('pp_total'))}</td>
+                    <td data-label="พึงจ่าย" className="is-right">{baht(summary.total_paid)}</td>
+                    <td className="is-empty" />
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeTab === 'settlement' && summary && (
+        <>
+          {isFiltered && <Notice tone="warning" title="กำลังใช้ตัวกรอง ยอดนี้ยังใช้จ่ายไม่ได้" detail="ยอดชดเชยแสดงเฉพาะที่กรอง แต่ทุนถูกหักเต็มจำนวนทุกแห่ง" actions={<button type="button" className="wp-button is-small" onClick={clearFilters}>ล้างตัวกรอง</button>} />}
+          {herbal.failed && <Notice tone="danger" title="อ่านทุนยาจาก รพ.สต. ไม่สำเร็จ" detail="ทุนยา (3) เป็น 0 ทุกแห่ง ยอดจ่ายคืนจึงสูงกว่าความจริง" actions={<button type="button" className="wp-button is-small" onClick={loadSummary}>ลองใหม่</button>} />}
+          <OfflineNotice units={herbal.units} effect="ทุนยาของแห่งเหล่านี้เป็น 0 ยอดจ่ายคืนจึงสูงกว่าความจริง" />
+          {!herbal.ready ? <p className="wp-panel wp-empty" role="status">กำลังอ่านทุนยาจาก รพ.สต. ...</p> : (
+            <section className="wp-panel" aria-label="หักทุนและยอดจ่ายคืน">
+              <div className="ar-panel-head">
+                <div>
+                  <h2>หักทุนและยอดจ่ายคืน</h2>
+                  <p>ยอดจ่ายคืน = ชดเชยยา H-Sub (1) − ทุน PPFS (2) − ทุนยา (3) จำนวนเงินเป็นบาท{herbal.period && ` ทุนยานับวันที่ ${herbal.period}`}</p>
+                </div>
+                <div className="wp-actions"><button type="button" className="wp-button" onClick={handleExportSettlementExcel}>ส่งออก Excel ตารางนี้</button></div>
+              </div>
+              <div className="wp-table-wrap">
+                <table className="wp-table">
+                  <thead>
+                    <tr>
+                      <th>หน่วยบริการ</th><th className="is-right">ชดเชยยา H-Sub (1)</th><th className="is-right">ทุน Triferdine</th><th className="is-right">ทุน Folic</th><th className="is-right">รวมทุน PPFS (2)</th>
+                      <th className="is-right">ทุนยา (3)</th><th className="is-right">รวมทุน (2+3)</th><th className="is-right">ยอดจ่ายคืน</th><th className="is-right">ชดเชย PPFS (อ้างอิง)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {settlementRows.map((r) => (
+                      <tr key={r.hcode}>
+                        <td data-label="หน่วยบริการ" className="is-name"><strong>{r.name}</strong><small>{r.hcode}</small></td>
+                        <td data-label="ชดเชยยา (1)" className="is-right"><span>{baht(r.hsubDrugTotal)}</span><small>ทั้ง Statement {baht(r.hsubTotalPaid)}</small></td>
+                        <td data-label="ทุน Triferdine" className="is-right"><span>{minus(r.trifCost)}</span><small>{count(r.trifQty)} ครั้ง</small></td>
+                        <td data-label="ทุน Folic" className="is-right"><span>{minus(r.folicCost)}</span><small>{count(r.folicQty)} ครั้ง</small></td>
+                        <td data-label="รวมทุน PPFS (2)" className="is-right">{minus(r.ppfsCost)}</td>
+                        <td data-label="ทุนยา (3)" className="is-right">{minus(r.herbalCost)}</td>
+                        <td data-label="รวมทุน (2+3)" className="is-right"><span>{minus(r.totalDeductedCost)}</span>{r.totalDeductedCost > r.hsubDrugTotal && <small className="is-warning">ทุนสูงกว่าชดเชย</small>}</td>
+                        <td data-label="ยอดจ่ายคืน" className="is-right nf-net">{baht(r.netPayable)}</td>
+                        <td data-label="PPFS อ้างอิง" className="is-right"><span>{baht(r.trifPaid + r.folicPaid)}</span>{r.ppfsUrl && <small><a href={r.ppfsUrl} target="_blank" rel="noopener noreferrer" aria-label={`เปิด PPFS MIS ของ ${r.name}`}>เปิด PPFS MIS</a></small>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td>รวม รพ.สต. {settlementRows.length} แห่ง</td>
+                      <td data-label="ชดเชยยา (1)" className="is-right">{baht(settlementGrandTotals.hsubDrugTotal)}</td>
+                      <td data-label="ทุน Triferdine" className="is-right">{minus(settlementGrandTotals.trifCost)}</td>
+                      <td data-label="ทุน Folic" className="is-right">{minus(settlementGrandTotals.folicCost)}</td>
+                      <td data-label="รวมทุน PPFS (2)" className="is-right">{minus(settlementGrandTotals.ppfsCost)}</td>
+                      <td data-label="ทุนยา (3)" className="is-right">{minus(settlementGrandTotals.herbalCost)}</td>
+                      <td data-label="รวมทุน (2+3)" className="is-right">{minus(settlementGrandTotals.totalDeductedCost)}</td>
+                      <td data-label="ยอดจ่ายคืน" className="is-right nf-net">{baht(settlementGrandTotals.netPayable)}</td>
+                      <td data-label="PPFS อ้างอิง" className="is-right">{baht(settlementGrandTotals.trifPaid + settlementGrandTotals.folicPaid)}</td>
+                    </tr>
+                    <tr className="is-apart">
+                      <td data-label="แม่ข่าย"><span>{motherHospitalRow.name}</span><small>แสดงเทียบ ไม่รวมในยอด รพ.สต.</small></td>
+                      <td className="is-empty is-right">-</td>
+                      <td data-label="ทุน Triferdine" className="is-right"><span>{minus(motherHospitalRow.trifCost)}</span><small>{count(motherHospitalRow.trifQty)} ครั้ง</small></td>
+                      <td data-label="ทุน Folic" className="is-right"><span>{minus(motherHospitalRow.folicCost)}</span><small>{count(motherHospitalRow.folicQty)} ครั้ง</small></td>
+                      <td data-label="รวมทุน PPFS (2)" className="is-right">{minus(motherHospitalRow.ppfsCost)}</td>
+                      <td className="is-empty is-right">-</td>
+                      <td className="is-empty is-right">-</td>
+                      <td className="is-empty is-right">-</td>
+                      <td data-label="PPFS อ้างอิง" className="is-right"><span>{baht(motherHospitalRow.trifPaid + motherHospitalRow.folicPaid)}</span>{motherHospitalRow.ppfsUrl && <small><a href={motherHospitalRow.ppfsUrl} target="_blank" rel="noopener noreferrer" aria-label="เปิด PPFS MIS ของ รพ.แม่ข่าย">เปิด PPFS MIS</a></small>}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {activeTab === 'ebudget' && summary && (
+        <>
+          <section className="wp-panel" aria-label="แยกตามหมวดเงิน">
+            <div className="wp-listbar"><strong>แยกตามหมวดเงิน</strong><span>บัญชีที่แสดงเป็นคำแนะนำ</span></div>
+            {summary.fund_categories.length === 0 ? <p className="wp-empty">ยังไม่มีข้อมูล</p> : (
+              <div className="wp-table-wrap">
+                <table className="wp-table">
+                  <thead><tr><th>หมวดเงิน</th><th>บัญชี สธ. ที่เกี่ยวข้อง</th><th className="is-right">รายการ</th><th className="is-right">ยอดเงิน (บาท)</th><th className="is-right">สัดส่วน</th></tr></thead>
+                  <tbody>
+                    {summary.fund_categories.map((cat) => (
+                      <tr key={cat.category_key}>
+                        <td data-label="หมวดเงิน"><strong>{cat.category_name}</strong><small>{cat.description}</small></td>
+                        <td data-label="บัญชี สธ."><span className="wp-code">{cat.moph_account_suggested}</span><small>{cat.moph_desc_suggested}</small></td>
+                        <td data-label="รายการ" className="is-right">{count(cat.record_count)}</td>
+                        <td data-label="ยอดเงิน" className="is-right">{baht(cat.total_amount)}</td>
+                        <td data-label="สัดส่วน" className="is-right">{cat.percentage}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+          <section className="wp-panel" aria-label="เทียบหนังสือ REP กับเงินโอน e-Budget">
+            <div className="wp-listbar"><strong>เทียบหนังสือ REP กับเงินโอน e-Budget</strong><span>{count(summary.ebudget_matches.length)} ฉบับ</span></div>
+            {summary.ebudget_matches.length === 0 ? <p className="wp-empty">ยังไม่มีหนังสือ REP ตามเงื่อนไขนี้</p> : (
+              <div className="wp-table-wrap">
+                <table className="wp-table">
+                  <thead><tr><th>หนังสือ REP</th><th className="is-right">พึงจ่าย (บาท)</th><th>รพ.สต.</th><th>หมวดเงิน</th><th>ผลเทียบ</th><th>กองทุนและบัญชี สธ.</th><th>คำอธิบาย</th></tr></thead>
+                  <tbody>
+                    {summary.ebudget_matches.map((m) => (
+                      <tr key={m.rep}>
+                        <td data-label="หนังสือ REP" className="is-nowrap"><span className="wp-code">{m.rep}</span><small>{count(m.hsub_record_count)} รายการ</small></td>
+                        <td data-label="พึงจ่าย" className="is-right">{baht(m.hsub_total_paid)}</td>
+                        <td data-label="รพ.สต.">{m.hsub_hcodes.join(', ') || '-'}</td>
+                        <td data-label="หมวดเงิน">{m.hsub_fund_tags.join(', ') || '-'}</td>
+                        <td data-label="ผลเทียบ" className="is-status">
+                          {m.match_type === 'exact_rep' ? <Pill tone="success">ตรงกับ e-Budget</Pill> : m.match_type === 'fiscal_group' ? <Pill tone="info">งวดโอนงบเหมาจ่าย</Pill> : <Pill tone="warning">งบปฐมภูมิ / รอโอน</Pill>}
+                          {m.ebudget_batch_no && <small>Batch {m.ebudget_batch_no}</small>}
+                        </td>
+                        <td data-label="กองทุน / บัญชี"><span>{m.ebudget_fund_name || '-'}</span>{m.ebudget_moph_id && <small>{m.ebudget_moph_id} {m.ebudget_moph_desc}</small>}</td>
+                        <td data-label="คำอธิบาย" className="is-wide">{m.explanation}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {activeTab === 'transactions' && (
+        <section className="wp-panel" aria-label="รายการรายบุคคล">
+          <div className="wp-toolbar">
+            <SearchBox label="ค้นหารายการ" placeholder="HN, เลขบัตรประชาชน, ชื่อ หรือ TRAN ID" value={searchQuery} onSearch={(text) => { setSearchQuery(text); setTxPage(1); }} />
+          </div>
+          <div className="wp-listbar"><strong>{count(txTotal)} รายการ</strong><span>จำนวนเงินเป็นบาท</span></div>
+          {txError && <div className="nf-pad"><Notice tone="danger" title="โหลดรายการไม่สำเร็จ" detail={txError} actions={<button type="button" className="wp-button is-small" onClick={loadTransactions}>ลองใหม่</button>} /></div>}
+          {txLoading ? <p className="wp-empty" role="status">กำลังโหลดรายการ...</p> : transactions.length === 0 ? (!txError && <p className="wp-empty">ไม่พบรายการตามเงื่อนไขนี้</p>) : (
+            <div className="wp-table-wrap">
+              <table className="wp-table">
+                <thead>
+                  <tr>
+                    <th>REP / TRAN ID</th><th>ผู้ป่วย</th><th>วันที่รับบริการ</th><th>สิทธิ</th><th>รพ.สต.</th><th className="is-right">เรียกเก็บ</th>
+                    <th className="is-right">ยา Home Care</th><th className="is-right">ฉุกเฉิน AE</th><th className="is-right">ส่งเสริม PP</th><th className="is-right">อุปกรณ์</th><th className="is-right">ชดเชย</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {transactions.map((tx) => (
+                    <tr key={`${tx.tran_id}_${tx.rep}_${tx.hcode}`}>
+                      <td data-label="REP / TRAN ID" className="is-nowrap"><span className="wp-code">{tx.rep}</span><small>{tx.tran_id}</small></td>
+                      <td data-label="ผู้ป่วย" className="is-name"><span>{tx.patient_name || '-'}</span><small>HN {tx.hn || '-'}</small><small>{tx.pid || '-'}</small></td>
+                      <td data-label="วันที่" className="is-nowrap">{tx.service_date ? tx.service_date.slice(0, 16) : '-'}</td>
+                      <td data-label="สิทธิ">{tx.maininscl || 'UCS'}</td>
+                      <td data-label="รพ.สต.">{tx.hcode}</td>
+                      <td data-label="เรียกเก็บ" className="is-right">{baht(tx.claim_amt)}</td>
+                      <td data-label="ยา Home Care" className="is-right">{amount(tx.hc_drug)}</td>
+                      <td data-label="ฉุกเฉิน AE" className="is-right">{amount(Number(tx.ae_amt) + Number(tx.ae_drug))}</td>
+                      <td data-label="ส่งเสริม PP" className="is-right">{amount(tx.pp_amt)}</td>
+                      <td data-label="อุปกรณ์" className="is-right">{amount(tx.inst_amt)}</td>
+                      <td data-label="ชดเชย" className="is-right"><strong>{baht(tx.total_paid)}</strong></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </div>
-        </>
+          )}
+          <Pager page={txPage - 1} pageCount={totalPages} setPage={(value) => setTxPage(value + 1)} />
+        </section>
       )}
 
-      {/* TAB 3: Transactions Explorer */}
-      {activeTab === 'transactions' && (
-        <div className="hsub-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <h2 className="hsub-card-title" style={{ margin: 0 }}>
-              <span>📋</span> รายการชดเชยระดับบุคคล (Transaction Items)
-            </h2>
-            <div style={{ fontSize: '0.88rem', color: '#64748b' }}>
-              พบ {txTotal.toLocaleString()} รายการ (หน้า {txPage} จาก {totalPages || 1})
-            </div>
-          </div>
-
-          <div className="hsub-table-responsive">
-            <table className="hsub-table">
-              <thead>
-                <tr>
-                  <th>REP</th>
-                  <th>TRAN ID</th>
-                  <th>HN</th>
-                  <th>เลขบัตร ปชช.</th>
-                  <th>ชื่อ-นามสกุล</th>
-                  <th>วันที่รับบริการ</th>
-                  <th>สิทธิ</th>
-                  <th>รพ.สต.</th>
-                  <th className="text-right">เรียกเก็บ</th>
-                  <th className="text-right">ยา Home Care</th>
-                  <th className="text-right">ฉุกเฉิน AE</th>
-                  <th className="text-right">ส่งเสริม PP</th>
-                  <th className="text-right">อุปกรณ์</th>
-                  <th className="text-right">ชดเชยสุทธิ</th>
-                </tr>
-              </thead>
-              <tbody>
-                {txLoading ? (
-                  <tr>
-                    <td colSpan={14} className="text-center" style={{ padding: '2rem' }}>
-                      กำลังโหลดข้อมูลธุรกรรม...
-                    </td>
-                  </tr>
-                ) : transactions.length === 0 ? (
-                  <tr>
-                    <td colSpan={14} className="text-center" style={{ padding: '2rem', color: '#94a3b8' }}>
-                      ไม่พบข้อมูลรายการธุรกรรมที่ตรงกับเงื่อนไข
-                    </td>
-                  </tr>
-                ) : (
-                  transactions.map((tx) => (
-                    <tr key={`${tx.tran_id}_${tx.rep}_${tx.hcode}`}>
-                      <td>{tx.rep}</td>
-                      <td>
-                        <code style={{ fontSize: '0.8rem' }}>{tx.tran_id}</code>
-                      </td>
-                      <td>{tx.hn || '-'}</td>
-                      <td>
-                        <span style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{tx.pid || '-'}</span>
-                      </td>
-                      <td>{tx.patient_name || '-'}</td>
-                      <td>{tx.service_date ? tx.service_date.slice(0, 16) : '-'}</td>
-                      <td>
-                        <span className={`hsub-badge ${tx.maininscl === 'UCS' ? 'hsub-badge-green' : 'hsub-badge-blue'}`}>
-                          {tx.maininscl || 'UCS'}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="hsub-badge hsub-badge-blue">{tx.hcode}</span>
-                      </td>
-                      <td className="text-right">{Number(tx.claim_amt).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                      <td className="text-right">{tx.hc_drug > 0 ? Number(tx.hc_drug).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}</td>
-                      <td className="text-right">{(tx.ae_amt + tx.ae_drug) > 0 ? Number(tx.ae_amt + tx.ae_drug).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}</td>
-                      <td className="text-right">{tx.pp_amt > 0 ? Number(tx.pp_amt).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}</td>
-                      <td className="text-right">{tx.inst_amt > 0 ? Number(tx.inst_amt).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}</td>
-                      <td className="text-right" style={{ fontWeight: 700, color: '#0d9488' }}>
-                        ฿{Number(tx.total_paid).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Pagination */}
-          <div className="hsub-pagination">
-            <div>
-              แสดงหน้า {txPage} จาก {totalPages || 1} (ทั้งหมด {txTotal.toLocaleString()} รายการ)
-            </div>
-            <div className="hsub-page-btns">
-              <button
-                className="hsub-page-btn"
-                onClick={() => setTxPage(1)}
-                disabled={txPage <= 1 || txLoading}
-              >
-                « หน้าแรก
-              </button>
-              <button
-                className="hsub-page-btn"
-                onClick={() => setTxPage((p) => Math.max(1, p - 1))}
-                disabled={txPage <= 1 || txLoading}
-              >
-                ‹ ก่อนหน้า
-              </button>
-              <span style={{ padding: '0 0.5rem', alignSelf: 'center', fontWeight: 600 }}>
-                {txPage} / {totalPages || 1}
-              </span>
-              <button
-                className="hsub-page-btn"
-                onClick={() => setTxPage((p) => Math.min(totalPages, p + 1))}
-                disabled={txPage >= totalPages || txLoading}
-              >
-                ถัดไป ›
-              </button>
-              <button
-                className="hsub-page-btn"
-                onClick={() => setTxPage(totalPages)}
-                disabled={txPage >= totalPages || txLoading}
-              >
-                หน้าสุดท้าย »
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Server Directory Modal */}
       {showServerModal && (
-        <div className="hsub-modal-overlay" onClick={() => setShowServerModal(false)}>
-          <div className="hsub-modal" onClick={(e) => e.stopPropagation()}>
-            <h3 className="hsub-modal-title">🖥️ นำเข้าจากโฟลเดอร์บนเครื่องเซิร์ฟเวอร์</h3>
-            <p className="hsub-modal-desc">
-              กรณีโปรแกรมรันอยู่บนเครื่องเดียวกับที่เก็บไฟล์ (เช่น โฮสต์เซิร์ฟเวอร์มีไดรฟ์หรือโฟลเดอร์เก็บไฟล์) สามารถระบุตำแหน่งโฟลเดอร์เพื่อนำเข้าโดยตรงได้
-            </p>
-            <div style={{ marginBottom: '1.25rem' }}>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#475569', marginBottom: '0.4rem' }}>
-                โฟลเดอร์บนเซิร์ฟเวอร์
-              </label>
-              <input
-                type="text"
-                value={serverPath}
-                onChange={(e) => setServerPath(e.target.value)}
-                placeholder="D:\hsub"
-                style={{
-                  width: '100%',
-                  padding: '0.6rem 0.8rem',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '6px',
-                  fontSize: '0.9rem',
-                }}
-              />
-            </div>
-            <div className="hsub-modal-actions">
-              <button
-                type="button"
-                className="hsub-btn hsub-btn-secondary"
-                onClick={() => setShowServerModal(false)}
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="button"
-                className="hsub-btn hsub-btn-import"
-                onClick={handleImportDir}
-                disabled={importing}
-              >
-                {importing ? '⏳ กำลังประมวลผล...' : 'เริ่มนำเข้า'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <RsDialog
+          title="นำเข้าจากโฟลเดอร์บนเซิร์ฟเวอร์"
+          subtitle="ใช้เมื่อไฟล์ Statement อยู่บนเครื่องที่รันโปรแกรม"
+          size="small"
+          closeLabel="ยกเลิก"
+          onClose={() => setShowServerModal(false)}
+          footer={<button type="button" className="wp-button is-primary" onClick={handleImportDir} disabled={importing}>นำเข้าทุกไฟล์ในโฟลเดอร์</button>}
+        >
+          <Field label="ตำแหน่งโฟลเดอร์"><input type="text" value={serverPath} onChange={(e) => setServerPath(e.target.value)} placeholder="D:\hsub" /></Field>
+        </RsDialog>
       )}
     </div>
   );

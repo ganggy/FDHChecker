@@ -1,0 +1,118 @@
+/* หน้าการเงิน รพ.สต. และต้นทุน ใช้คู่กับ workPage.css, arPage.css และ repstm.css */
+.nf-nav { display: flex; gap: 4px; overflow-x: auto; }
+.nf-nav button { flex: none; min-height: 36px; padding: 5px 14px; border: 1px solid transparent; border-radius: 9px; background: none; color: var(--text-secondary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.nf-nav button:hover { background: var(--surface-2); }
+.nf-nav button:focus-visible { outline-offset: -3px !important; }
+.nf-nav [aria-current] { border-color: var(--border-control); background: var(--surface); color: var(--primary-dark); cursor: default; }
+
+.nf-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; }
+.nf-bar > .wp-field { flex: 0 1 320px; }
+.nf-bar > .wp-actions { margin-left: auto; }
+.nf-pad { padding: 0 16px 14px; }
+.ar-fields.nf-flush { padding: 0; }
+.nf-search { display: flex; flex: 1 1 280px; gap: 8px; max-width: 480px; }
+.wp .nf-search input { flex: 1; min-width: 0; min-height: 38px; padding: 6px 11px; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--surface); color: var(--text-primary); font: inherit; font-size: 14px; }
+
+.nf-choice { display: grid; gap: 5px; min-width: 0; margin: 0; padding: 0; border: 0; font-size: 13px; }
+.nf-choice > legend, .nf-choice > span { padding: 0; color: var(--text-secondary); font-weight: 600; }
+.wp .nf-choice input[type='range'] { width: 100%; height: 38px; margin: 0; accent-color: var(--primary); }
+.nf-choice button { padding-inline: 10px !important; }
+.nf-check { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 9px; font-size: 14px; cursor: pointer; }
+.nf-check small { display: block; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+.nf-check input { margin-top: 3px !important; }
+
+.nf-loss { color: #b91c1c; font-weight: 700; }
+.nf-gain { color: #166534; font-weight: 700; }
+.wp-table .nf-net { background: #f0fdf4; color: #166534; font-weight: 700; }
+.ar-page .wp-table tfoot .nf-net { background: #dcfce7; }
+.ar-page .wp-table tfoot tr.is-apart td { background: #f8fafc; font-weight: 500; }
+.wp-table .is-num-button { font-variant-numeric: tabular-nums; }
+.wp-table .rs-progress.nf-share { width: 100%; min-width: 80px; }
+.nf-metric-net { display: contents; }
+.nf-metric-net > .ar-metric { border-color: #86efac; background: #f0fdf4; }
+.nf-metric-net > .ar-metric strong { color: #166534; }
+.nf-formula { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 1.6; }
+
+.nf-form { gap: 12px; }
+.nf-row-actions { flex-wrap: nowrap; }
+.nf-narrow-only { display: none; }
+
+/* ใบสำคัญจ่ายเงิน */
+.po-paper { padding: 28px 32px; border: 1px solid var(--border); background: #fff; color: #0f172a; font-family: Sarabun, 'Noto Sans Thai', sans-serif; font-size: 14px; line-height: 1.6; }
+.po-paper header { text-align: center; }
+.po-paper header h3 { font-size: 20px; }
+.po-paper header p { margin: 2px 0 12px; font-size: 16px; }
+.po-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; padding: 7px 0; border-block: 1px solid #94a3b8; }
+.po-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 18px; margin: 14px 0; }
+.po-facts dt { font-weight: 600; }
+.po-facts dd { margin: 0; overflow-wrap: anywhere; }
+.po-lines { overflow-x: auto; }
+.po-paper table { width: 100%; border-collapse: collapse; }
+.po-paper :is(th, td) { padding: 7px 9px; border: 1px solid #94a3b8; text-align: left; vertical-align: top; }
+.po-paper th { background: #f1f5f9; }
+.po-paper .is-right { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.po-paper td small { display: block; color: #475569; font-size: 12px; }
+.po-paper tfoot td { font-weight: 700; }
+.po-paper .po-words { text-align: center; }
+.po-signs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-top: 36px; text-align: center; font-size: 13px; }
+.po-signs p { margin: 0 0 5px; overflow: hidden; white-space: nowrap; }
+.po-signs p.po-role { white-space: normal; }
+
+/* จับคู่ยา x หน่วย */
+.nf-matrix th { vertical-align: bottom; }
+.nf-matrix th small { display: block; font-weight: 400; }
+.nf-config td { min-width: 110px; }
+.ar-page .nf-config :is(input, select) { box-sizing: border-box; width: 100%; max-width: none; }
+.nf-config .is-port { width: 84px; min-width: 84px; }
+.nf-pass { display: flex; gap: 6px; min-width: 210px; }
+.nf-drop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin: 0 16px 16px; padding: 18px; border: 2px dashed var(--border-control); border-radius: 12px; background: #f8fafc; }
+.nf-drop.is-over { border-color: var(--primary); background: var(--primary-light); }
+.nf-drop p { margin: 2px 0 0; color: var(--text-secondary); font-size: 13px; }
+
+@media (max-width: 760px) {
+  .nf-bar > *, .nf-bar > .wp-field { flex: 1 1 100%; max-width: none; }
+  .nf-bar > .wp-actions { margin-left: 0; }
+  .nf-narrow-only { display: block; flex: 1 1 100%; }
+  .nf-row-actions { flex-wrap: wrap; }
+  .nf-presets { flex-wrap: wrap; }
+  .po-paper { padding: 16px 12px; }
+  .po-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .po-facts dd { margin-bottom: 6px; }
+  .po-paper table { min-width: 560px; }
+  .po-signs { grid-template-columns: minmax(0, 1fr); }
+  .nf-pass { min-width: 0; width: 100%; }
+  .nf-config .is-port { width: auto; }
+  .wp-table .nf-net { background: none; }
+}
+
+@media print {
+  /* เฉพาะตอนเปิดใบสำคัญ ไฟล์นี้ยังอยู่หลังออกจากหน้า จึงต้องไม่กระทบการพิมพ์ของหน้าอื่น */
+  body:has(.po-paper) *:not(:has(.po-paper)):not(.po-paper, .po-paper *) { display: none !important; }
+  :is(html, body):has(.po-paper),
+  body *:has(.po-paper) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+    transform: none !important;
+    filter: none !important;
+    contain: none !important;
+  }
+  @page po-document { size: A4 portrait; margin: 12mm 14mm; }
+  body:has(.po-paper) { page: po-document; }
+  .po-paper { padding: 0; border: 0; }
+  .po-paper tr, .po-signs { break-inside: avoid; }
+  .po-lines { overflow: visible; }
+  .po-signs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .po-facts { grid-template-columns: max-content minmax(0, 1fr); }
+}

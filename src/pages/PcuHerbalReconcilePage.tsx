@@ -1,7 +1,11 @@
 import { useHospitalProfile } from '../hooks/useHospitalProfile';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import * as XLSX from 'xlsx';
-import './PcuHerbalReconcilePage.css';
+import { ArTabs, Metric, Metrics } from '../components/ArPage';
+import { NetworkNav, OfflineNotice, PcuDrillDialog, SearchBox, type DrillTarget } from '../components/NetworkFinanceParts';
+import { RsDialog } from '../components/RepStmParts';
+import { CountTabs, Field, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
+import { baht, count, DRUG_CATEGORIES, signed, type DrugCategory } from '../utils/networkFinance';
 
 export interface HerbalMasterItem {
   id: number;
@@ -78,25 +82,6 @@ export interface PcuHerbalResponse {
   hospital?: PcuHerbalSummary;
   hospital_ppfs?: any;
   master_items: HerbalMasterItem[];
-}
-
-export interface DrillDownItem {
-  vn: string;
-  hn: string;
-  vstdate: string;
-  patient_name: string;
-  icode: string;
-  drug_name: string;
-  units: string;
-  qty: number;
-  unit_price: number;
-  sum_price: number;
-  herbal_master_name: string;
-  herbal_size: string;
-  category?: string;
-  unit_cost: number;
-  total_cost: number;
-  margin: number;
 }
 
 export interface DiagAuditItem {
@@ -184,10 +169,11 @@ export const PcuHerbalReconcilePage: React.FC = () => {
   const [data, setData] = useState<PcuHerbalResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Filters
   const [selectedHcode, setSelectedHcode] = useState<string>('all');
-  const [selectedCategory, setSelectedCategory] = useState<'all' | 'herbal' | 'iron_folic'>('all');
+  const [selectedCategory, setSelectedCategory] = useState<DrugCategory>('all');
   const [startDate, setStartDate] = useState<string>('2025-10-01');
   const [endDate, setEndDate] = useState<string>('2026-10-31');
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -202,6 +188,8 @@ export const PcuHerbalReconcilePage: React.FC = () => {
   const [auditStatusFilter, setAuditStatusFilter] = useState<'all' | 'mismatch' | 'missing' | 'valid'>('mismatch');
   const [auditSearch, setAuditSearch] = useState<string>('');
   const [auditPage, setAuditPage] = useState<number>(1);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const auditRequest = useRef(0);
   const [exportingAudit, setExportingAudit] = useState<boolean>(false);
 
   // Connection status testing
@@ -216,16 +204,9 @@ export const PcuHerbalReconcilePage: React.FC = () => {
   const [testingCode, setTestingCode] = useState<string | null>(null);
   const [testingAllConfigs, setTestingAllConfigs] = useState<boolean>(false);
   const [savingConfig, setSavingConfig] = useState<boolean>(false);
+  const [configError, setConfigError] = useState<string | null>(null);
 
-  // Drill down modal state
-  const [modalOpen, setModalOpen] = useState<boolean>(false);
-  const [modalTitle, setModalTitle] = useState<string>('');
-  const [modalHcode, setModalHcode] = useState<string>('');
-  const [modalHerbalId, setModalHerbalId] = useState<number | undefined>(undefined);
-  const [modalSearch, setModalSearch] = useState<string>('');
-  const [modalPage, setModalPage] = useState<number>(1);
-  const [modalLoading, setModalLoading] = useState<boolean>(false);
-  const [modalData, setModalData] = useState<{ total: number; totalPages: number; items: DrillDownItem[] } | null>(null);
+  const [drill, setDrill] = useState<DrillTarget | null>(null);
 
   // Load summary data
   const loadSummary = useCallback(async () => {
@@ -247,6 +228,7 @@ export const PcuHerbalReconcilePage: React.FC = () => {
       }
       setData(json.data);
     } catch (err: any) {
+      setData(null);
       setError(err.message || 'เกิดข้อผิดพลาดในการโหลดข้อมูล');
     } finally {
       setLoading(false);
@@ -259,7 +241,10 @@ export const PcuHerbalReconcilePage: React.FC = () => {
 
   // Load diagnosis audit data
   const loadDiagAudit = useCallback(async () => {
+    // เปลี่ยนตัวกรองเร็วกว่าที่เซิร์ฟเวอร์ตอบ ต้องใช้ผลของคำขอล่าสุดเท่านั้น
+    const request = ++auditRequest.current;
     setAuditLoading(true);
+    setAuditError(null);
     try {
       const params = new URLSearchParams({
         startDate,
@@ -274,13 +259,16 @@ export const PcuHerbalReconcilePage: React.FC = () => {
       }
       const res = await fetch(`/api/pcu-herbal/diag-audit?${params.toString()}`);
       const json = await res.json();
-      if (json.success) {
-        setAuditData(json.data);
-      }
+      if (!json.success) throw new Error(json.error || 'ตรวจรหัสโรคไม่สำเร็จ');
+      if (request === auditRequest.current) setAuditData(json.data);
     } catch (err) {
       console.error('Error fetching diag audit:', err);
+      if (request === auditRequest.current) {
+        setAuditData(null);
+        setAuditError(`ตรวจรหัสโรคไม่สำเร็จ: ${err instanceof Error ? err.message : 'ไม่ทราบสาเหตุ'}`);
+      }
     } finally {
-      setAuditLoading(false);
+      if (request === auditRequest.current) setAuditLoading(false);
     }
   }, [startDate, endDate, auditHcode, auditStatusFilter, auditSearch, auditPage]);
 
@@ -293,14 +281,16 @@ export const PcuHerbalReconcilePage: React.FC = () => {
   // Test connections from header
   const handleTestConnections = async () => {
     setTestingConn(true);
+    setActionError(null);
+    setConnStatus(null);
     try {
       const res = await fetch('/api/pcu-herbal/test-connections', { method: 'POST' });
       const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        setConnStatus(json.data);
-      }
+      if (!json.success || !Array.isArray(json.data)) throw new Error(json.error || 'ไม่ได้รับผลทดสอบ');
+      setConnStatus(json.data);
     } catch (err) {
       console.error('Error testing connections:', err);
+      setActionError(`ทดสอบการเชื่อมต่อไม่สำเร็จ: ${err instanceof Error ? err.message : 'ไม่ทราบสาเหตุ'}`);
     } finally {
       setTestingConn(false);
     }
@@ -308,13 +298,16 @@ export const PcuHerbalReconcilePage: React.FC = () => {
 
   // Open config modal
   const openConfigModal = async () => {
+    setActionError(null);
+    setConfigError(null);
+    setTestResults({});
     try {
       const res = await fetch('/api/pcu-herbal/config');
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(res.status === 403 ? 'เฉพาะผู้ดูแลระบบเท่านั้น' : json.error);
       setPcuConfigs(json.data);
     } catch (err: any) {
-      alert('เปิดการตั้งค่าการเชื่อมต่อไม่ได้: ' + (err.message || 'เกิดข้อผิดพลาด'));
+      setActionError('เปิดการตั้งค่าการเชื่อมต่อไม่ได้: ' + (err.message || 'เกิดข้อผิดพลาด'));
       return;
     }
     setConfigModalOpen(true);
@@ -323,6 +316,7 @@ export const PcuHerbalReconcilePage: React.FC = () => {
   // Test single PCU
   const handleTestSingle = async (pcu: PcuConfigItem) => {
     setTestingCode(pcu.code);
+    setConfigError(null);
     try {
       const res = await fetch('/api/pcu-herbal/test-single', {
         method: 'POST',
@@ -330,9 +324,8 @@ export const PcuHerbalReconcilePage: React.FC = () => {
         body: JSON.stringify(pcu),
       });
       const json = await res.json();
-      if (json.success && json.data) {
-        setTestResults(prev => ({ ...prev, [pcu.code]: json.data }));
-      }
+      if (!json.success || !json.data) throw new Error(json.error || 'ไม่ได้รับผลทดสอบ');
+      setTestResults(prev => ({ ...prev, [pcu.code]: json.data }));
     } catch (err: any) {
       setTestResults(prev => ({
         ...prev,
@@ -355,6 +348,7 @@ export const PcuHerbalReconcilePage: React.FC = () => {
   // Test all configs
   const handleTestAllConfigs = async () => {
     setTestingAllConfigs(true);
+    setConfigError(null);
     try {
       const res = await fetch('/api/pcu-herbal/test-connections', {
         method: 'POST',
@@ -362,13 +356,14 @@ export const PcuHerbalReconcilePage: React.FC = () => {
         body: JSON.stringify({ configs: pcuConfigs }),
       });
       const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        const map: Record<string, PcuTestStatus> = {};
-        json.data.forEach((item: PcuTestStatus) => {
-          map[item.code] = item;
-        });
-        setTestResults(map);
-      }
+      if (!json.success || !Array.isArray(json.data)) throw new Error(json.error || 'ไม่ได้รับผลทดสอบ');
+      const map: Record<string, PcuTestStatus> = {};
+      json.data.forEach((item: PcuTestStatus) => {
+        map[item.code] = item;
+      });
+      setTestResults(map);
+    } catch (err) {
+      setConfigError(`ทดสอบไม่สำเร็จ: ${err instanceof Error ? err.message : 'ไม่ทราบสาเหตุ'}`);
     } finally {
       setTestingAllConfigs(false);
     }
@@ -377,6 +372,7 @@ export const PcuHerbalReconcilePage: React.FC = () => {
   // Save configs
   const handleSaveConfigs = async () => {
     setSavingConfig(true);
+    setConfigError(null);
     try {
       const res = await fetch('/api/pcu-herbal/config', {
         method: 'POST',
@@ -390,58 +386,10 @@ export const PcuHerbalReconcilePage: React.FC = () => {
       setConfigModalOpen(false);
       loadSummary();
     } catch (err: any) {
-      alert('บันทึกการตั้งค่าไม่สำเร็จ: ' + err.message);
+      setConfigError('บันทึกการตั้งค่าไม่สำเร็จ: ' + err.message);
     } finally {
       setSavingConfig(false);
     }
-  };
-
-  // Load modal drill-down data
-  const loadDrillDown = useCallback(async (hcode: string, herbalId?: number, search = '', page = 1) => {
-    setModalLoading(true);
-    try {
-      const params = new URLSearchParams({
-        hcode,
-        startDate,
-        endDate,
-        category: selectedCategory,
-        page: String(page),
-        limit: '50',
-      });
-      if (herbalId) params.append('herbalId', String(herbalId));
-      if (search) params.append('search', search);
-
-      const res = await fetch(`/api/pcu-herbal/drill-down?${params.toString()}`);
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setModalData(json.data);
-      }
-    } catch (err) {
-      console.error('Error loading drill down:', err);
-    } finally {
-      setModalLoading(false);
-    }
-  }, [startDate, endDate, selectedCategory]);
-
-  const openDrillDown = (hcode: string, title: string, herbalId?: number) => {
-    setModalHcode(hcode);
-    setModalHerbalId(herbalId);
-    setModalTitle(title);
-    setModalSearch('');
-    setModalPage(1);
-    setModalOpen(true);
-    loadDrillDown(hcode, herbalId, '', 1);
-  };
-
-  const handleModalSearchChange = (val: string) => {
-    setModalSearch(val);
-    setModalPage(1);
-    loadDrillDown(modalHcode, modalHerbalId, val, 1);
-  };
-
-  const handleModalPageChange = (newPage: number) => {
-    setModalPage(newPage);
-    loadDrillDown(modalHcode, modalHerbalId, modalSearch, newPage);
   };
 
   // Filter 46 items
@@ -570,7 +518,7 @@ export const PcuHerbalReconcilePage: React.FC = () => {
     const ws1 = XLSX.utils.json_to_sheet(pcuSheetData);
     const ws2 = XLSX.utils.json_to_sheet(masterSheetData);
     const ws3 = XLSX.utils.json_to_sheet(ppfsSheetData);
-    XLSX.utils.book_append_sheet(wb, ws1, 'สรุปจัดสรรกำไร รพ.สต. ในเครือข่าย');
+    XLSX.utils.book_append_sheet(wb, ws1, 'สรุปจัดสรรกำไร รพ.สต.');
     XLSX.utils.book_append_sheet(wb, ws2, 'รายการยาและเวชภัณฑ์');
     XLSX.utils.book_append_sheet(wb, ws3, 'ชดเชย PPFS');
 
@@ -581,27 +529,22 @@ export const PcuHerbalReconcilePage: React.FC = () => {
   const handleExportAuditExcel = async () => {
     setExportingAudit(true);
     try {
-      let exportItems = auditData?.items || [];
-      try {
-        const params = new URLSearchParams({
-          startDate,
-          endDate,
-          status: auditStatusFilter,
-          search: auditSearch,
-          page: '1',
-          limit: '10000',
-        });
-        if (auditHcode !== 'all') {
-          params.append('hcode', auditHcode);
-        }
-        const res = await fetch(`/api/pcu-herbal/diag-audit?${params.toString()}`);
-        const json = await res.json();
-        if (json.success && json.data.items) {
-          exportItems = json.data.items;
-        }
-      } catch (err) {
-        console.warn('Fallback to current page items for export', err);
+      setAuditError(null);
+      const params = new URLSearchParams({
+        startDate,
+        endDate,
+        status: auditStatusFilter,
+        search: auditSearch,
+        page: '1',
+        limit: '10000',
+      });
+      if (auditHcode !== 'all') {
+        params.append('hcode', auditHcode);
       }
+      const res = await fetch(`/api/pcu-herbal/diag-audit?${params.toString()}`);
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data?.items) throw new Error(json.error || 'อ่านรายการไม่สำเร็จ');
+      const exportItems: DiagAuditItem[] = json.data.items;
 
       const rows = exportItems.map((item, idx) => ({
         'ลำดับ': idx + 1,
@@ -628,1432 +571,425 @@ export const PcuHerbalReconcilePage: React.FC = () => {
       XLSX.writeFile(wb, `PCU_Herbal_Diag_Audit_${auditHcode}_${auditStatusFilter}_${startDate}_to_${endDate}.xlsx`);
     } catch (err) {
       console.error('Export error:', err);
+      setAuditError(`ส่งออก Excel ไม่สำเร็จ: ${err instanceof Error ? err.message : 'ไม่ทราบสาเหตุ'}`);
     } finally {
       setExportingAudit(false);
     }
   };
 
+  const otherDrug = (row: { hsub_ae_drug?: number; hsub_dmis_drug?: number }) => (row.hsub_ae_drug || 0) + (row.hsub_dmis_drug || 0);
+  // ยอดรวมจากเซิร์ฟเวอร์ไม่มียาอื่น (AE และ DMIS) จึงรวมจากแต่ละแห่ง
+  const otherDrugTotal = (data?.pcus || []).reduce((sum, pcu) => sum + otherDrug(pcu), 0);
+  const isMainOnly = Boolean(hospital.code) && selectedHcode === hospital.code;
+  const mainUnit = { code: hospital.code, name: mainLabel };
+  const unitsWithItem = (herbalId: number) => (data?.pcus || [])
+    .filter((pcu) => pcu.item_breakdown?.some((entry) => entry.herbal_id === herbalId && entry.dispense_count > 0))
+    .map((pcu) => ({ code: pcu.pcu_code, name: pcu.pcu_name }));
+  const setConfig = (code: string, patch: Partial<PcuConfigItem>) =>
+    setPcuConfigs((prev) => prev.map((item) => (item.code === code ? { ...item, ...patch } : item)));
+  const auditUnitName = auditHcode === 'all' ? '' : auditHcode === hospital.code ? mainLabel : network.units.find((unit) => unit.code === auditHcode)?.name || auditHcode;
 
   return (
-    <div className="pcu-herbal-page">
-      {/* Header */}
-      <div className="pcu-herbal-header">
-        <div className="pcu-herbal-title-group">
-          <h1>
-            <span>🌿</span> ตรวจสอบการจ่ายยา & จัดสรรกำไร รพ.สต. (สมุนไพร, Triferdine & Folic)
-          </h1>
-          <p>
-            เชื่อมต่อฐานข้อมูล HOSxP PCU ทุกแห่ง ตรวจสอบยอดจ่ายยาสมุนไพร 46 รายการ และ Triferdine/Folic Acid เทียบกับยอดชดเชยเพื่อคำนวณส่วนแบ่งกำไรที่ต้องจ่าย รพ.สต.
-          </p>
-        </div>
-        <div className="pcu-herbal-actions">
-          <button
-            className="btn-herbal"
-            style={{ background: '#0284c7', color: '#ffffff' }}
-            onClick={() => {
-              window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'pcuCaseCost' } }));
-            }}
-            title="ไปที่หน้าดูจำนวน Case และราคาทุนการจ่ายยาแยกตาม รพ.สต."
-          >
-            📦 ดู Case & ราคาทุน รพ.สต.
-          </button>
-          <button
-            className="btn-herbal"
-            style={{ background: '#7c3aed', color: '#ffffff' }}
-            onClick={() => {
-              window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'pcuPayout' } }));
-            }}
-            title="ไปที่หน้าคำนวณและจำลองการสั่งจ่ายเงินให้ รพ.สต. โดยหักต้นทุนคราวๆ"
-          >
-            💳 คำนวณจ่ายเงิน รพ.สต.
-          </button>
-          <button
-            className="btn-herbal btn-config-herbal"
-            onClick={openConfigModal}
-            title="ตั้งค่า Host, IP, Database, Username และ Password ของ รพ.สต. ทุกแห่ง"
-          >
-            ⚙️ ตั้งค่าการเชื่อมต่อ รพ.สต.
-          </button>
-          <button
-            className="btn-herbal btn-secondary-herbal"
-            onClick={handleTestConnections}
-            disabled={testingConn}
-          >
-            {testingConn ? '🔄 กำลังทดสอบ...' : '⚡ ทดสอบเชื่อมต่อ รพ.สต. ในเครือข่าย'}
-          </button>
-          <button
-            className="btn-herbal btn-export-herbal"
-            onClick={handleExportExcel}
-            disabled={!data}
-          >
-            📊 ส่งออก Excel
-          </button>
-        </div>
-      </div>
+    <div className="wp ar-page">
+      <WorkHead title="ตรวจการจ่ายยา รพ.สต." subtitle="เทียบยาสมุนไพร Triferdine และ Folic ที่จ่ายจริงกับยอดชดเชย และตรวจรหัสโรคที่ทำให้เบิกไม่ได้">
+        <button type="button" className="wp-button" onClick={openConfigModal}>ตั้งค่าการเชื่อมต่อ</button>
+        <button type="button" className="wp-button" onClick={handleTestConnections} disabled={testingConn}>{testingConn ? 'กำลังทดสอบ...' : 'ทดสอบการเชื่อมต่อ'}</button>
+        <button type="button" className="wp-button" onClick={handleExportExcel} disabled={!data || loading}>ส่งออก Excel</button>
+      </WorkHead>
+      <NetworkNav current="pcuHerbal" />
 
-      {/* Filter Card */}
-      <div className="pcu-herbal-filters-card">
-        <div className="filter-item">
-          <label>เลือก รพ.สต.</label>
-          <select value={selectedHcode} onChange={(e) => setSelectedHcode(e.target.value)}>
-            <option value="all">🏢 ทั้งหมด (รพ.สต. ในเครือข่าย + รพ.แม่ข่าย)</option>
-            {hospital.code && <option value={hospital.code}>🏥 {hospital.code} {mainLabel}</option>}
-            {network.units.map((unit) => <option key={unit.code} value={unit.code}>{unit.code} {unit.name}</option>)}
-          </select>
+      <section className="wp-panel" aria-label="ตัวกรอง">
+        <div className="ar-fields is-first">
+          <Field label="หน่วยบริการ">
+            <select value={selectedHcode} onChange={(e) => setSelectedHcode(e.target.value)}>
+              <option value="all">ทุก รพ.สต. และ รพ.แม่ข่าย</option>
+              {hospital.code && <option value={hospital.code}>{hospital.code} {mainLabel}</option>}
+              {network.units.map((unit) => <option key={unit.code} value={unit.code}>{unit.code} {unit.name}</option>)}
+            </select>
+          </Field>
+          <Field label="หมวดยา">
+            <select value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value as DrugCategory)}>
+              {DRUG_CATEGORIES.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+            </select>
+          </Field>
+          <Field label="ตั้งแต่วันที่"><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} /></Field>
+          <Field label="ถึงวันที่"><input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} /></Field>
+          <button type="button" className="wp-button" onClick={loadSummary} disabled={loading}>{loading ? 'กำลังโหลด...' : 'โหลดใหม่'}</button>
         </div>
-        <div className="filter-item">
-          <label>วันที่เริ่มต้น</label>
-          <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-        </div>
-        <div className="filter-item">
-          <label>วันที่สิ้นสุด</label>
-          <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-        </div>
-        <div className="filter-item" style={{ alignSelf: 'flex-end' }}>
-          <button className="btn-herbal btn-primary-herbal" onClick={loadSummary} disabled={loading}>
-            {loading ? '⏳ กำลังประมวลผล...' : '🔍 ประมวลผลข้อมูล'}
-          </button>
-        </div>
-      </div>
+      </section>
 
-      {/* Category Filter Switcher */}
-      <div className="category-switcher-group">
-        <button
-          className={`category-btn ${selectedCategory === 'all' ? 'active' : ''}`}
-          onClick={() => setSelectedCategory('all')}
+      {actionError && <Notice tone="danger" title={actionError} actions={<button type="button" className="wp-button is-small" onClick={() => setActionError(null)}>ปิด</button>} />}
+      {connStatus && (
+        <Notice
+          tone={connStatus.every((unit) => unit.connected) ? 'success' : 'danger'}
+          title={`ผลทดสอบการเชื่อมต่อ: ต่อได้ ${connStatus.filter((unit) => unit.connected).length} จาก ${connStatus.length} แห่ง`}
+          actions={<button type="button" className="wp-button is-small" onClick={() => setConnStatus(null)}>ปิด</button>}
         >
-          📊 รวมทุกหมวดหมู่ (สมุนไพร 46 รายการ + Triferdine + Folic)
-        </button>
-        <button
-          className={`category-btn ${selectedCategory === 'herbal' ? 'active' : ''}`}
-          onClick={() => setSelectedCategory('herbal')}
-        >
-          🌿 ยาสมุนไพร 46 รายการ (H-Sub)
-        </button>
-        <button
-          className={`category-btn ${selectedCategory === 'iron_folic' ? 'active' : ''}`}
-          onClick={() => setSelectedCategory('iron_folic')}
-        >
-          💊 Triferdine 150 mg & Folic Acid
-        </button>
-      </div>
-
-      {/* PCU Connection Status Pills */}
-      <div className="pcu-status-bar">
-        {(connStatus || (data?.pcus.map(p => ({
-          code: p.pcu_code,
-          name: p.pcu_name,
-          host: p.host_ip,
-          port: 3306,
-          db: `hospcu${p.pcu_code}`,
-          user: 'root',
-          connected: p.is_online,
-          diagnostics: p.is_online ? 'ออนไลน์' : 'ออฟไลน์ (คลิกเพื่อดูรายละเอียดและตั้งค่าการเชื่อมต่อ)',
-        })) || [])).map(s => (
-          <div
-            key={s.code}
-            className="pcu-status-pill"
-            style={{ cursor: 'pointer' }}
-            onClick={openConfigModal}
-            title={s.diagnostics || (s.connected ? 'ออนไลน์' : 'ออฟไลน์ — คลิกเพื่อเปิดหน้าต่างตั้งค่าและทดสอบ')}
-          >
-            <span className={`status-dot ${s.connected ? 'online' : 'offline'}`} />
-            <strong>{s.code}</strong> {s.name} ({s.host}): {s.connected ? 'Online' : 'Offline'}
-          </div>
-        ))}
-      </div>
-
-      {error && (
-        <div style={{ padding: '1rem', background: '#fee2e2', border: '1px solid #f87171', borderRadius: '0.5rem', color: '#b91c1c', marginBottom: '1.5rem' }}>
-          ⚠️ <strong>ข้อผิดพลาด:</strong> {error}
-        </div>
+          {connStatus.some((unit) => !unit.connected) && (
+            <ul className="rs-list">{connStatus.filter((unit) => !unit.connected).map((unit) => <li key={unit.code}>{unit.name} ({unit.code}): {unit.diagnostics || unit.error}</li>)}</ul>
+          )}
+        </Notice>
       )}
+      {error && <Notice tone="danger" title="โหลดข้อมูลจ่ายยาไม่สำเร็จ" detail={error} actions={<button type="button" className="wp-button is-small" onClick={loadSummary}>ลองใหม่</button>} />}
+      {!loading && <OfflineNotice units={data?.pcus || []} effect="จำนวนและทุนของแห่งเหล่านี้เป็น 0 ยอดกำไรและพึงจ่ายจึงสูงกว่าความจริง" />}
+      {loading && <p className="wp-panel wp-empty" role="status">กำลังอ่านข้อมูลจ่ายยาจาก รพ.สต. ...</p>}
 
-      {loading ? (
-        <div className="loading-box">
-          <div className="spinner" />
-          <p>กำลังเชื่อมต่อฐานข้อมูล HOSxP PCU ทุกแห่ง และคำนวณยอดเงิน กรุณารอสักครู่...</p>
-        </div>
-      ) : data ? (
+      {!loading && data && (
         <>
-          {/* Top KPI Cards */}
-          <div className="kpi-cards-grid">
-            <div className="kpi-card blue">
-              <div className="kpi-card-header">
-                <span className="kpi-card-title">
-                  {selectedCategory === 'iron_folic'
-                    ? 'จำนวนครั้งจ่ายยา Triferdine & Folic'
-                    : selectedCategory === 'herbal'
-                      ? 'จำนวนครั้งจ่ายยาสมุนไพร'
-                      : 'จำนวนครั้งจ่ายยารวมทั้งหมด'}
-                </span>
-                <span className="kpi-card-icon">💊</span>
-              </div>
-              <div className="kpi-card-value">
-                {data.grand_total.total_dispense_count.toLocaleString()} ครั้ง
-              </div>
-              <div className="kpi-card-sub">
-                ปริมาณรวม: {data.grand_total.total_dispensed_qty.toLocaleString()} หน่วย
-              </div>
-            </div>
+          <Metrics>
+            <Metric label="จำนวนครั้งจ่ายยา" value={count(data.grand_total.total_dispense_count)} unit="ครั้ง" note={`${count(data.grand_total.total_dispensed_qty)} หน่วย`} />
+            <Metric label="ทุนยา" value={baht(data.grand_total.total_drug_cost)} unit="บาท" note={`เรียกเก็บ ${baht(data.grand_total.total_charge_amt)}`} />
+            <Metric label="ชดเชย H-Sub" value={baht(data.grand_total.hsub_total_paid)} unit="บาท" note={`สมุนไพร ${baht(data.grand_total.hsub_hc_drug)} · ยาอื่น ${baht(otherDrugTotal)}`} />
+            <Metric label="กำไรหลังหักทุนยา" value={baht(data.grand_total.gross_profit)} unit="บาท" note="ยังไม่หักทุน PPFS ยอดจ่ายจริงดูที่หน้าคำนวณจ่ายเงิน" />
+          </Metrics>
 
-            <div className="kpi-card amber">
-              <div className="kpi-card-header">
-                <span className="kpi-card-title">
-                  {selectedCategory === 'iron_folic'
-                    ? 'ต้นทุนยา Triferdine & Folic'
-                    : selectedCategory === 'herbal'
-                      ? 'ต้นทุนค่ายา (46 รายการ)'
-                      : 'รวมต้นทุนค่ายาทั้งหมด'}
-                </span>
-                <span className="kpi-card-icon">🏷️</span>
-              </div>
-              <div className="kpi-card-value">
-                {data.grand_total.total_drug_cost.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-              </div>
-              <div className="kpi-card-sub">
-                ยอดเรียกเก็บ รพ.สต.: {data.grand_total.total_charge_amt.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-              </div>
-            </div>
+          <ArTabs
+            label="มุมมองข้อมูล"
+            value={activeTab}
+            onChange={setActiveTab}
+            items={[
+              { key: 'summary', label: 'สรุปราย รพ.สต.' },
+              { key: 'master_items', label: 'รายการยา' },
+              { key: 'diag_audit', label: 'ตรวจรหัสโรคกับยา' },
+              { key: 'rates_info', label: 'เกณฑ์ Triferdine และ Folic' },
+            ]}
+          />
 
-            <div className="kpi-card purple">
-              <div className="kpi-card-header">
-                <span className="kpi-card-title">
-                  {selectedCategory === 'herbal'
-                    ? 'ยอดชดเชยยาสมุนไพร (H-Sub)'
-                    : 'รวมยาทั้งหมดที่ได้รับชดเชย (ตามข้อมูลนำเข้า H-Sub)'}
-                </span>
-                <span className="kpi-card-icon">💰</span>
-              </div>
-              <div className="kpi-card-value">
-                {data.grand_total.hsub_total_paid.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-              </div>
-              <div className="kpi-card-sub">
-                {selectedCategory === 'herbal'
-                  ? `สมุนไพรเฉพาะ (hc_drug): ${data.grand_total.hsub_hc_drug.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿`
-                  : `สมุนไพร ${data.grand_total.hsub_hc_drug.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿ + ยาอื่นๆ ${((data.grand_total.hsub_ae_drug || 0) + (data.grand_total.hsub_dmis_drug || 0)).toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿`}
-              </div>
-            </div>
-
-            <div className="kpi-card green">
-              <div className="kpi-card-header">
-                <span className="kpi-card-title">กำไรส่วนต่างสุทธิ</span>
-                <span className="kpi-card-icon">📈</span>
-              </div>
-              <div className="kpi-card-value profit-text">
-                +{data.grand_total.gross_profit.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-              </div>
-              <div className="kpi-card-sub">
-                อัตรากำไร: {data.grand_total.hsub_total_paid > 0 ? ((data.grand_total.gross_profit / data.grand_total.hsub_total_paid) * 100).toFixed(1) : 0}%
-              </div>
-            </div>
-
-            <div className="kpi-card emerald">
-              <div className="kpi-card-header">
-                <span className="kpi-card-title">ยอดจัดสรรพึงจ่าย รพ.สต.</span>
-                <span className="kpi-card-icon">🤝</span>
-              </div>
-              <div className="kpi-card-value profit-text">
-                {data.grand_total.payable_profit.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-              </div>
-              <div className="kpi-card-sub">
-                ส่วนแบ่งกำไรที่ต้องโอนให้ รพ.สต. ในเครือข่าย
-              </div>
-            </div>
-          </div>
-
-          {/* Navigation Tabs */}
-          <div className="pcu-herbal-tabs">
-            <button
-              className={`tab-btn ${activeTab === 'summary' ? 'active' : ''}`}
-              onClick={() => setActiveTab('summary')}
-            >
-              🏢 สรุปจัดสรรกำไร รพ.สต. ในเครือข่าย
-            </button>
-            <button
-              className={`tab-btn ${activeTab === 'master_items' ? 'active' : ''}`}
-              onClick={() => setActiveTab('master_items')}
-            >
-              📋 รายการยาและเวชภัณฑ์ ({filteredMasterItems.length} รายการ)
-            </button>
-            <button
-              className={`tab-btn ${activeTab === 'rates_info' ? 'active' : ''}`}
-              onClick={() => setActiveTab('rates_info')}
-            >
-              ℹ️ เกณฑ์ชดเชย Triferdine & Folic
-            </button>
-            <button
-              className={`tab-btn ${activeTab === 'diag_audit' ? 'active' : ''}`}
-              onClick={() => setActiveTab('diag_audit')}
-            >
-              🔍 ตรวจสอบ Diag ผิด & ยาไม่สัมพันธ์กับโรค
-            </button>
-          </div>
-
-          {/* TAB 1: Summary By PCU */}
           {activeTab === 'summary' && (
-            <div className="pcu-table-card">
-              <div className="pcu-table-card-header">
-                <h3 className="pcu-table-card-title">
-                  <span>🏢</span> ตารางเปรียบเทียบยอดจ่ายยา ต้นทุน และส่วนแบ่งกำไรราย รพ.สต.
-                </h3>
-                <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
-                  ฐานข้อมูลระบบ: HOSxP PCU (`hospcu055xx`) & อัตราชดเชยจัดสรร
-                </span>
-              </div>
-              <div className="pcu-table-responsive">
-                <table className="pcu-table">
-                  <thead>
-                    <tr>
-                      <th>รหัส</th>
-                      <th>ชื่อ รพ.สต.</th>
-                      <th>ฐานข้อมูล</th>
-                      <th className="text-right">ครั้งที่จ่าย</th>
-                      <th className="text-right">ปริมาณยา (หน่วย)</th>
-                      <th className="text-right">ต้นทุนค่ายา</th>
-                      <th className="text-right">ส่งเบิก สปสช. (claim_amt)</th>
-                      <th className="text-right">ชดเชยสมุนไพร (hc_drug)</th>
-                      <th className="text-right">ชดเชยยาอื่นๆ (ae + dmis)</th>
-                      <th className="text-right">รวมยาทั้งหมดที่ชดเชย (H-Sub)</th>
-                      <th className="text-right">กำไรส่วนต่าง</th>
-                      <th className="text-right">ยอดพึงจ่าย รพ.สต.</th>
-                      <th className="text-center">อัตรากำไร</th>
-                      <th className="text-center">ดูรายละเอียด</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {/* Main hospital Row (แม่ข่าย) */}
-                    {selectedHcode === 'all' && data.hospital && (
-                      <tr style={{ background: '#ecfdf5', borderTop: '2px solid #6ee7b7', borderBottom: '2px solid #6ee7b7' }}>
-                        <td>
-                          <span className="badge-pcu" style={{ background: '#059669', color: '#ffffff' }}>{data.hospital.pcu_code}</span>
-                        </td>
-                        <td>
-                          <strong style={{ color: '#065f46' }}>🏥 {data.hospital.pcu_name}</strong>
-                          <div style={{ fontSize: '0.75rem', color: '#047857' }}>รพ.แม่ข่าย / คลังยาหลัก (HOSxP Main DB)</div>
-                        </td>
-                        <td>
-                          <code style={{ fontSize: '0.8rem', background: '#d1fae5', color: '#065f46', padding: '0.2rem 0.4rem', borderRadius: '4px' }}>
-                            Main Hospital DB
-                          </code>
-                        </td>
-                        <td className="text-right" style={{ fontWeight: 600 }}>{data.hospital.total_dispense_count.toLocaleString()}</td>
-                        <td className="text-right" style={{ fontWeight: 600 }}>{data.hospital.total_dispensed_qty.toLocaleString()}</td>
-                        <td className="text-right" style={{ fontWeight: 600 }}>{data.hospital.total_drug_cost.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿</td>
-                        <td className="text-right" style={{ color: '#64748b' }}>
-                          {data.hospital.total_charge_amt.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                        </td>
-                        <td className="text-right" style={{ color: '#0d9488', fontWeight: 600 }}>
-                          {(data.hospital.hsub_hc_drug || 0) > 0 
-                            ? `${data.hospital.hsub_hc_drug.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿` 
-                            : '-'}
-                        </td>
-                        <td className="text-right" style={{ color: '#6366f1' }}>
-                          {((data.hospital.hsub_ae_drug || 0) + (data.hospital.hsub_dmis_drug || 0)) > 0 
-                            ? `${((data.hospital.hsub_ae_drug || 0) + (data.hospital.hsub_dmis_drug || 0)).toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿` 
-                            : '-'}
-                        </td>
-                        <td className="text-right" style={{ color: '#2563eb', fontWeight: 700 }}>
-                          {(data.hospital.hsub_total_paid || 0) > 0 ? (
-                            <div>
-                              <div>{(data.hospital.hsub_total_paid + (data.hospital.ppfs_total_paid || 0)).toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿</div>
-                              <div style={{ fontSize: '0.7rem', color: '#0284c7' }}>(H-Sub + PPFS)</div>
-                            </div>
-                          ) : (
-                            <div>
-                              <div>{(data.hospital.ppfs_total_paid || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿</div>
-                              <div style={{ fontSize: '0.7rem', color: '#0284c7' }}>(PPFS ชดเชย)</div>
-                            </div>
-                          )}
-                        </td>
-                        <td className="text-right profit-text">
-                          +{data.hospital.gross_profit.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                        </td>
-                        <td className="text-right" style={{ color: '#64748b', fontStyle: 'italic', fontSize: '0.85rem' }}>
-                          (รพ.แม่ข่าย)
-                        </td>
-                        <td className="text-center">
-                          <span style={{ padding: '0.2rem 0.5rem', background: '#a7f3d0', color: '#065f46', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: 700 }}>
-                            {data.hospital.margin_percentage}%
-                          </span>
-                        </td>
-                        <td className="text-center">
-                          <button
-                            className="btn-detail"
-                            style={{ background: '#059669', borderColor: '#059669' }}
-                            onClick={() => openDrillDown(hospital.code, mainLabel)}
-                          >
-                            🔎 เจาะลึกคนไข้
-                          </button>
-                        </td>
-                      </tr>
-                    )}
-                    {data.pcus.map((pcu) => (
-                      <tr key={pcu.pcu_code}>
-                        <td>
-                          <span className="badge-pcu">{pcu.pcu_code}</span>
-                        </td>
-                        <td>
-                          <strong>{pcu.pcu_name}</strong>
-                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>IP: {pcu.host_ip}</div>
-                        </td>
-                        <td>
-                          <code style={{ fontSize: '0.8rem', background: '#f1f5f9', padding: '0.2rem 0.4rem', borderRadius: '4px' }}>
-                            hospcu{pcu.pcu_code}
-                          </code>
-                        </td>
-                        <td className="text-right">{pcu.total_dispense_count.toLocaleString()}</td>
-                        <td className="text-right">{pcu.total_dispensed_qty.toLocaleString()}</td>
-                        <td className="text-right">{pcu.total_drug_cost.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿</td>
-                        <td className="text-right" style={{ color: '#64748b' }}>
-                          {pcu.hsub_claim_amt.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                        </td>
-                        <td className="text-right" style={{ color: '#0d9488', fontWeight: 600 }}>
-                          {pcu.hsub_hc_drug.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                        </td>
-                        <td className="text-right" style={{ color: '#6366f1' }}>
-                          {((pcu.hsub_ae_drug || 0) + (pcu.hsub_dmis_drug || 0)).toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                        </td>
-                        <td className="text-right" style={{ color: '#2563eb', fontWeight: 700 }}>
-                          {pcu.hsub_total_paid.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                        </td>
-                        <td className="text-right profit-text">
-                          +{pcu.gross_profit.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                        </td>
-                        <td className="text-right" style={{ color: '#059669', fontWeight: 700, fontSize: '0.95rem' }}>
-                          {pcu.payable_profit.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                        </td>
-                        <td className="text-center">
-                          <span style={{ padding: '0.2rem 0.5rem', background: '#dcfce7', color: '#15803d', borderRadius: '9999px', fontSize: '0.75rem', fontWeight: 600 }}>
-                            {pcu.margin_percentage}%
-                          </span>
-                        </td>
-                        <td className="text-center">
-                          <button
-                            className="btn-detail"
-                            onClick={() => openDrillDown(pcu.pcu_code, `${pcu.pcu_name} (${pcu.pcu_code})`)}
-                          >
-                            🔎 เจาะลึกคนไข้
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr style={{ background: '#f8fafc', fontWeight: 700, borderTop: '2px solid #cbd5e1' }}>
-                      <td colSpan={3}>รวมทั้งหมด รพ.สต. ในเครือข่าย</td>
-                      <td className="text-right">{data.grand_total.total_dispense_count.toLocaleString()}</td>
-                      <td className="text-right">{data.grand_total.total_dispensed_qty.toLocaleString()}</td>
-                      <td className="text-right">{data.grand_total.total_drug_cost.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿</td>
-                      <td className="text-right" style={{ color: '#64748b' }}>
-                        {data.grand_total.hsub_claim_amt.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                      </td>
-                      <td className="text-right" style={{ color: '#0d9488', fontWeight: 600 }}>
-                        {data.grand_total.hsub_hc_drug.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                      </td>
-                      <td className="text-right" style={{ color: '#6366f1' }}>
-                        {((data.grand_total.hsub_ae_drug || 0) + (data.grand_total.hsub_dmis_drug || 0)).toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                      </td>
-                      <td className="text-right" style={{ color: '#2563eb', fontWeight: 700 }}>
-                        {data.grand_total.hsub_total_paid.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                      </td>
-                      <td className="text-right profit-text">+{data.grand_total.gross_profit.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿</td>
-                      <td className="text-right" style={{ color: '#059669', fontSize: '1rem' }}>{data.grand_total.payable_profit.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿</td>
-                      <td className="text-center">
-                        <span style={{ padding: '0.2rem 0.5rem', background: '#dcfce7', color: '#15803d', borderRadius: '9999px', fontSize: '0.75rem' }}>
-                          {data.grand_total.hsub_total_paid > 0 ? ((data.grand_total.gross_profit / data.grand_total.hsub_total_paid) * 100).toFixed(1) : 0}%
-                        </span>
-                      </td>
-                      <td></td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-
-              {/* Benchmark Comparison: Main hospital vs PCUs */}
-              {data.hospital && (
-                <div style={{ marginTop: '1.5rem', background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '1.5rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.75rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-                    <div>
-                      <h4 style={{ margin: 0, fontSize: '1.1rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <span>⚖️</span> เปรียบเทียบการให้บริการและจ่ายยา: {hospital.name} (แม่ข่าย) vs รวม รพ.สต. ในเครือข่าย
-                      </h4>
-                      <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem', color: '#64748b' }}>
-                        สถิติเชิงเปรียบเทียบระหว่างโรงพยาบาลแม่ข่ายกับหน่วยบริการปฐมภูมิในเครือข่าย เพื่อตรวจสอบปริมาณการใช้ยาและชดเชยค่าบริการ
-                      </p>
-                    </div>
-                    <button
-                      className="btn-detail"
-                      style={{ background: '#0284c7', borderColor: '#0284c7', color: '#ffffff', padding: '0.5rem 1rem', fontSize: '0.85rem' }}
-                      onClick={() => openDrillDown(hospital.code, mainLabel)}
-                    >
-                      🔎 ตรวจสอบคนไข้ {hospital.name} ({data.hospital.total_dispense_count.toLocaleString()} ครั้ง)
-                    </button>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1rem' }}>
-                    <div style={{ background: '#f8fafc', padding: '1rem', borderRadius: '8px', borderLeft: '4px solid #3b82f6' }}>
-                      <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>จำนวนครั้งจ่ายยารวม (Visits)</div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: '0.5rem' }}>
-                        <div>
-                          <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600 }}>🏥 รพ.แม่ข่าย</div>
-                          <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0f172a' }}>{data.hospital.total_dispense_count.toLocaleString()}</div>
-                        </div>
-                        <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: '0.75rem', color: '#6366f1', fontWeight: 600 }}>🏢 รพ.สต. ในเครือข่าย</div>
-                          <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0f172a' }}>{data.grand_total.total_dispense_count.toLocaleString()}</div>
-                        </div>
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: '0.5rem', textAlign: 'center', background: '#e2e8f0', borderRadius: '4px', padding: '2px 6px' }}>
-                        สัดส่วน รพ. : รพ.สต. = {Math.round((data.hospital.total_dispense_count / (data.hospital.total_dispense_count + data.grand_total.total_dispense_count || 1)) * 100)}% : {Math.round((data.grand_total.total_dispense_count / (data.hospital.total_dispense_count + data.grand_total.total_dispense_count || 1)) * 100)}%
-                      </div>
-                    </div>
-
-                    <div style={{ background: '#f8fafc', padding: '1rem', borderRadius: '8px', borderLeft: '4px solid #10b981' }}>
-                      <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>ปริมาณยาที่จ่าย (หน่วย)</div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: '0.5rem' }}>
-                        <div>
-                          <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600 }}>🏥 รพ.แม่ข่าย</div>
-                          <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0f172a' }}>{data.hospital.total_dispensed_qty.toLocaleString()}</div>
-                        </div>
-                        <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: '0.75rem', color: '#6366f1', fontWeight: 600 }}>🏢 รพ.สต. ในเครือข่าย</div>
-                          <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0f172a' }}>{data.grand_total.total_dispensed_qty.toLocaleString()}</div>
-                        </div>
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: '0.5rem', textAlign: 'center', background: '#e2e8f0', borderRadius: '4px', padding: '2px 6px' }}>
-                        รวมทั้งอำเภอ: {(data.hospital.total_dispensed_qty + data.grand_total.total_dispensed_qty).toLocaleString()} หน่วย
-                      </div>
-                    </div>
-
-                    <div style={{ background: '#f8fafc', padding: '1rem', borderRadius: '8px', borderLeft: '4px solid #f59e0b' }}>
-                      <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>มูลค่าต้นทุนค่ายา (บาท)</div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: '0.5rem' }}>
-                        <div>
-                          <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600 }}>🏥 รพ.แม่ข่าย</div>
-                          <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a' }}>{data.hospital.total_drug_cost.toLocaleString('th-TH', { minimumFractionDigits: 0 })} ฿</div>
-                        </div>
-                        <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: '0.75rem', color: '#6366f1', fontWeight: 600 }}>🏢 รพ.สต. ในเครือข่าย</div>
-                          <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a' }}>{data.grand_total.total_drug_cost.toLocaleString('th-TH', { minimumFractionDigits: 0 })} ฿</div>
-                        </div>
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: '0.5rem', textAlign: 'center', background: '#e2e8f0', borderRadius: '4px', padding: '2px 6px' }}>
-                        รวมต้นทุนทั้งสิ้น: {(data.hospital.total_drug_cost + data.grand_total.total_drug_cost).toLocaleString('th-TH', { minimumFractionDigits: 0 })} ฿
-                      </div>
-                    </div>
-
-                    <div style={{ background: '#f8fafc', padding: '1rem', borderRadius: '8px', borderLeft: '4px solid #8b5cf6' }}>
-                      <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>มูลค่าเรียกเก็บ (Charge Amt)</div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: '0.5rem' }}>
-                        <div>
-                          <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600 }}>🏥 รพ.แม่ข่าย</div>
-                          <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a' }}>{data.hospital.total_charge_amt.toLocaleString('th-TH', { minimumFractionDigits: 0 })} ฿</div>
-                        </div>
-                        <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: '0.75rem', color: '#6366f1', fontWeight: 600 }}>🏢 รพ.สต. ในเครือข่าย</div>
-                          <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a' }}>{data.grand_total.total_charge_amt.toLocaleString('th-TH', { minimumFractionDigits: 0 })} ฿</div>
-                        </div>
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: '0.5rem', textAlign: 'center', background: '#e2e8f0', borderRadius: '4px', padding: '2px 6px' }}>
-                        รวมเรียกเก็บทั้งสิ้น: {(data.hospital.total_charge_amt + data.grand_total.total_charge_amt).toLocaleString('th-TH', { minimumFractionDigits: 0 })} ฿
-                      </div>
-                    </div>
-
-                    <div style={{ background: '#f8fafc', padding: '1rem', borderRadius: '8px', borderLeft: '4px solid #06b6d4' }}>
-                      <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>ชดเชย PPFS (Triferdine + Folic)</div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: '0.5rem' }}>
-                        <div>
-                          <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600 }}>🏥 รพ.แม่ข่าย</div>
-                          <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0284c7' }}>{(data.hospital.ppfs_total_paid || 0).toLocaleString('th-TH', { minimumFractionDigits: 0 })} ฿</div>
-                        </div>
-                        <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: '0.75rem', color: '#6366f1', fontWeight: 600 }}>🏢 รพ.สต. ในเครือข่าย</div>
-                          <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0284c7' }}>{(data.grand_total.ppfs_total_paid || 0).toLocaleString('th-TH', { minimumFractionDigits: 0 })} ฿</div>
-                        </div>
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: '0.5rem', textAlign: 'center', background: '#e2e8f0', borderRadius: '4px', padding: '2px 6px' }}>
-                        ลิงก์ สปสช.: {data.hospital.ppfs_url ? <a href={data.hospital.ppfs_url} target="_blank" rel="noopener noreferrer" style={{ color: '#0284c7', textDecoration: 'underline' }}>PPFS {hospital.name} ({hospital.code})</a> : 'ยังไม่ได้ตั้งค่า'}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 2: Master Items Catalog */}
-          {activeTab === 'master_items' && (
-            <div className="pcu-table-card">
-              <div className="pcu-table-card-header">
-                <h3 className="pcu-table-card-title">
-                  <span>📋</span> รายการยาและเวชภัณฑ์ (ราคาต้นทุนมาตรฐาน & ยอดจ่ายจริง)
-                </h3>
-                <div>
-                  <input
-                    type="text"
-                    placeholder="🔎 ค้นหาชื่อยา หรือลำดับ..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    style={{ padding: '0.4rem 0.8rem', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.85rem', width: '220px' }}
-                  />
-                </div>
-              </div>
-              <div className="pcu-table-responsive">
-                <table className="pcu-table">
-                  <thead>
-                    <tr>
-                      <th className="text-center" style={{ width: '50px' }}>ลำดับ</th>
-                      <th>หมวดหมู่</th>
-                      <th>รายการยา</th>
-                      <th>ขนาดบรรจุ</th>
-                      <th className="text-right">ราคาต้นทุน (บาท)</th>
-                      <th className="text-right">ต้นทุน/หน่วย (บาท)</th>
-                      <th className="text-right">จำนวนที่จ่ายจริง</th>
-                      <th className="text-right">รวมต้นทุนจ่ายยา</th>
-                      <th className="text-right">ยอดเรียกเก็บ รพ.สต.</th>
-                      <th className="text-right">ส่วนต่างกำไรประมาณการ</th>
-                      <th className="text-center">ดูประวัติการจ่าย</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredMasterItems.map((item) => {
-                      const agg = masterItemAggregates.get(item.id) || { qty: 0, cost: 0, charge: 0, count: 0, hospQty: 0, hospCost: 0, hospCharge: 0 };
-                      const margin = agg.charge - agg.cost;
-                      return (
-                        <tr key={item.id}>
-                          <td className="text-center font-bold" style={{ color: '#64748b' }}>{item.id}</td>
-                          <td>
-                            <span className={`category-badge-pill ${item.category || 'herbal'}`}>
-                              {item.category === 'iron_folic' ? '💊 เหล็ก & โฟลิก' : '🌿 สมุนไพร'}
-                            </span>
-                          </td>
-                          <td>
-                            <strong>{item.name}</strong>
-                            {item.monthlyRateNote && (
-                              <div style={{ fontSize: '0.75rem', color: '#6366f1', marginTop: '2px' }}>
-                                ℹ️ {item.monthlyRateNote}
-                              </div>
-                            )}
-                          </td>
-                          <td>
-                            <span style={{ background: '#f1f5f9', padding: '0.15rem 0.4rem', borderRadius: '4px', fontSize: '0.8rem' }}>
-                              {item.size}
-                            </span>
-                          </td>
-                          <td className="text-right">{item.cost.toFixed(2)} ฿</td>
-                          <td className="text-right" style={{ color: '#64748b' }}>{item.unitCost.toFixed(3)} ฿</td>
-                          <td className="text-right" style={{ fontWeight: 600 }}>
-                            {selectedHcode === 'all' && data.hospital ? (
-                              <div style={{ fontSize: '0.85rem' }}>
-                                <div><span style={{ fontSize: '0.75rem', color: '#6366f1' }}>🏢 รพ.สต.:</span> {agg.qty.toLocaleString()}</div>
-                                <div><span style={{ fontSize: '0.75rem', color: '#059669' }}>🏥 รพ.:</span> {(agg.hospQty || 0).toLocaleString()}</div>
-                              </div>
-                            ) : agg.qty > 0 ? (
-                              <span>{agg.qty.toLocaleString()}</span>
-                            ) : (
-                              <span style={{ color: '#94a3b8' }}>0</span>
-                            )}
-                          </td>
-                          <td className="text-right">
-                            {agg.cost > 0 ? (
-                              <span>{agg.cost.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿</span>
-                            ) : (
-                              <span style={{ color: '#94a3b8' }}>0.00 ฿</span>
-                            )}
-                          </td>
-                          <td className="text-right">
-                            {agg.charge > 0 ? (
-                              <span>{agg.charge.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿</span>
-                            ) : (
-                              <span style={{ color: '#94a3b8' }}>0.00 ฿</span>
-                            )}
-                          </td>
-                          <td className="text-right">
-                            {margin > 0 ? (
-                              <span className="profit-text">+{margin.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿</span>
-                            ) : margin < 0 ? (
-                              <span style={{ color: '#ef4444' }}>{margin.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿</span>
-                            ) : (
-                              <span style={{ color: '#94a3b8' }}>0.00 ฿</span>
-                            )}
-                          </td>
-                          <td className="text-center">
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'center' }}>
-                              {agg.count > 0 && (
-                                <button
-                                  className="btn-detail"
-                                  onClick={() => openDrillDown(selectedHcode === 'all' ? (data.pcus.find((unit) => unit.item_breakdown?.some((entry) => entry.herbal_id === item.id))?.pcu_code || '') : selectedHcode, `${item.name} (ขนาด ${item.size}) - รพ.สต.`, item.id)}
-                                >
-                                  🏢 รพ.สต. ({agg.count} V)
-                                </button>
-                              )}
-                              {selectedHcode === 'all' && data.hospital && (
-                                <button
-                                  className="btn-detail"
-                                  style={{ background: '#059669', borderColor: '#059669', color: '#ffffff' }}
-                                  onClick={() => openDrillDown(hospital.code, `${item.name} (ขนาด ${item.size}) - ${hospital.name}`, item.id)}
-                                >
-                                  🏥 รพ.แม่ข่าย
-                                </button>
-                              )}
-                              {agg.count === 0 && (!data.hospital || selectedHcode !== 'all') && (
-                                <span style={{ color: '#cbd5e1', fontSize: '0.75rem' }}>ไม่มีจ่าย</span>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: Rates & Compensation Rules Info */}
-          {activeTab === 'rates_info' && (
-            <div className="rates-info-grid">
-              <div className="rates-info-card">
-                <h4>💊 ยอดชดเชย PPFS ของ รพ.สต. ในเครือข่าย</h4>
-                <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '0 0 1rem 0' }}>
-                  ยอดตามรายงาน PPFS MIS ที่บันทึกในหน้าตั้งค่าระบบ › ขอบเขตบริการ
-                </p>
-                <div className="pcu-table-responsive">
-                  <table className="pcu-table">
+            <>
+              <section className="wp-panel" aria-label="สรุปราย รพ.สต.">
+                <div className="wp-listbar"><strong>{data.pcus.length} แห่ง</strong><span>จำนวนเงินเป็นบาท</span></div>
+                <div className="wp-table-wrap">
+                  <table className="wp-table">
                     <thead>
                       <tr>
-                        <th>รหัส</th>
-                        <th>ชื่อ รพ.สต.</th>
-                        <th className="text-right">Triferdine (บาท)</th>
-                        <th className="text-right">Folic (บาท)</th>
+                        <th>หน่วยบริการ</th><th className="is-right">ครั้งที่จ่าย</th><th className="is-right">ปริมาณ (หน่วย)</th><th className="is-right">ทุนยา</th><th className="is-right">ส่งเบิก</th>
+                        <th className="is-right">ชดเชยสมุนไพร</th><th className="is-right">ชดเชยยาอื่น</th><th className="is-right">ชดเชย H-Sub</th><th className="is-right">กำไร</th><th className="is-right">อัตรากำไร</th><th>ผู้ป่วย</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {network.units.map((item) => (
-                        <tr key={item.code}>
-                          <td><span className="badge-pcu">{item.code}</span></td>
-                          <td><strong>{item.name}</strong></td>
-                          {[item.ppfs.triferdine_paid, item.ppfs.folic_paid].map((amount, i) => (
-                            <td key={i} className="text-right" style={{ fontWeight: 700, color: '#4338ca' }}>
-                              {amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                            </td>
-                          ))}
+                      {data.pcus.map((pcu) => (
+                        <tr key={pcu.pcu_code}>
+                          <td data-label="หน่วยบริการ" className="is-name"><strong>{pcu.pcu_name}</strong><small>{pcu.pcu_code}</small>{!pcu.is_online && <small className="is-danger">ต่อฐานข้อมูลไม่ได้</small>}</td>
+                          <td data-label="ครั้งที่จ่าย" className="is-right">{count(pcu.total_dispense_count)}</td>
+                          <td data-label="ปริมาณ" className="is-right">{count(pcu.total_dispensed_qty)}</td>
+                          <td data-label="ทุนยา" className="is-right">{baht(pcu.total_drug_cost)}</td>
+                          <td data-label="ส่งเบิก" className="is-right">{baht(pcu.hsub_claim_amt)}</td>
+                          <td data-label="ชดเชยสมุนไพร" className="is-right">{baht(pcu.hsub_hc_drug)}</td>
+                          <td data-label="ชดเชยยาอื่น" className="is-right">{baht(otherDrug(pcu))}</td>
+                          <td data-label="ชดเชย H-Sub" className="is-right"><strong>{baht(pcu.hsub_total_paid)}</strong></td>
+                          <td data-label="กำไร" className="is-right">{signed(pcu.gross_profit)}</td>
+                          <td data-label="อัตรากำไร" className="is-right">{pcu.margin_percentage}%</td>
+                          <td data-label="ผู้ป่วย"><button type="button" className="wp-button is-small" aria-label={`ดูผู้ป่วยของ ${pcu.pcu_name}`} onClick={() => setDrill({ title: 'รายการจ่ายยา', units: [{ code: pcu.pcu_code, name: pcu.pcu_name }] })}>ดูรายคน</button></td>
                         </tr>
                       ))}
                     </tbody>
                     <tfoot>
-                      <tr style={{ background: '#f8fafc', fontWeight: 700 }}>
-                        <td colSpan={2}>รวมยอดชดเชย PPFS</td>
-                        {(['triferdine_paid', 'folic_paid'] as const).map((key) => (
-                          <td key={key} className="text-right" style={{ color: '#4338ca', fontSize: '1.05rem' }}>
-                            {network.units.reduce((sum, item) => sum + item.ppfs[key], 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                          </td>
-                        ))}
+                      <tr>
+                        <td>รวม</td>
+                        <td data-label="ครั้งที่จ่าย" className="is-right">{count(data.grand_total.total_dispense_count)}</td>
+                        <td data-label="ปริมาณ" className="is-right">{count(data.grand_total.total_dispensed_qty)}</td>
+                        <td data-label="ทุนยา" className="is-right">{baht(data.grand_total.total_drug_cost)}</td>
+                        <td data-label="ส่งเบิก" className="is-right">{baht(data.grand_total.hsub_claim_amt)}</td>
+                        <td data-label="ชดเชยสมุนไพร" className="is-right">{baht(data.grand_total.hsub_hc_drug)}</td>
+                        <td data-label="ชดเชยยาอื่น" className="is-right">{baht(otherDrugTotal)}</td>
+                        <td data-label="ชดเชย H-Sub" className="is-right">{baht(data.grand_total.hsub_total_paid)}</td>
+                        <td data-label="กำไร" className="is-right">{signed(data.grand_total.gross_profit)}</td>
+                        <td data-label="อัตรากำไร" className="is-right">{data.grand_total.hsub_total_paid > 0 ? ((data.grand_total.gross_profit / data.grand_total.hsub_total_paid) * 100).toFixed(1) : 0}%</td>
+                        <td className="is-empty" />
                       </tr>
                     </tfoot>
                   </table>
                 </div>
-              </div>
+              </section>
 
-              <div className="rates-info-card">
-                <h4>📅 ราคาต้นทุน Triferdine 150 mg รายเดือน</h4>
-                <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '0 0 1rem 0' }}>
-                  ขนาดบรรจุกล่องละ 30 เม็ด (30's) คำนวณราคาต้นทุนตามเดือนที่คนไข้มารับบริการ (vstdate)
-                </p>
-                <div className="pcu-table-responsive">
-                  <table className="pcu-table">
-                    <thead>
-                      <tr>
-                        <th>ช่วงเดือน</th>
-                        <th className="text-right">ราคากล่อง (30's)</th>
-                        <th className="text-right">ต้นทุนต่อเม็ด</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {TRIFERDINE_MONTHLY_TIERS.map((tier) => (
-                        <tr key={tier.month}>
-                          <td><strong>{tier.month}</strong></td>
-                          <td className="text-right" style={{ fontWeight: 600 }}>{tier.priceBox.toFixed(2)} ฿</td>
-                          <td className="text-right" style={{ color: '#059669', fontWeight: 700 }}>{tier.priceTab.toFixed(5)} ฿</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div style={{ marginTop: '1.5rem', borderTop: '1px solid #e2e8f0', paddingTop: '1rem' }}>
-                  <h4 style={{ margin: '0 0 0.5rem 0' }}>🍃 เกณฑ์ชดเชย Folic Acid</h4>
-                  <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.875rem', color: '#334155', lineHeight: '1.8' }}>
-                    <li><strong>ราคาต้นทุน:</strong> 0.12 บาท / เม็ด</li>
-                    <li><strong>ขนาดคอร์ส:</strong> 1 คอร์ส = 52 เม็ด (ต้นทุนคอร์สละ 6.24 บาท)</li>
-                    <li><strong>ยอดชดเชย:</strong> 80.00 บาท / คอร์ส</li>
-                    <li><strong>สูตรคำนวณชดเชย:</strong> <code>(จำนวนเม็ดที่จ่าย / 52) × 80.00 บาท</code></li>
-                    <li><strong>กำไรส่วนต่าง:</strong> <code>80.00 - 6.24 = 73.76 บาท / คอร์ส</code></li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 4: Diagnosis & Indication Audit */}
-          {activeTab === 'diag_audit' && (
-            <div className="diag-audit-container">
-              {/* Educational Notice Banner */}
-              <div className="audit-alert-banner">
-                <div className="audit-alert-icon">💡</div>
-                <div className="audit-alert-content">
-                  <h4>ทำไม รพ.สต. จ่ายยาไปเยอะ แต่ยอดชดเชยไม่ขึ้นหรือได้ 0 บาท?</h4>
-                  <p>
-                    ตามระเบียบ e-Claim / H-Sub ของ สปสช. และกรมการแพทย์แผนไทย <strong>ยาสมุนไพรจำเป็นต้องมีรหัสการวินิจฉัยโรค (ICD-10 หรือ U-Code) ที่สัมพันธ์กับกลุ่มสรรพคุณของยา</strong>
-                    หากระบุรหัสโรคไม่ตรง เช่น <em>จ่ายครีมไพลแต่ลงฟันผุ (K020)</em> หรือ <em>จ่ายขมิ้นชันแต่ลงปวดกล้ามเนื้อ (M791)</em> หรือ <em>ไม่ระบุรหัสโรค (มีแต่รหัสตรวจสุขภาพ Z000)</em>
-                    ทาง สปสช. จะปฏิเสธการจ่ายชดเชยทันที (Denial / Rep 0 บาท) ทำให้ รพ.สต. สูญเสียโอกาสในการได้รับเงินชดเชย
-                  </p>
-                </div>
-              </div>
-
-              {/* KPI Cards for Audit */}
-              {auditData?.summary && (
-                <div className="kpi-cards-grid audit-kpi-grid">
-                  <div className="kpi-card blue">
-                    <div className="kpi-card-header">
-                      <span className="kpi-card-title">จำนวนครั้งจ่ายยาที่ตรวจสอบ</span>
-                      <span className="kpi-card-icon">📋</span>
-                    </div>
-                    <div className="kpi-card-value">
-                      {auditData.summary.total_prescriptions.toLocaleString()} ครั้ง
-                    </div>
-                    <div className="kpi-card-sub">
-                      ช่วง {startDate} ถึง {endDate}
-                    </div>
+              {data.hospital && !isMainOnly && (
+                <section className="wp-panel" aria-label="เทียบ รพ.แม่ข่ายกับ รพ.สต.">
+                  <div className="ar-panel-head">
+                    <div><h2>เทียบ รพ.แม่ข่ายกับ รพ.สต.</h2><p>ยอดของ รพ.แม่ข่ายไม่รวมในตารางด้านบน</p></div>
+                    <div className="wp-actions"><button type="button" className="wp-button" onClick={() => setDrill({ title: 'รายการจ่ายยา', units: [mainUnit] })}>ดูรายคนของ รพ.แม่ข่าย</button></div>
                   </div>
-
-                  <div className="kpi-card rose">
-                    <div className="kpi-card-header">
-                      <span className="kpi-card-title">ยาไม่สัมพันธ์กับโรค (Mismatch)</span>
-                      <span className="kpi-card-icon">❌</span>
-                    </div>
-                    <div className="kpi-card-value" style={{ color: '#dc2626' }}>
-                      {auditData.summary.mismatch_cnt.toLocaleString()} ครั้ง
-                    </div>
-                    <div className="kpi-card-sub" style={{ color: '#991b1b' }}>
-                      ระบุรหัสโรคไม่ตรงกลุ่มสรรพคุณ
-                    </div>
-                  </div>
-
-                  <div className="kpi-card amber">
-                    <div className="kpi-card-header">
-                      <span className="kpi-card-title">ขาดรหัสโรค / มีแต่รหัส Z</span>
-                      <span className="kpi-card-icon">⚠️</span>
-                    </div>
-                    <div className="kpi-card-value" style={{ color: '#d97706' }}>
-                      {auditData.summary.missing_cnt.toLocaleString()} ครั้ง
-                    </div>
-                    <div className="kpi-card-sub">
-                      ไม่มี ICD-10 บ่งชี้ความเจ็บป่วย
-                    </div>
-                  </div>
-
-                  <div className="kpi-card purple">
-                    <div className="kpi-card-header">
-                      <span className="kpi-card-title">มูลค่าเงินที่เสี่ยงถูกตัด (ชดเชย 0 บาท)</span>
-                      <span className="kpi-card-icon">💸</span>
-                    </div>
-                    <div className="kpi-card-value" style={{ color: '#9333ea' }}>
-                      {auditData.summary.at_risk_value_baht.toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-                    </div>
-                    <div className="kpi-card-sub">
-                      อัตราข้อผิดพลาดรวม: {auditData.summary.error_rate_pct}%
-                    </div>
-                  </div>
-
-                  <div className="kpi-card green">
-                    <div className="kpi-card-header">
-                      <span className="kpi-card-title">วินิจฉัยถูกต้องตามเกณฑ์</span>
-                      <span className="kpi-card-icon">✅</span>
-                    </div>
-                    <div className="kpi-card-value" style={{ color: '#16a34a' }}>
-                      {auditData.summary.valid_cnt.toLocaleString()} ครั้ง
-                    </div>
-                    <div className="kpi-card-sub" style={{ color: '#15803d' }}>
-                      {(100 - auditData.summary.error_rate_pct).toFixed(1)}% ผ่านเกณฑ์เบิกได้
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* PCU Comparison Breakdown Cards */}
-              {auditData?.summary?.pcu_breakdown && (
-                <div className="audit-pcu-breakdown-section">
-                  <div className="audit-section-header">
-                    <h4>🏢 อัตราข้อผิดพลาดและการสูญเสียชดเชยราย รพ.สต. (คลิกเพื่อกรองข้อมูล)</h4>
-                    <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
-                      เลือกคลิกที่การ์ด รพ.สต. เพื่อดูรายการที่ต้องแก้ไขของที่นั่นโดยเฉพาะ
-                    </span>
-                  </div>
-                  <div className="audit-pcu-cards">
-                    {auditData.summary.pcu_breakdown.map((pcu) => {
-                      const isSelected = auditHcode === pcu.pcu_code;
-                      return (
-                        <div
-                          key={pcu.pcu_code}
-                          className={`audit-pcu-card ${isSelected ? 'selected' : ''}`}
-                          onClick={() => {
-                            setAuditHcode(isSelected ? 'all' : pcu.pcu_code);
-                            setAuditPage(1);
-                          }}
-                        >
-                          <div className="audit-pcu-card-top">
-                            <span className="badge-pcu">{pcu.pcu_code}</span>
-                            <span className={`audit-badge-error-rate ${pcu.error_rate_pct > 10 ? 'high' : pcu.error_rate_pct > 5 ? 'med' : 'low'}`}>
-                              ผิด {pcu.error_rate_pct}%
-                            </span>
-                          </div>
-                          <div className="audit-pcu-card-name">{pcu.pcu_name}</div>
-                          <div className="audit-pcu-card-stats">
-                            <div>
-                              <span className="lbl">จ่ายทั้งหมด:</span>
-                              <strong>{pcu.total_prescriptions.toLocaleString()}</strong>
-                            </div>
-                            <div>
-                              <span className="lbl">ผิด/ไม่ตรง:</span>
-                              <strong style={{ color: '#dc2626' }}>{(pcu.mismatch_cnt + pcu.missing_cnt).toLocaleString()}</strong>
-                            </div>
-                            <div>
-                              <span className="lbl">เสี่ยงสูญเงิน:</span>
-                              <strong style={{ color: '#9333ea' }}>{pcu.at_risk_value_baht.toLocaleString('th-TH', { minimumFractionDigits: 0 })} ฿</strong>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Controls and Search Toolbar */}
-              <div className="audit-toolbar">
-                <div className="audit-filter-group">
-                  <div className="filter-pill-label">หน่วยบริการ:</div>
-                  <select
-                    className="pcu-select"
-                    value={auditHcode}
-                    onChange={(e) => {
-                      setAuditHcode(e.target.value);
-                      setAuditPage(1);
-                    }}
-                  >
-                    <option value="all">🏢 ทั้งหมด (รพ.สต. ในเครือข่าย + รพ.แม่ข่าย)</option>
-                    {hospital.code && <option value={hospital.code}>🏥 {hospital.code} - {mainLabel}</option>}
-                    {data?.pcus.map((p) => (
-                      <option key={p.pcu_code} value={p.pcu_code}>
-                        {p.pcu_code} - {p.pcu_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="audit-status-tabs">
-                  <button
-                    className={`audit-status-tab ${auditStatusFilter === 'mismatch' ? 'active rose' : ''}`}
-                    onClick={() => { setAuditStatusFilter('mismatch'); setAuditPage(1); }}
-                  >
-                    ❌ ยาไม่ตรงกับโรค ({auditData?.summary.mismatch_cnt || 0})
-                  </button>
-                  <button
-                    className={`audit-status-tab ${auditStatusFilter === 'missing' ? 'active amber' : ''}`}
-                    onClick={() => { setAuditStatusFilter('missing'); setAuditPage(1); }}
-                  >
-                    ⚠️ ขาดรหัสโรค ({auditData?.summary.missing_cnt || 0})
-                  </button>
-                  <button
-                    className={`audit-status-tab ${auditStatusFilter === 'valid' ? 'active green' : ''}`}
-                    onClick={() => { setAuditStatusFilter('valid'); setAuditPage(1); }}
-                  >
-                    ✅ วินิจฉัยถูกต้อง ({auditData?.summary.valid_cnt || 0})
-                  </button>
-                  <button
-                    className={`audit-status-tab ${auditStatusFilter === 'all' ? 'active' : ''}`}
-                    onClick={() => { setAuditStatusFilter('all'); setAuditPage(1); }}
-                  >
-                    📋 ทั้งหมด ({auditData?.summary.total_prescriptions || 0})
-                  </button>
-                </div>
-
-                <div className="audit-search-box">
-                  <input
-                    type="text"
-                    placeholder="🔎 ค้นหา ชื่อผู้ป่วย, HN, VN, ชื่อยา, รหัสโรค..."
-                    value={auditSearch}
-                    onChange={(e) => {
-                      setAuditSearch(e.target.value);
-                      setAuditPage(1);
-                    }}
-                  />
-                  {auditSearch && (
-                    <button className="btn-clear-search" onClick={() => { setAuditSearch(''); setAuditPage(1); }}>
-                      ✕
-                    </button>
-                  )}
-                </div>
-
-                <div className="audit-actions">
-                  <button
-                    className="btn-herbal btn-export-herbal"
-                    onClick={handleExportAuditExcel}
-                    disabled={exportingAudit || !auditData?.items?.length}
-                    title="ดาวน์โหลดไฟล์ Excel รายการที่ต้องแก้ไขรหัสโรคเพื่อให้ รพ.สต. นำไปปรับปรุง"
-                  >
-                    {exportingAudit ? '⏳ กำลังสร้าง Excel...' : '📥 ส่งออก Excel รายการที่ต้องแก้ไข'}
-                  </button>
-                  <button
-                    className="btn-herbal btn-secondary-herbal"
-                    onClick={() => loadDiagAudit()}
-                    disabled={auditLoading}
-                    title="โหลดข้อมูลใหม่ล่าสุด"
-                  >
-                    {auditLoading ? '🔄 กำลังโหลด...' : '🔄 รีเฟรช'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Audit Results Table */}
-              <div className="pcu-table-card">
-                <div className="pcu-table-card-header">
-                  <h3 className="pcu-table-card-title">
-                    <span>🔍</span> ผลการตรวจสอบการสั่งใช้ยากับรหัสการวินิจฉัยโรค
-                    {auditHcode !== 'all' && (
-                      <span style={{ fontSize: '0.9rem', color: '#2563eb', fontWeight: 600, marginLeft: '0.5rem' }}>
-                        (เฉพาะ {auditData?.summary.pcu_breakdown.find(p => p.pcu_code === auditHcode)?.pcu_name || auditHcode})
-                      </span>
-                    )}
-                  </h3>
-                  <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
-                    พบทั้งหมด <strong>{auditData?.total.toLocaleString() || 0}</strong> รายการ | หน้า {auditPage} จาก {auditData?.totalPages || 1}
-                  </span>
-                </div>
-
-                {auditLoading ? (
-                  <div className="loading-box" style={{ padding: '3rem' }}>
-                    <div className="spinner" />
-                    <p>กำลังตรวจสอบการวินิจฉัยโรคตามหลักเกณฑ์ สปสช. กรุณารอสักครู่...</p>
-                  </div>
-                ) : auditData && auditData.items.length > 0 ? (
-                  <div className="pcu-table-responsive">
-                    <table className="pcu-table audit-table">
-                      <thead>
-                        <tr>
-                          <th>ว/ด/ป</th>
-                          <th>รพ.สต.</th>
-                          <th>VN / HN</th>
-                          <th>ชื่อ-สกุล ผู้ป่วย</th>
-                          <th>รายการยาที่จ่าย</th>
-                          <th className="text-right">จำนวน</th>
-                          <th className="text-right">มูลค่า (บาท)</th>
-                          <th>รหัสโรคที่บันทึก (PDX)</th>
-                          <th>สถานะ & ปัญหาที่พบ</th>
-                          <th>คำแนะนำรหัส ICD-10 ที่ถูกต้อง</th>
-                        </tr>
-                      </thead>
+                  <div className="wp-table-wrap">
+                    <table className="wp-table">
+                      <thead><tr><th>รายการ</th><th className="is-right">รพ.แม่ข่าย</th><th className="is-right">รพ.สต. ที่แสดง</th><th className="is-right">รวม</th></tr></thead>
                       <tbody>
-                        {auditData.items.map((item, idx) => (
-                          <tr key={`${item.vn}-${item.drug_name}-${idx}`}>
-                            <td>{item.vstdate}</td>
-                            <td>
-                              <span className="badge-pcu">{item.pcu_code}</span>
-                              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{item.pcu_name.replace('รพ.สต.บ้าน', '').replace('รพ.สต.', '')}</div>
-                            </td>
-                            <td>
-                              <code>{item.vn}</code>
-                              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>HN: {item.hn}</div>
-                            </td>
-                            <td><strong>{item.patient_name}</strong></td>
-                            <td>
-                              <span className="audit-drug-name">{item.drug_name}</span>
-                              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                                กลุ่ม: {item.indication_group}
-                              </div>
-                            </td>
-                            <td className="text-right font-mono">{item.qty}</td>
-                            <td className="text-right font-mono" style={{ fontWeight: 600 }}>
-                              {item.sum_price.toFixed(2)} ฿
-                            </td>
-                            <td>
-                              <div className="audit-diags-list">
-                                {item.all_diags.length > 0 ? (
-                                  item.all_diags.map((d) => (
-                                    <span
-                                      key={d}
-                                      className={`diag-badge ${d === item.pdx ? 'pdx' : ''}`}
-                                      title={d === item.pdx ? 'รหัสโรคหลัก (PDX)' : 'รหัสโรครอง'}
-                                    >
-                                      {d} {d === item.pdx && '★'}
-                                    </span>
-                                  ))
-                                ) : (
-                                  <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>ไม่มีรหัสโรค</span>
-                                )}
-                              </div>
-                            </td>
-                            <td>
-                              {item.audit_status === 'valid' && (
-                                <span className="badge-status-audit valid">
-                                  ✅ ถูกต้องตามเกณฑ์
-                                </span>
-                              )}
-                              {item.audit_status === 'mismatch' && (
-                                <div>
-                                  <span className="badge-status-audit mismatch">
-                                    ❌ ยาไม่ตรงกับโรค
-                                  </span>
-                                  <div className="audit-reason-text">{item.issue_reason}</div>
-                                </div>
-                              )}
-                              {item.audit_status === 'missing' && (
-                                <div>
-                                  <span className="badge-status-audit missing">
-                                    ⚠️ ขาดรหัสโรค
-                                  </span>
-                                  <div className="audit-reason-text">{item.issue_reason}</div>
-                                </div>
-                              )}
-                            </td>
-                            <td>
-                              {item.recommended_diags.length > 0 ? (
-                                <div className="recommended-diags-box">
-                                  {item.recommended_diags.map((rec) => (
-                                    <span key={rec} className="recommended-chip" title="รหัส ICD-10 ที่กลุ่มยานี้สามารถเบิกชดเชยได้">
-                                      + {rec}
-                                    </span>
-                                  ))}
-                                </div>
-                              ) : (
-                                <span style={{ color: '#16a34a' }}>ถูกต้องแล้ว</span>
-                              )}
-                            </td>
+                        {[
+                          { label: 'ครั้งที่จ่ายยา', main: data.hospital.total_dispense_count, units: data.grand_total.total_dispense_count, format: count },
+                          { label: 'ปริมาณยา (หน่วย)', main: data.hospital.total_dispensed_qty, units: data.grand_total.total_dispensed_qty, format: count },
+                          { label: 'ทุนยา (บาท)', main: data.hospital.total_drug_cost, units: data.grand_total.total_drug_cost, format: baht },
+                          { label: 'เรียกเก็บ (บาท)', main: data.hospital.total_charge_amt, units: data.grand_total.total_charge_amt, format: baht },
+                          { label: 'ชดเชย PPFS (บาท)', main: data.hospital.ppfs_total_paid || 0, units: data.grand_total.ppfs_total_paid || 0, format: baht },
+                        ].map((row) => (
+                          <tr key={row.label}>
+                            <td data-label="รายการ">{row.label}</td>
+                            <td data-label="รพ.แม่ข่าย" className="is-right">{row.format(row.main)}</td>
+                            <td data-label="รพ.สต." className="is-right">{row.format(row.units)}</td>
+                            <td data-label="รวม" className="is-right">{row.format(row.main + row.units)}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
-                ) : (
-                  <div className="empty-box" style={{ padding: '3rem', textAlign: 'center' }}>
-                    <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>🎉</div>
-                    <h4>ไม่พบรายการที่ตรงกับเงื่อนไข</h4>
-                    <p style={{ color: '#64748b' }}>
-                      ไม่มีรายการวินิจฉัยผิด หรือคำค้นหาไม่ตรงกับข้อมูลใดๆ
-                    </p>
-                  </div>
-                )}
-
-                {/* Pagination */}
-                {auditData && auditData.totalPages > 1 && (
-                  <div className="audit-pagination">
-                    <button
-                      className="pagination-btn"
-                      disabled={auditPage <= 1}
-                      onClick={() => setAuditPage(1)}
-                    >
-                      « หน้าแรก
-                    </button>
-                    <button
-                      className="pagination-btn"
-                      disabled={auditPage <= 1}
-                      onClick={() => setAuditPage(p => Math.max(1, p - 1))}
-                    >
-                      ‹ ก่อนหน้า
-                    </button>
-                    <span className="pagination-info">
-                      หน้า <strong>{auditPage}</strong> / {auditData.totalPages} (รวม {auditData.total.toLocaleString()} รายการ)
-                    </span>
-                    <button
-                      className="pagination-btn"
-                      disabled={auditPage >= auditData.totalPages}
-                      onClick={() => setAuditPage(p => Math.min(auditData.totalPages, p + 1))}
-                    >
-                      ถัดไป ›
-                    </button>
-                    <button
-                      className="pagination-btn"
-                      disabled={auditPage >= auditData.totalPages}
-                      onClick={() => setAuditPage(auditData.totalPages)}
-                    >
-                      หน้าสุดท้าย »
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
+                  {data.hospital.ppfs_url && <p className="rs-note nf-pad"><a href={data.hospital.ppfs_url} target="_blank" rel="noopener noreferrer">เปิด PPFS MIS ของ รพ.แม่ข่าย</a></p>}
+                </section>
+              )}
+            </>
           )}
-        </>
-      ) : null}
 
-      {/* Drill Down Modal */}
-      {modalOpen && (
-        <div className="modal-overlay" onClick={() => setModalOpen(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>🔎 รายละเอียดการจ่ายยา: {modalTitle}</h3>
-              <button className="modal-close-btn" onClick={() => setModalOpen(false)}>✕</button>
-            </div>
-            <div className="modal-body">
-              <div style={{ marginBottom: '1rem', display: 'flex', gap: '1rem', alignItems: 'center' }}>
-                <input
-                  type="text"
-                  placeholder="🔎 ค้นหา ชื่อผู้ป่วย, HN, หรือ VN..."
-                  value={modalSearch}
-                  onChange={(e) => handleModalSearchChange(e.target.value)}
-                  style={{ flex: 1, padding: '0.5rem 0.8rem', border: '1px solid #cbd5e1', borderRadius: '6px' }}
-                />
-                <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
-                  พบทั้งหมด {modalData?.total.toLocaleString() || 0} รายการ
-                </span>
+          {activeTab === 'master_items' && (
+            <section className="wp-panel" aria-label="รายการยา">
+              <div className="wp-toolbar">
+                <input type="search" aria-label="ค้นหายา" placeholder="ชื่อยา ขนาด หรือลำดับ" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
               </div>
-
-              {modalLoading ? (
-                <div className="loading-box">
-                  <div className="spinner" />
-                  <p>กำลังดึงข้อมูลรายละเอียด...</p>
-                </div>
-              ) : modalData?.items && modalData.items.length > 0 ? (
-                <div className="pcu-table-responsive">
-                  <table className="pcu-table">
+              <div className="wp-listbar"><strong>{count(filteredMasterItems.length)} รายการ</strong><span>จำนวนเงินเป็นบาท</span></div>
+              {filteredMasterItems.length === 0 ? <p className="wp-empty">ไม่พบยาตามคำค้นนี้</p> : (
+                <div className="wp-table-wrap">
+                  <table className="wp-table">
                     <thead>
                       <tr>
-                        <th>วันที่</th>
-                        <th>VN</th>
-                        <th>HN</th>
-                        <th>ชื่อ-สกุลผู้ป่วย</th>
-                        <th>รายการยาที่จ่าย</th>
-                        <th>ขนาดมาตรฐาน</th>
-                        <th className="text-right">จำนวน</th>
-                        <th className="text-right">ต้นทุน (บาท)</th>
-                        <th className="text-right">เรียกเก็บ (บาท)</th>
-                        <th className="text-right">ส่วนต่างกำไร</th>
+                        <th>รายการยา</th><th className="is-right">ทุน/ขนาดบรรจุ</th><th className="is-right">ทุน/หน่วย</th><th className="is-right">{isMainOnly ? 'รพ.แม่ข่ายจ่าย' : 'รพ.สต. จ่าย'}</th>
+                        {selectedHcode === 'all' && <th className="is-right">รพ.แม่ข่ายจ่าย</th>}
+                        <th className="is-right">ทุนรวม</th><th className="is-right">เรียกเก็บ</th><th className="is-right">ส่วนต่าง</th><th>ผู้ป่วย</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {modalData.items.map((item, idx) => (
-                        <tr key={`${item.vn}-${item.icode}-${idx}`}>
-                          <td>{item.vstdate}</td>
-                          <td><code>{item.vn}</code></td>
-                          <td><code>{item.hn}</code></td>
-                          <td><strong>{item.patient_name}</strong></td>
-                          <td>
-                            {item.drug_name}
-                            <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>
-                              (รหัสแม่: {item.herbal_master_name})
-                            </span>
-                          </td>
-                          <td>{item.herbal_size}</td>
-                          <td className="text-right"><strong>{item.qty}</strong> {item.units}</td>
-                          <td className="text-right">{item.total_cost.toFixed(2)} ฿</td>
-                          <td className="text-right">{item.sum_price.toFixed(2)} ฿</td>
-                          <td className="text-right">
-                            <span className={item.margin >= 0 ? 'profit-text' : ''}>
-                              {item.margin >= 0 ? `+${item.margin.toFixed(2)}` : item.margin.toFixed(2)} ฿
-                            </span>
-                          </td>
+                      {filteredMasterItems.map((item) => {
+                        const agg = masterItemAggregates.get(item.id) || { qty: 0, cost: 0, charge: 0, count: 0, hospQty: 0, hospCost: 0, hospCharge: 0 };
+                        const margin = agg.charge - agg.cost;
+                        const drillTitle = `${item.name} (ขนาด ${item.size})`;
+                        return (
+                          <tr key={item.id}>
+                            <td data-label="รายการยา" className="is-name">
+                              <strong>{item.name}</strong>
+                              <small>ลำดับ {item.id} · {item.category === 'iron_folic' ? 'เหล็กและโฟลิก' : 'สมุนไพร'} · ขนาด {item.size}</small>
+                              {item.monthlyRateNote && <small>{item.monthlyRateNote}</small>}
+                            </td>
+                            <td data-label="ทุน/บรรจุ" className="is-right">{baht(item.cost)}</td>
+                            <td data-label="ทุน/หน่วย" className="is-right">{item.unitCost.toFixed(3)}</td>
+                            <td data-label={isMainOnly ? 'แม่ข่ายจ่าย' : 'รพ.สต. จ่าย'} className="is-right">{count(agg.qty)}</td>
+                            {selectedHcode === 'all' && <td data-label="แม่ข่ายจ่าย" className="is-right">{count(agg.hospQty)}</td>}
+                            <td data-label="ทุนรวม" className="is-right">{baht(agg.cost)}</td>
+                            <td data-label="เรียกเก็บ" className="is-right">{baht(agg.charge)}</td>
+                            <td data-label="ส่วนต่าง" className="is-right"><span className={margin < 0 ? 'nf-loss' : undefined}>{signed(margin)}</span></td>
+                            <td data-label="ผู้ป่วย">
+                              <div className="wp-actions">
+                                {agg.count > 0 && <button type="button" className="wp-button is-small" aria-label={`ดูผู้ป่วยที่ได้ ${item.name} จาก${isMainOnly ? ' รพ.แม่ข่าย' : ' รพ.สต.'}`} onClick={() => setDrill({ title: drillTitle, herbalId: item.id, units: isMainOnly ? [mainUnit] : unitsWithItem(item.id) })}>{isMainOnly ? 'รพ.แม่ข่าย' : 'รพ.สต.'}</button>}
+                                {selectedHcode === 'all' && agg.hospQty > 0 && <button type="button" className="wp-button is-small" aria-label={`ดูผู้ป่วยที่ได้ ${item.name} จาก รพ.แม่ข่าย`} onClick={() => setDrill({ title: drillTitle, herbalId: item.id, units: [mainUnit] })}>รพ.แม่ข่าย</button>}
+                                {agg.count === 0 && agg.hospQty === 0 && <span className="wp-number">ไม่มีจ่าย</span>}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
+
+          {activeTab === 'rates_info' && (
+            <div className="rs-split">
+              <section className="wp-panel" aria-label="ชดเชย PPFS ราย รพ.สต.">
+                <div className="ar-panel-head"><div><h2>ชดเชย PPFS ราย รพ.สต.</h2><p>ตามที่บันทึกไว้ที่ ตั้งค่าระบบ › ขอบเขตบริการ</p></div></div>
+                <div className="wp-table-wrap">
+                  <table className="wp-table">
+                    <thead><tr><th>หน่วยบริการ</th><th className="is-right">Triferdine (บาท)</th><th className="is-right">Folic (บาท)</th></tr></thead>
+                    <tbody>
+                      {network.units.map((item) => (
+                        <tr key={item.code}>
+                          <td data-label="หน่วยบริการ"><span>{item.name}</span><small>{item.code}</small></td>
+                          <td data-label="Triferdine" className="is-right">{baht(item.ppfs.triferdine_paid)}</td>
+                          <td data-label="Folic" className="is-right">{baht(item.ppfs.folic_paid)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <td>รวม</td>
+                        <td data-label="Triferdine" className="is-right">{baht(network.units.reduce((sum, item) => sum + item.ppfs.triferdine_paid, 0))}</td>
+                        <td data-label="Folic" className="is-right">{baht(network.units.reduce((sum, item) => sum + item.ppfs.folic_paid, 0))}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </section>
+              <section className="wp-panel" aria-label="ทุน Triferdine และเกณฑ์ Folic">
+                <div className="ar-panel-head"><div><h2>ทุน Triferdine 150 mg รายเดือน</h2><p>กล่องละ 30 เม็ด คิดตามเดือนที่มารับบริการ</p></div></div>
+                <div className="wp-table-wrap">
+                  <table className="wp-table">
+                    <thead><tr><th>ช่วงเดือน</th><th className="is-right">ต่อกล่อง (บาท)</th><th className="is-right">ต่อเม็ด (บาท)</th></tr></thead>
+                    <tbody>
+                      {TRIFERDINE_MONTHLY_TIERS.map((tier) => (
+                        <tr key={tier.month}>
+                          <td data-label="ช่วงเดือน">{tier.month}</td>
+                          <td data-label="ต่อกล่อง" className="is-right">{tier.priceBox.toFixed(2)}</td>
+                          <td data-label="ต่อเม็ด" className="is-right">{tier.priceTab.toFixed(5)}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-              ) : (
-                <div style={{ textAlign: 'center', padding: '3rem', color: '#64748b' }}>
-                  ไม่พบข้อมูลรายการจ่ายยาตามเงื่อนไขที่เลือก
-                </div>
-              )}
+                <div className="ar-panel-head"><h2>เกณฑ์ Folic Acid</h2></div>
+                <dl className="rs-facts nf-pad">
+                  <div><dt>ทุน</dt><dd>0.12 บาทต่อเม็ด</dd></div>
+                  <div><dt>1 คอร์ส</dt><dd>52 เม็ด ทุน 6.24 บาท</dd></div>
+                  <div><dt>ชดเชย</dt><dd>80.00 บาทต่อคอร์ส</dd></div>
+                  <div><dt>ส่วนต่าง</dt><dd>73.76 บาทต่อคอร์ส</dd></div>
+                </dl>
+              </section>
             </div>
+          )}
 
-            <div className="modal-footer">
-              <div style={{ fontSize: '0.85rem', color: '#64748b' }}>
-                หน้า {modalPage} จาก {modalData?.totalPages || 1}
-              </div>
-              <div className="pagination-controls">
-                <button
-                  className="btn-page"
-                  disabled={modalPage <= 1}
-                  onClick={() => handleModalPageChange(modalPage - 1)}
-                >
-                  ◀ ก่อนหน้า
-                </button>
-                <button
-                  className="btn-page"
-                  disabled={modalPage >= (modalData?.totalPages || 1)}
-                  onClick={() => handleModalPageChange(modalPage + 1)}
-                >
-                  ถัดไป ▶
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+          {activeTab === 'diag_audit' && (
+            <>
+              <details className="wp-panel wp-details">
+                <summary>ทำไมจ่ายยาแล้วได้ชดเชย 0 บาท</summary>
+                <div className="rs-note">
+                  ยาสมุนไพรต้องมีรหัสโรค (ICD-10 หรือ U-Code) ที่สัมพันธ์กับสรรพคุณยา หากรหัสไม่ตรง เช่น จ่ายครีมไพลแต่ลงฟันผุ (K020)
+                  จ่ายขมิ้นชันแต่ลงปวดกล้ามเนื้อ (M791) หรือมีแต่รหัสตรวจสุขภาพ (Z000) สปสช. จะไม่จ่ายชดเชย
+                </div>
+              </details>
+              {auditError && <Notice tone="danger" title={auditError} actions={<button type="button" className="wp-button is-small" onClick={() => void loadDiagAudit()}>ลองใหม่</button>} />}
+
+              {auditData?.summary && (
+                <section className="wp-panel" aria-label="ผลตรวจราย รพ.สต.">
+                  <div className="wp-listbar">
+                    <span>มูลค่าที่เสี่ยงไม่ได้ชดเชย <strong>{baht(auditData.summary.at_risk_value_baht)} บาท</strong></span>
+                    <span>รหัสโรคมีปัญหา <strong>{auditData.summary.error_rate_pct}%</strong> จาก {count(auditData.summary.total_prescriptions)} ครั้ง</span>
+                  </div>
+                  <div className="wp-table-wrap">
+                    <table className="wp-table">
+                      <thead><tr><th>หน่วยบริการ</th><th className="is-right">จ่ายทั้งหมด</th><th className="is-right">รหัสโรคมีปัญหา</th><th className="is-right">อัตรา</th><th className="is-right">เสี่ยงไม่ได้ชดเชย (บาท)</th><th>กรอง</th></tr></thead>
+                      <tbody>
+                        {auditData.summary.pcu_breakdown.map((pcu) => {
+                          const isSelected = auditHcode === pcu.pcu_code;
+                          return (
+                            <tr key={pcu.pcu_code} className={isSelected ? 'is-selected' : undefined}>
+                              <td data-label="หน่วยบริการ"><span>{pcu.pcu_name}</span><small>{pcu.pcu_code}</small></td>
+                              <td data-label="จ่ายทั้งหมด" className="is-right">{count(pcu.total_prescriptions)}</td>
+                              <td data-label="มีปัญหา" className="is-right">{count(pcu.mismatch_cnt + pcu.missing_cnt)}</td>
+                              <td data-label="อัตรา" className="is-right"><Pill tone={pcu.error_rate_pct > 10 ? 'danger' : pcu.error_rate_pct > 5 ? 'warning' : 'success'}>{pcu.error_rate_pct}%</Pill></td>
+                              <td data-label="เสี่ยง (บาท)" className="is-right">{baht(pcu.at_risk_value_baht)}</td>
+                              <td data-label="กรอง"><button type="button" className="wp-button is-small" aria-pressed={isSelected} aria-label={`${isSelected ? 'เลิกกรอง' : 'ดูเฉพาะ'} ${pcu.pcu_name}`} onClick={() => { setAuditHcode(isSelected ? 'all' : pcu.pcu_code); setAuditPage(1); }}>{isSelected ? 'เลิกกรอง' : 'ดูแห่งนี้'}</button></td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+
+              <section className="wp-panel" aria-label="รายการที่ตรวจ">
+                <CountTabs
+                  label="ผลตรวจ"
+                  value={auditStatusFilter}
+                  onChange={(key) => { setAuditStatusFilter(key); setAuditPage(1); }}
+                  items={[
+                    { key: 'mismatch', label: 'ยาไม่ตรงกับโรค', count: auditData?.summary.mismatch_cnt || 0, tone: 'danger' },
+                    { key: 'missing', label: 'ขาดรหัสโรค', count: auditData?.summary.missing_cnt || 0, tone: 'warning' },
+                    { key: 'valid', label: 'ถูกต้อง', count: auditData?.summary.valid_cnt || 0 },
+                    { key: 'all', label: 'ทั้งหมด', count: auditData?.summary.total_prescriptions || 0 },
+                  ]}
+                />
+                <div className="wp-toolbar nf-bar">
+                  <Field label="หน่วยบริการ">
+                    <select value={auditHcode} onChange={(e) => { setAuditHcode(e.target.value); setAuditPage(1); }}>
+                      <option value="all">ทุก รพ.สต. และ รพ.แม่ข่าย</option>
+                      {hospital.code && <option value={hospital.code}>{hospital.code} {mainLabel}</option>}
+                      {network.units.map((unit) => <option key={unit.code} value={unit.code}>{unit.code} {unit.name}</option>)}
+                    </select>
+                  </Field>
+                  <SearchBox label="ค้นหารายการ" placeholder="ชื่อผู้ป่วย, HN, VN, ชื่อยา หรือรหัสโรค" value={auditSearch} onSearch={(text) => { setAuditSearch(text); setAuditPage(1); }} />
+                  <div className="wp-actions"><button type="button" className="wp-button" onClick={handleExportAuditExcel} disabled={exportingAudit || !auditData?.items?.length}>{exportingAudit ? 'กำลังสร้างไฟล์...' : 'ส่งออก Excel ที่กรองไว้'}</button></div>
+                </div>
+                <div className="wp-listbar"><strong>{count(auditData?.total)} รายการ</strong>{auditUnitName && <span>เฉพาะ {auditUnitName}</span>}</div>
+                {auditLoading ? <p className="wp-empty" role="status">กำลังตรวจรหัสโรคกับยา...</p> : !auditData || auditData.items.length === 0 ? (!auditError && <p className="wp-empty">ไม่พบรายการตามเงื่อนไขนี้</p>) : (
+                  <div className="wp-table-wrap">
+                    <table className="wp-table">
+                      <thead><tr><th>วันที่</th><th>รพ.สต.</th><th>ผู้ป่วย</th><th>ยา</th><th className="is-right">มูลค่า (บาท)</th><th>รหัสโรคที่บันทึก</th><th>ผลตรวจ</th><th>รหัสที่แนะนำ</th></tr></thead>
+                      <tbody>
+                        {auditData.items.map((item, idx) => (
+                          <tr key={`${item.vn}-${item.drug_name}-${idx}`}>
+                            <td data-label="วันที่" className="is-nowrap">{item.vstdate}</td>
+                            <td data-label="รพ.สต."><span>{item.pcu_name.replace('รพ.สต.บ้าน', '').replace('รพ.สต.', '')}</span><small>{item.pcu_code}</small></td>
+                            <td data-label="ผู้ป่วย" className="is-name"><span>{item.patient_name}</span><small>HN {item.hn} · VN {item.vn}</small></td>
+                            <td data-label="ยา" className="is-name"><span>{item.drug_name}</span><small>จำนวน {count(item.qty)} · {item.indication_group}</small></td>
+                            <td data-label="มูลค่า" className="is-right">{baht(item.sum_price)}</td>
+                            <td data-label="รหัสโรค">
+                              {item.all_diags.length === 0 ? <span className="wp-number">ไม่มีรหัสโรค</span> : (
+                                <div className="rs-pills">{item.all_diags.map((d) => <Pill key={d} tone={d === item.pdx ? 'info' : 'neutral'}>{d}{d === item.pdx && ' หลัก'}</Pill>)}</div>
+                              )}
+                            </td>
+                            <td data-label="ผลตรวจ" className="is-status">
+                              {item.audit_status === 'valid' ? <Pill tone="success">ถูกต้อง</Pill> : item.audit_status === 'mismatch' ? <Pill tone="danger">ยาไม่ตรงกับโรค</Pill> : <Pill tone="warning">ขาดรหัสโรค</Pill>}
+                              {item.audit_status !== 'valid' && <small>{item.issue_reason}</small>}
+                            </td>
+                            <td data-label="รหัสที่แนะนำ">{item.recommended_diags.length > 0 ? item.recommended_diags.join(', ') : '-'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {auditData && <Pager page={auditPage - 1} pageCount={auditData.totalPages} setPage={(value) => setAuditPage(value + 1)} />}
+              </section>
+            </>
+          )}
+        </>
       )}
 
-      {/* PCU Connection Config & Diagnostic Modal */}
+      {drill && <PcuDrillDialog target={drill} startDate={startDate} endDate={endDate} category={selectedCategory} onClose={() => setDrill(null)} />}
+
       {configModalOpen && (
-        <div className="modal-backdrop" onClick={() => !savingConfig && setConfigModalOpen(false)}>
-          <div className="modal-dialog config-modal-dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div>
-                <h2>⚙️ ตั้งค่าและทดสอบการเชื่อมต่อฐานข้อมูล HOSxP รพ.สต. ({network.units.length} แห่ง)</h2>
-                <p style={{ margin: '0.25rem 0 0 0', color: '#64748b', fontSize: '0.85rem' }}>
-                  กำหนด Host IP, Port, Username, Password และชื่อฐานข้อมูล MySQL ของ รพ.สต. ในเครือข่าย GDCC
-                </p>
-              </div>
-              <button
-                className="btn-close-modal"
-                disabled={savingConfig}
-                onClick={() => setConfigModalOpen(false)}
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="modal-body">
-              <div className="vpn-guidance-box">
-                ℹ️ <strong>คำแนะนำเครือข่าย GDCC:</strong> หากทดสอบแล้วขึ้น <code>Timeout (ETIMEDOUT)</code> แปลว่าเครื่องเซิร์ฟเวอร์ยังไม่ได้เชื่อมต่อวงเครือข่าย GDCC ให้เชื่อมต่อ VPN <code>pho4701.health</code> หรือตรวจสอบ Routing จากเครื่องเซิร์ฟเวอร์ไปยัง IP รพ.สต.
-              </div>
-
-              <div style={{ overflowX: 'auto' }}>
-                <table className="pcu-config-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: '130px' }}>รหัส / รพ.สต.</th>
-                      <th style={{ width: '140px' }}>Host / IP</th>
-                      <th style={{ width: '80px' }}>Port</th>
-                      <th style={{ width: '130px' }}>Database</th>
-                      <th style={{ width: '90px' }}>Username</th>
-                      <th style={{ width: '160px' }}>Password</th>
-                      <th style={{ width: '100px' }}>การทดสอบ</th>
+        <RsDialog
+          title="ตั้งค่าการเชื่อมต่อฐานข้อมูล รพ.สต."
+          subtitle="เพิ่มหรือแก้รายชื่อหน่วยบริการที่ ตั้งค่าระบบ › ขอบเขตบริการ"
+          size="wide"
+          closeOnBackdrop={false}
+          closeDisabled={savingConfig}
+          onClose={() => setConfigModalOpen(false)}
+          footer={
+            <>
+              <button type="button" className="wp-button" onClick={handleTestAllConfigs} disabled={savingConfig || testingAllConfigs}>{testingAllConfigs ? 'กำลังทดสอบ...' : 'ทดสอบทุกแห่ง'}</button>
+              <button type="button" className="wp-button is-primary" onClick={handleSaveConfigs} disabled={savingConfig}>{savingConfig ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่า'}</button>
+            </>
+          }
+        >
+          {configError && <Notice tone="danger" title={configError} />}
+          <p className="rs-note">หากทดสอบแล้วขึ้น Timeout (ETIMEDOUT) แปลว่าเครื่องเซิร์ฟเวอร์ยังไม่ได้ต่อวงเครือข่าย GDCC ให้ต่อ VPN pho4701.health หรือตรวจเส้นทางไปยัง IP ของ รพ.สต.</p>
+          <div className="wp-table-wrap">
+            <table className="wp-table nf-config">
+              <thead><tr><th>รพ.สต.</th><th>Host / IP</th><th>Port</th><th>Database</th><th>Username</th><th>Password</th><th>ทดสอบ</th></tr></thead>
+              <tbody>
+                {pcuConfigs.map((pcu) => {
+                  const testRes = testResults[pcu.code];
+                  const showPwd = showPasswords[pcu.code] || false;
+                  return (
+                    <tr key={pcu.code}>
+                      <td data-label="รพ.สต."><strong>{pcu.name}</strong><small>{pcu.code}</small></td>
+                      <td data-label="Host / IP"><input aria-label={`Host ของ ${pcu.name}`} value={pcu.host} onChange={(e) => setConfig(pcu.code, { host: e.target.value })} /></td>
+                      <td data-label="Port" className="is-port"><input aria-label={`Port ของ ${pcu.name}`} type="number" value={pcu.port} onChange={(e) => setConfig(pcu.code, { port: Number(e.target.value) || 3306 })} /></td>
+                      <td data-label="Database"><input aria-label={`Database ของ ${pcu.name}`} value={pcu.db} onChange={(e) => setConfig(pcu.code, { db: e.target.value })} /></td>
+                      <td data-label="Username"><input aria-label={`Username ของ ${pcu.name}`} autoComplete="off" value={pcu.user} onChange={(e) => setConfig(pcu.code, { user: e.target.value })} /></td>
+                      <td data-label="Password">
+                        <div className="nf-pass">
+                          <input aria-label={`Password ของ ${pcu.name}`} type={showPwd ? 'text' : 'password'} autoComplete="new-password" value={pcu.pass} placeholder={pcu.hasPassword ? 'เว้นว่าง = ใช้รหัสเดิม' : 'รหัสผ่าน MySQL'} onChange={(e) => setConfig(pcu.code, { pass: e.target.value })} />
+                          <button type="button" className="wp-button is-small" aria-label={`${showPwd ? 'ซ่อน' : 'แสดง'}รหัสผ่านของ ${pcu.name}`} onClick={() => setShowPasswords((prev) => ({ ...prev, [pcu.code]: !showPwd }))}>{showPwd ? 'ซ่อน' : 'แสดง'}</button>
+                        </div>
+                      </td>
+                      <td data-label="ทดสอบ">
+                        <button type="button" className="wp-button is-small" aria-label={`ทดสอบ ${pcu.name}`} disabled={testingCode === pcu.code} onClick={() => handleTestSingle(pcu)}>{testingCode === pcu.code ? 'กำลังทดสอบ' : 'ทดสอบ'}</button>
+                        {testRes && <small className={testRes.connected ? 'is-success' : 'is-danger'} role="status">{testRes.connected ? 'ต่อได้' : `ต่อไม่ได้: ${testRes.diagnostics || testRes.error}`}</small>}
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {pcuConfigs.map((pcu, idx) => {
-                      const testRes = testResults[pcu.code];
-                      const isTestingThis = testingCode === pcu.code;
-                      const showPwd = showPasswords[pcu.code] || false;
-
-                      return (
-                        <React.Fragment key={pcu.code}>
-                          <tr>
-                            <td>
-                              <strong>{pcu.code}</strong>
-                              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{pcu.name}</div>
-                            </td>
-                            <td>
-                              <input
-                                className="pcu-config-input"
-                                value={pcu.host}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setPcuConfigs(prev => prev.map((item, i) => i === idx ? { ...item, host: val } : item));
-                                }}
-                              />
-                            </td>
-                            <td>
-                              <input
-                                className="pcu-config-input"
-                                type="number"
-                                value={pcu.port}
-                                onChange={(e) => {
-                                  const val = Number(e.target.value) || 3306;
-                                  setPcuConfigs(prev => prev.map((item, i) => i === idx ? { ...item, port: val } : item));
-                                }}
-                              />
-                            </td>
-                            <td>
-                              <input
-                                className="pcu-config-input"
-                                value={pcu.db}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setPcuConfigs(prev => prev.map((item, i) => i === idx ? { ...item, db: val } : item));
-                                }}
-                              />
-                            </td>
-                            <td>
-                              <input
-                                className="pcu-config-input"
-                                value={pcu.user}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setPcuConfigs(prev => prev.map((item, i) => i === idx ? { ...item, user: val } : item));
-                                }}
-                              />
-                            </td>
-                            <td>
-                              <div className="password-input-wrapper">
-                                <input
-                                  className="pcu-config-input"
-                                  type={showPwd ? 'text' : 'password'}
-                                  value={pcu.pass}
-                                  placeholder={pcu.hasPassword ? 'บันทึกไว้แล้ว (เว้นว่าง = ใช้เดิม)' : 'รหัสผ่าน MySQL'}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    setPcuConfigs(prev => prev.map((item, i) => i === idx ? { ...item, pass: val } : item));
-                                  }}
-                                />
-                                <button
-                                  type="button"
-                                  className="btn-toggle-pwd"
-                                  onClick={() => setShowPasswords(prev => ({ ...prev, [pcu.code]: !showPwd }))}
-                                  title={showPwd ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
-                                >
-                                  {showPwd ? '🙈' : '👁️'}
-                                </button>
-                              </div>
-                            </td>
-                            <td>
-                              <button
-                                className="btn-test-single"
-                                disabled={isTestingThis}
-                                onClick={() => handleTestSingle(pcu)}
-                              >
-                                {isTestingThis ? '⏳' : '⚡ ทดสอบ'}
-                              </button>
-                            </td>
-                          </tr>
-                          {testRes && (
-                            <tr>
-                              <td colSpan={7} style={{ paddingTop: 0, paddingBottom: '0.6rem' }}>
-                                <div className={`diag-result-row ${testRes.connected ? 'success' : 'error'}`}>
-                                  {testRes.connected ? '🟢 ' : '🔴 '}
-                                  <strong>{testRes.connected ? 'เชื่อมต่อสำเร็จ' : 'เชื่อมต่อไม่สำเร็จ'}:</strong> {testRes.diagnostics || testRes.error}
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.8rem', color: '#64748b' }}>เพิ่มหรือแก้รายชื่อหน่วยบริการที่ ตั้งค่าระบบ › ขอบเขตบริการ</span>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button
-                  className="btn-herbal btn-secondary-herbal"
-                  onClick={handleTestAllConfigs}
-                  disabled={savingConfig || testingAllConfigs}
-                >
-                  {testingAllConfigs ? '⏳ กำลังทดสอบทั้งหมด...' : '⚡ ทดสอบทั้งหมด'}
-                </button>
-                <button
-                  className="btn-herbal btn-primary-herbal"
-                  onClick={handleSaveConfigs}
-                  disabled={savingConfig}
-                >
-                  {savingConfig ? '⏳ กำลังบันทึก...' : '💾 บันทึกการตั้งค่า'}
-                </button>
-              </div>
-            </div>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        </div>
+        </RsDialog>
       )}
     </div>
   );

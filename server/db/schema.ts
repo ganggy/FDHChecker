@@ -1,5 +1,6 @@
 import { getUTFConnection, getRepstmConnection } from './connection.js';
 import { activeHospitalDatabaseConfig } from '../hospitalDatabase.js';
+import { FDH_EXPORT_LOG_TABLE_SQL } from '../fdhExportLog.js';
 
 export const FDH_STATUS_IMPORT_LOG_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS fdh_status_import_log (
@@ -1285,6 +1286,7 @@ const ensureRepstmTablesUncached = async () => {
     await connection.query(AR_SUBLEDGER_ITEM_TABLE_SQL);
     await ensureArSubledgerExtendedColumns(connection);
     await connection.query(MOPHCLAIM_SEND_TABLE_SQL);
+    await connection.query(FDH_EXPORT_LOG_TABLE_SQL);
     await ensureSmtBudgetTransferSchema(connection);
     await ensureHsubPaymentSchema(connection);
 

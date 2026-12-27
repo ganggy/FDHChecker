@@ -3926,12 +3926,13 @@ const submitFdhBatch = async (
       return { status: 504, body: { success: false, batchUid, error: UNKNOWN_SUBMISSION_ERROR } };
     }
     const success = upstream.ok && fdhPayloadSucceeded(upstream.payload);
-    if (prepared.vns && prepared.vns.length > 0) {
+    // FDH ปฏิเสธคำขอแปลว่ายังไม่ได้ส่ง ถ้าบันทึกว่าส่งแล้วหน้าตรวจจะกันไม่ให้ส่งใหม่
+    if (success && prepared.vns && prepared.vns.length > 0) {
       const isUuc2Batch =
         prepared.vns.every((vn) => prepared.uucByVn?.[vn] === '2');
       const note = isUuc2Batch
-        ? (success ? 'ส่งออก FDH (UUC2 ไม่ประสงค์เบิก) สำเร็จ (API)' : 'ส่งออก FDH (UUC2 ไม่ประสงค์เบิก) (API)')
-        : (success ? 'ส่งออก FDH สำเร็จ (API)' : 'ส่งออก FDH (API)');
+        ? 'ส่งออก FDH (UUC2 ไม่ประสงค์เบิก) สำเร็จ (API)'
+        : 'ส่งออก FDH สำเร็จ (API)';
       void recordFdhExportSend({
         vns: prepared.vns,
         patientType: prepared.patientType || 'OPD',

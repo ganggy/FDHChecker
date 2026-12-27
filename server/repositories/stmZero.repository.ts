@@ -3,6 +3,7 @@ import { getRepstmConnection, getUTFConnection } from '../db/connection.js';
 import { readVisitItems, readVisitClinical } from '../visitDetails.js';
 import { statementEncounterIdentity, findStatementEncounter, matchesHospitalIdentity, type HisEncounter } from '../stmEncounterIdentity.js';
 import { pickImportColumn } from '../utils/importColumnLookup.js';
+import { loadFdhExportLog, mergeFdhExportStatus, type FdhSendStatus } from '../fdhExportLog.js';
 import { classifyZeroAction, computeZeroLifecycle, isExplicitZero, isFdhStatusPassed, originalPaidAmount, parseOriginalRow, resolveUniqueRepVisit, type StmZeroRow } from '../../src/utils/stmZeroAudit.js';
 
 const active = `NOT EXISTS (SELECT 1 FROM repstm_import_batch replacement WHERE replacement.replaces_batch_id = b.id)`;
@@ -115,7 +116,7 @@ export async function readStmZeroRows(startDate: string, endDate: string, source
         }
 
         // Query FDH submission history to prevent duplicate submission on the same day
-        const fdhStatusMap = new Map<string, { sent_at: string; status: string; uid: string; sent_today: boolean }>();
+        const fdhStatusMap = new Map<string, FdhSendStatus>();
         const allCodes = [...new Set([...vns, ...ans])].filter(Boolean);
 
         // 1. Check fdh_send_log in HOSxP (real-time export log recorded immediately when sending FDH today)
@@ -153,42 +154,7 @@ export async function readStmZeroRows(startDate: string, endDate: string, source
           }
         }
 
-        // 2. Check mophclaim_send in App DB (exports performed via FDH Checker)
-        if (allCodes.length) {
-          try {
-            const [appSendLogs] = await connection.query<RowDataPacket[]>(`
-              SELECT vn, type,
-                DATE_FORMAT(COALESCE(senddate, created_at), '%Y-%m-%d %H:%i:%s') AS sent_at,
-                COALESCE(note, flag) AS status_msg,
-                CASE WHEN DATE(COALESCE(senddate, created_at)) = CURRENT_DATE() THEN 1 ELSE 0 END AS sent_today
-              FROM mophclaim_send
-              WHERE vn IN (${allCodes.map(() => '?').join(',')})
-              ORDER BY updated_at DESC
-            `, allCodes);
-            for (const item of appSendLogs as Array<Record<string, unknown>>) {
-              const code = String(item.vn || '').trim();
-              const isToday = Number(item.sent_today) === 1;
-              const sentAt = String(item.sent_at || '');
-              const statusMsg = String(item.status_msg || 'ส่งออก FDH แล้ว');
-              if (vns.includes(code)) {
-                const existing = fdhStatusMap.get(`vn:${code}`);
-                if (!existing || (!existing.sent_today && isToday)) {
-                  fdhStatusMap.set(`vn:${code}`, { sent_at: sentAt, status: statusMsg, uid: '', sent_today: isToday });
-                }
-              }
-              if (ans.includes(code)) {
-                const existing = fdhStatusMap.get(`an:${code}`);
-                if (!existing || (!existing.sent_today && isToday)) {
-                  fdhStatusMap.set(`an:${code}`, { sent_at: sentAt, status: statusMsg, uid: '', sent_today: isToday });
-                }
-              }
-            }
-          } catch {
-            // best-effort
-          }
-        }
-
-        // 3. Also check fdh_claim_status in HOSxP
+        // 2. Also check fdh_claim_status in HOSxP
         if (allCodes.length) {
           try {
             const [fdhRows] = await hospital.query<RowDataPacket[]>(`
@@ -223,7 +189,7 @@ export async function readStmZeroRows(startDate: string, endDate: string, source
           }
         }
 
-        // 4. Also check repstminv fdh_claim_detail_row for both VN and AN
+        // 3. Also check repstminv fdh_claim_detail_row for both VN and AN
         if (allCodes.length) {
           try {
             const [claimDetails] = await connection.query<RowDataPacket[]>(`
@@ -254,6 +220,19 @@ export async function readStmZeroRows(startDate: string, endDate: string, source
             }
           } catch {
             // best-effort
+          }
+        }
+
+        // 4. Exports made with this app, unless FDH has already answered since
+        if (allCodes.length) {
+          try {
+            const [admissions] = ans.length
+              ? await hospital.query<RowDataPacket[]>(`SELECT an, vn FROM ipt WHERE an IN (${ans.map(() => '?').join(',')})`, ans)
+              : [[] as RowDataPacket[]];
+            const exportsByVisit = await loadFdhExportLog(connection, vns, admissions.map(a => ({ an: text(a.an).trim(), vn: text(a.vn).trim() })));
+            for (const [key, exported] of exportsByVisit) fdhStatusMap.set(key, mergeFdhExportStatus(fdhStatusMap.get(key), exported));
+          } catch (error) {
+            console.warn('Could not read FDH export log:', (error as { code?: string }).code || (error as Error).message);
           }
         }
 

@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import * as XLSX from 'xlsx';
+import { Field, Notice } from '../components/WorkPage';
 type Raw = {month:string;payer:string;discharged:number;days:number;weight:number;charge:number;missing_weight:number};
 const payers = ['UCS','OFC','LGO','SSS'];
 export function IpdMonthlyAccounting() {
@@ -24,5 +25,33 @@ export function IpdMonthlyAccounting() {
       setGrid([...months.map(m=>build(m,rows.filter(r=>r.month===m),Number(j.data.admissions.find((a:{month:string})=>a.month===m)?.admitted||0))),build('สะสม',rows,j.data.admissions.reduce((s:number,a:{admitted:number})=>s+Number(a.admitted),0))]);
     } catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
-  return <section className="revenue-budget-card"><h2>รายงาน IPD รายเดือน แยกสิทธิ / CMI</h2><div className="revenue-budget-controls"><label>ปีงบประมาณ<input type="number" value={year} onChange={e=>{setYear(Number(e.target.value));setGrid([]);}}/></label><button onClick={()=>void load()} disabled={busy}>{busy?'กำลังอ่านข้อมูล':'ดึงรายงาน IPD'}</button><button disabled={!grid.length} onClick={()=>{const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([headers,...grid]),'IPD CMI');XLSX.writeFile(w,`ipd-cmi-${year}.xlsx`);}}>ส่งออก Excel</button></div>{error&&<p role="alert">{error}</p>}<div className="revenue-budget-table-wrap"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{grid.map(r=><tr key={r[0]}>{r.map((v,i)=><td key={i}>{typeof v==='number'?v.toLocaleString('th-TH',{maximumFractionDigits:i>=13&&i<=16?4: i>=17&&i<=20?2:4}):v}</td>)}</tr>)}</tbody></table></div><p>CMI = SumAdjRW ÷ จำนวนจำหน่ายของสิทธินั้น ค่าใช้จ่ายเฉลี่ย = ยอดค่ารักษา ÷ จำนวนจำหน่าย แถวสะสมคำนวณใหม่จากยอดรวมทั้งปี วันนอนรวมของผู้จำหน่ายใช้ an_stat.admdate; ADM นับตามวันรับไว้</p></section>;
+  return (
+    <section className="wp-panel">
+      <div className="ar-panel-head">
+        <div>
+          <h2>IPD รายเดือน แยกสิทธิและ CMI</h2>
+          <p>CMI = SumAdjRW ÷ จำนวนจำหน่ายของสิทธินั้น ค่าใช้จ่ายเฉลี่ย = ยอดค่ารักษา ÷ จำนวนจำหน่าย</p>
+        </div>
+      </div>
+      <div className="ar-fields">
+        <Field label="ปีงบประมาณ">
+          <input type="number" value={year} onChange={e=>{setYear(Number(e.target.value));setGrid([]);}}/>
+        </Field>
+        <div className="wp-actions">
+          <button type="button" className="wp-button" onClick={()=>void load()} disabled={busy}>{busy?'กำลังอ่านข้อมูล…':'ดึงรายงาน IPD'}</button>
+          <button type="button" className="wp-button" disabled={!grid.length} onClick={()=>{const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([headers,...grid]),'IPD CMI');XLSX.writeFile(w,`ipd-cmi-${year}.xlsx`);}}>Excel</button>
+        </div>
+      </div>
+      {error && <div className="revenue-budget-message"><Notice tone="danger" title={error} /></div>}
+      {grid.length > 0 && (
+        <div className="wp-table-wrap">
+          <table className="revenue-budget-grid">
+            <thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{grid.map(r=><tr key={r[0]}>{r.map((v,i)=><td key={i}>{typeof v==='number'?v.toLocaleString('th-TH',{maximumFractionDigits:i>=13&&i<=16?4: i>=17&&i<=20?2:4}):v}</td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      )}
+      <p className="revenue-budget-note">แถวสะสมคำนวณใหม่จากยอดรวมทั้งปี วันนอนรวมของผู้จำหน่ายใช้ an_stat.admdate ส่วน ADM นับตามวันรับไว้</p>
+    </section>
+  );
 }

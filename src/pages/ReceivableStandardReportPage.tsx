@@ -1,6 +1,8 @@
 import { bangkokDate } from '../utils/dateUtils';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import * as XLSX from 'xlsx';
+import { ArTabs } from '../components/ArPage';
+import { Field, Notice } from '../components/WorkPage';
 import './ReceivableStandardReportPage.css';
 
 type ReportType = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8';
@@ -200,237 +202,115 @@ export const ReceivableStandardReportPage: React.FC = () => {
 
   const totalPages = pageSize === 0 ? 1 : Math.ceil(filteredData.length / pageSize) || 1;
 
-  const navigateTo = (pageName: string) => {
-    window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: pageName } }));
-  };
-
   return (
     <div className="rec-std-page">
-      {/* Hero Header */}
-      <div className="rec-std-hero no-print">
-        <div className="rec-std-hero__left">
-          <div className="rec-std-hero__badge">
-            <span>📑 Standard Accounts Receivable (8 รูปแบบ • แยก OPD / IPD)</span>
+      <section className="wp-panel no-print">
+        <div className="ar-panel-head">
+          <div>
+            <h2>รายงานบัญชีลูกหนี้สิทธิ 8 รูปแบบ</h2>
+            <p>แยกผู้ป่วยนอกและผู้ป่วยใน พิมพ์ A4 หรือส่งออก Excel ได้</p>
           </div>
-          <h1>รายงานบัญชีลูกหนี้สิทธิ์ (8 รูปแบบมาตรฐาน)</h1>
-          <p>
-            รายงานสรุปรวมสิทธิการรักษา OPD/IPD, แยกตามสิทธิ OPD/IPD (แบบมีและไม่แสดงรหัสลูกหนี้/สิทธิลูกหนี้),
-            และแบบแจกแจงรายละเอียด 12/13 หมวดค่ารักษา ตามระเบียบกระทรวงสาธารณสุขและกรมบัญชีกลาง รองรับพิมพ์ A4 และส่งออก Excel
-          </p>
-        </div>
-
-        <div className="rec-std-hero__actions">
-          <button
-            type="button"
-            className="rec-std-btn rec-std-btn--back"
-            onClick={() => navigateTo('receivable')}
-          >
-            ← กลับหน้าลูกหนี้สิทธิ์
-          </button>
-          <button
-            type="button"
-            className="rec-std-btn rec-std-btn--back"
-            onClick={() => navigateTo('officialReceivable')}
-            title="ไปที่แบบฟอร์มลูกหนี้ราชการ 4 แบบมาตรฐาน"
-          >
-            🏛️ แบบลูกหนี้ราชการ 4 แบบ
-          </button>
-          <a
-            href="/manual_accounts_receivable.html"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rec-std-btn rec-std-btn--back"
-            title="เปิดคู่มือพร้อมภาพประกอบ"
-          >
-            📖 คู่มือ HTML
-          </a>
-          <button
-            type="button"
-            className="rec-std-btn rec-std-btn--excel"
-            onClick={handleExportExcel}
-            disabled={rawDataList.length === 0}
-          >
-            📊 ส่งออก Excel
-          </button>
-          <button
-            type="button"
-            className="rec-std-btn rec-std-btn--print"
-            onClick={handlePrint}
-            disabled={rawDataList.length === 0}
-          >
-            🖨️ พิมพ์เอกสาร (Print / PDF)
-          </button>
-        </div>
-      </div>
-
-      {/* Grouped Report Tabs: OPD / IPD separated cleanly */}
-      <div className="rec-std-tabs-grouped no-print">
-        <div className="rec-std-tab-row">
-          <div className="rec-std-tab-row__label is-opd">🩺 ผู้ป่วยนอก (OPD)</div>
-          <div className="rec-std-tab-row__buttons">
-            <button
-              type="button"
-              className={`rec-std-tab ${reportType === '1' ? 'is-active' : ''}`}
-              onClick={() => setReportType('1')}
-            >
-              <span>1. สรุปรวมสิทธิการรักษา</span>
-            </button>
-            <button
-              type="button"
-              className={`rec-std-tab ${reportType === '3' ? 'is-active' : ''}`}
-              onClick={() => setReportType('3')}
-            >
-              <span>2. แยกตามสิทธิการรักษา</span>
-            </button>
-            <button
-              type="button"
-              className={`rec-std-tab ${reportType === '7' ? 'is-active' : ''}`}
-              onClick={() => setReportType('7')}
-            >
-              <span>3. แยกตามสิทธิ (ไม่แสดงรหัสลูกหนี้)</span>
-            </button>
-            <button
-              type="button"
-              className={`rec-std-tab ${reportType === '5' ? 'is-active' : ''}`}
-              onClick={() => setReportType('5')}
-            >
-              <span>4. แจกแจงรายละเอียด</span>
-            </button>
+          <div className="wp-actions">
+            <a href="/manual_accounts_receivable.html" target="_blank" rel="noopener noreferrer" className="wp-button">คู่มือ</a>
+            <button type="button" className="wp-button" onClick={handleExportExcel} disabled={rawDataList.length === 0}>ส่งออก Excel</button>
+            <button type="button" className="wp-button" onClick={handlePrint} disabled={rawDataList.length === 0}>พิมพ์ / PDF</button>
           </div>
         </div>
 
-        <div className="rec-std-tab-row">
-          <div className="rec-std-tab-row__label is-ipd">🛏️ ผู้ป่วยใน (IPD)</div>
-          <div className="rec-std-tab-row__buttons">
-            <button
-              type="button"
-              className={`rec-std-tab ${reportType === '2' ? 'is-active' : ''}`}
-              onClick={() => setReportType('2')}
-            >
-              <span>1. สรุปรวมสิทธิการรักษา</span>
-            </button>
-            <button
-              type="button"
-              className={`rec-std-tab ${reportType === '4' ? 'is-active' : ''}`}
-              onClick={() => setReportType('4')}
-            >
-              <span>2. แยกตามสิทธิการรักษา</span>
-            </button>
-            <button
-              type="button"
-              className={`rec-std-tab ${reportType === '8' ? 'is-active' : ''}`}
-              onClick={() => setReportType('8')}
-            >
-              <span>3. แยกตามสิทธิ (ไม่แสดงรหัสลูกหนี้)</span>
-            </button>
-            <button
-              type="button"
-              className={`rec-std-tab ${reportType === '6' ? 'is-active' : ''}`}
-              onClick={() => setReportType('6')}
-            >
-              <span>4. แจกแจงรายละเอียด</span>
-            </button>
-          </div>
+        <div className="rec-std-kinds">
+          <span>ผู้ป่วยนอก (OPD)</span>
+          <ArTabs
+            sub
+            label="รายงานผู้ป่วยนอก"
+            value={reportType}
+            onChange={setReportType}
+            items={[
+              { key: '1', label: 'สรุปรวมสิทธิ' },
+              { key: '3', label: 'แยกตามสิทธิ' },
+              { key: '7', label: 'แยกตามสิทธิ (ไม่แสดงรหัสลูกหนี้)' },
+              { key: '5', label: 'แจกแจงรายละเอียด' },
+            ]}
+          />
+          <span>ผู้ป่วยใน (IPD)</span>
+          <ArTabs
+            sub
+            label="รายงานผู้ป่วยใน"
+            value={reportType}
+            onChange={setReportType}
+            items={[
+              { key: '2', label: 'สรุปรวมสิทธิ' },
+              { key: '4', label: 'แยกตามสิทธิ' },
+              { key: '8', label: 'แยกตามสิทธิ (ไม่แสดงรหัสลูกหนี้)' },
+              { key: '6', label: 'แจกแจงรายละเอียด' },
+            ]}
+          />
         </div>
-      </div>
 
-      {/* Filter and Criteria Panel */}
-      <div className="rec-std-filters no-print">
-        <div className="rec-std-filters__row">
-          <div className="rec-std-filter-item">
-            <label>วันที่เริ่ม:</label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-            />
-          </div>
-
-          <div className="rec-std-filter-item">
-            <label>ถึงวันที่:</label>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-            />
-          </div>
-
-          <div className="rec-std-presets">
-            <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: 600 }}>ช่วงด่วน:</span>
-            <button type="button" className="rec-std-preset-btn" onClick={() => applyPreset('today')}>วันนี้</button>
-            <button type="button" className="rec-std-preset-btn" onClick={() => applyPreset('thisMonth')}>เดือนนี้</button>
-            <button type="button" className="rec-std-preset-btn" onClick={() => applyPreset('lastMonth')}>เดือนที่แล้ว</button>
-            <button type="button" className="rec-std-preset-btn" onClick={() => applyPreset('fy2568')}>ปีงบ 68</button>
-            <button type="button" className="rec-std-preset-btn" onClick={() => applyPreset('fy2569')}>ปีงบ 69</button>
-          </div>
-
+        <div className="ar-fields">
+          <Field label="วันที่เริ่ม">
+            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          </Field>
+          <Field label="ถึงวันที่">
+            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+          </Field>
           {(reportType === '5' || reportType === '6') && (
-            <div className="rec-std-filter-item">
-              <label>รหัสสิทธิ:</label>
+            <Field label="รหัสสิทธิ">
               <input
                 type="text"
-                placeholder="เช่น 10, 30 หรือเว้นว่างเพื่อดูทั้งหมด"
+                placeholder="เช่น 10, 30 (ว่าง = ทั้งหมด)"
                 value={selectedPttype === 'ALL' ? '' : selectedPttype}
                 onChange={(e) => setSelectedPttype(e.target.value.trim() || 'ALL')}
-                style={{ width: '160px' }}
               />
-            </div>
+            </Field>
           )}
-
-          <button
-            type="button"
-            className="rec-std-btn rec-std-btn--print"
-            onClick={loadReport}
-            disabled={loading}
-            style={{ background: '#2563eb', color: '#ffffff' }}
-          >
-            {loading ? '⏳ กำลังคำนวณ...' : '↻ คำนวณรายงาน'}
+          <button type="button" className="wp-button is-primary" onClick={loadReport} disabled={loading}>
+            {loading ? 'กำลังคำนวณ…' : 'คำนวณรายงาน'}
           </button>
         </div>
-
-        <div className="rec-std-filters__row">
-          <div className="rec-std-search-box">
-            <input
-              type="text"
-              placeholder="🔍 ค้นหาด่วนในตาราง (HN / VN / AN / CID / ชื่อผู้ป่วย / สิทธิ / โรค / รหัสลูกหนี้)..."
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setPage(1);
-              }}
-            />
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginLeft: 'auto' }}>
-            <span style={{ fontSize: '0.85rem', color: '#64748b' }}>แสดงหน้าละ:</span>
-            <select
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setPage(1);
-              }}
-              style={{ padding: '0.35rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-            >
-              <option value={50}>50 รายการ</option>
-              <option value={100}>100 รายการ</option>
-              <option value={200}>200 รายการ</option>
-              <option value={0}>ทั้งหมด (All)</option>
-            </select>
-          </div>
+        <div className="wp-actions rec-std-presets" role="group" aria-label="ช่วงวันที่ที่ใช้บ่อย">
+          <button type="button" className="wp-button is-small" onClick={() => applyPreset('today')}>วันนี้</button>
+          <button type="button" className="wp-button is-small" onClick={() => applyPreset('thisMonth')}>เดือนนี้</button>
+          <button type="button" className="wp-button is-small" onClick={() => applyPreset('lastMonth')}>เดือนที่แล้ว</button>
+          <button type="button" className="wp-button is-small" onClick={() => applyPreset('fy2568')}>ปีงบ 68</button>
+          <button type="button" className="wp-button is-small" onClick={() => applyPreset('fy2569')}>ปีงบ 69</button>
         </div>
-      </div>
+
+        <div className="wp-toolbar">
+          <input
+            type="text"
+            aria-label="ค้นหาในตาราง"
+            placeholder="ค้นหา HN / VN / AN / CID / ชื่อ / สิทธิ / โรค / รหัสลูกหนี้"
+            value={searchTerm}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setPage(1);
+            }}
+          />
+          <select
+            aria-label="จำนวนรายการต่อหน้า"
+            value={pageSize}
+            onChange={(e) => {
+              setPageSize(Number(e.target.value));
+              setPage(1);
+            }}
+          >
+            <option value={50}>หน้าละ 50 รายการ</option>
+            <option value={100}>หน้าละ 100 รายการ</option>
+            <option value={200}>หน้าละ 200 รายการ</option>
+            <option value={0}>แสดงทั้งหมด</option>
+          </select>
+        </div>
+      </section>
 
       {/* Printable Sheet */}
       <div className="rec-std-sheet-container">
         {error && (
-          <div className="no-print" style={{ color: '#b91c1c', padding: '1rem', textAlign: 'center', background: '#fef2f2', borderRadius: '8px' }}>
-            ⚠️ {error}
-          </div>
+          <div className="no-print"><Notice tone="danger" title={error} /></div>
         )}
 
         {loading && (
           <div className="rec-std-loading no-print">
-            ⏳ กำลังประมวลผลข้อมูลรายงานจากฐานข้อมูล...
+            กำลังประมวลผลข้อมูลรายงานจากฐานข้อมูล...
           </div>
         )}
 
@@ -1062,7 +942,7 @@ export const ReceivableStandardReportPage: React.FC = () => {
                     onClick={() => setPage((p) => Math.max(p - 1, 1))}
                     disabled={page <= 1}
                   >
-                    ◀ ก่อนหน้า
+                    ก่อนหน้า
                   </button>
                   <span style={{ margin: '0 0.5rem' }}>
                     หน้า <strong>{page}</strong> / <strong>{totalPages}</strong>
@@ -1073,7 +953,7 @@ export const ReceivableStandardReportPage: React.FC = () => {
                     onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
                     disabled={page >= totalPages}
                   >
-                    ถัดไป ▶
+                    ถัดไป
                   </button>
                 </div>
               </div>

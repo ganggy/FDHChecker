@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import * as XLSX from 'xlsx';
+import { ArTabs, Metric, Metrics } from '../components/ArPage';
+import { ModalDialog } from '../components/ModalDialog';
+import { Notice } from '../components/WorkPage';
 import './SmtBudgetReconcilePage.css';
 
 interface SmtTransfer {
@@ -453,229 +456,118 @@ export const SmtBudgetReconcilePage: React.FC<{
     val.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
-    <div className="smt-budget-page">
-      {/* Top Header */}
-      <div className="smt-header" style={embedded ? { marginTop: 0 } : undefined}>
-        <div className="smt-header-left">
-          <div className="smt-title-badge">🏦 เทียบงวดเงินโอนธนาคาร สปสช. (ตัวช่วยอ้างอิงใบสำคัญ)</div>
-          <h2 className="smt-title" style={embedded ? { fontSize: '1.2rem' } : undefined}>
-            กระทบยอดเงินโอน SMT / e-Budget สปสช.
-            <span className="smt-hcode">{data ? `(${data.hospital_name} - ${data.hcode})` : ''}</span>
-          </h2>
-          <p className="smt-subtitle">
-            ตรวจสอบงวดโอนเงินเข้าธนาคาร เทียบผังบัญชี สป.สธ. (หมวด 1 ลูกหนี้ & หมวด 4 รายได้) และดึงเลขงวดไปอ้างอิงในใบสำคัญตัดลูกหนี้ได้ทันที
-          </p>
-        </div>
-
-        <div className="smt-header-actions">
-          <div className="smt-year-select-group">
-            <label htmlFor="year-select">ปีงบประมาณ:</label>
-            <select
-              id="year-select"
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(e.target.value)}
-              className="smt-year-select"
-            >
-              {availableYears.map((yr) => (
-                <option key={yr} value={yr}>
-                  {yr}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleSync}
-            disabled={syncing}
-            className={`smt-btn-sync ${syncing ? 'loading' : ''}`}
-          >
-            {syncing ? '🔄 กำลังดึงข้อมูลจาก SMT...' : '⚡ ดึงข้อมูล Auto จาก SMT สปสช.'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void openSmtAutoModal()}
-            className="smt-btn-export"
-            style={{ background: '#eff6ff', borderColor: '#93c5fd', color: '#1d4ed8', fontWeight: 600 }}
-            title="เชื่อมต่อ ThaID เพื่อดาวน์โหลดไฟล์ STM / DMIS รายตัวอัตโนมัติ"
-          >
-            🤖 Auto Download รายตัว (ThaID)
-          </button>
-
-          {data && data.transfers.length > 0 && (
-            <button type="button" onClick={exportExcel} className="smt-btn-export">
-              📥 ส่งออก Excel
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'hsubPayment' } }));
-            }}
-            className="smt-btn-export"
-            style={{ background: '#f0fdf4', borderColor: '#86efac', color: '#166534', fontWeight: 600 }}
-            title="เปิดหน้ารายงานพึงจ่าย รพ.สต. ในเครือข่าย CUP"
-          >
-            🏥 ดูพึงจ่าย รพ.สต. (H-Sub)
-          </button>
-        </div>
-      </div>
-
-      {/* Notifications */}
-      {error && (
-        <div className="smt-alert-box error">
-          <span>⚠️ {error}</span>
-        </div>
-      )}
-      {syncMessage && (
-        <div className="smt-alert-box success">
-          <span>✅ {syncMessage}</span>
-        </div>
-      )}
-
-      {/* Missing Statements Alert Banner */}
-      {data && data.unimported_count > 0 && (
-        <div className="smt-warning-banner">
-          <div className="smt-warning-icon">⚠️</div>
-          <div className="smt-warning-content">
-            <strong>พบเงินโอนในระบบ e-Budget แต่ยังไม่นำเข้า Statement จำนวน {data.unimported_count} งวด</strong>
+    <div className={`smt-budget-page wp ${embedded ? '' : 'page-container'}`}>
+      <section className="wp-panel">
+        <div className="ar-panel-head">
+          <div>
+            <h2>กระทบยอดเงินโอน SMT / e-Budget สปสช.</h2>
             <p>
-              เงินโอนเข้าบัญชีธนาคารแล้ว แต่ในระบบ FDH Checker ยังไม่มีไฟล์ Statement (REP/STM) หรือยังไม่ได้กดตัดลูกหนี้
-              กรุณาตรวจสอบงวดเบิกจ่ายด้านล่างเพื่อนำเข้าไฟล์และตัดรับรู้ลูกหนี้ให้ตรงรอบบัญชี
+              {data ? `${data.hospital_name} (${data.hcode}) · ` : ''}เทียบงวดโอนเข้าธนาคารกับผังบัญชี สป.สธ. แล้วนำเลขงวดไปกรอกใบสำคัญตัดลูกหนี้ได้
             </p>
           </div>
-          <button
-            type="button"
-            className="smt-warning-btn"
-            onClick={() => setActiveTab('alerts')}
-          >
-            ดูรายการตกหล่น ({data.unimported_count})
-          </button>
+          <div className="wp-actions">
+            <label className="smt-year" htmlFor="year-select">
+              ปีงบประมาณ
+              <select id="year-select" value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)}>
+                {availableYears.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" onClick={handleSync} disabled={syncing} className="wp-button is-primary">
+              {syncing ? 'กำลังดึงข้อมูล…' : 'ดึงข้อมูลจาก SMT'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void openSmtAutoModal()}
+              className="wp-button"
+              title="เชื่อมต่อ ThaID เพื่อดาวน์โหลดไฟล์ STM / DMIS รายตัวอัตโนมัติ"
+            >
+              ดาวน์โหลดรายตัว (ThaID)
+            </button>
+            {data && data.transfers.length > 0 && (
+              <button type="button" onClick={exportExcel} className="wp-button">Excel</button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'hsubPayment' } }));
+              }}
+              className="wp-button"
+              title="เปิดหน้ารายงานพึงจ่าย รพ.สต. ในเครือข่าย CUP"
+            >
+              พึงจ่าย รพ.สต.
+            </button>
+          </div>
         </div>
+      </section>
+
+      {error && <Notice tone="danger" title={error} />}
+      {syncMessage && <Notice tone="success" title={syncMessage} />}
+
+      {data && data.unimported_count > 0 && (
+        <Notice
+          tone="warning"
+          title={`เงินโอนแล้วแต่ยังไม่มี Statement ${data.unimported_count} งวด`}
+          detail="นำเข้าไฟล์ REP/STM ของงวดเหล่านี้ก่อน จึงจะตัดลูกหนี้ให้ตรงรอบบัญชีได้"
+          actions={<button type="button" className="wp-button is-small" onClick={() => setActiveTab('alerts')}>ดูงวดที่ขาด</button>}
+        />
       )}
 
-      {/* KPI Cards */}
       {data && (
-        <div className="smt-kpi-grid">
-          <div className="smt-kpi-card highlight-green">
-            <div className="smt-kpi-icon">💰</div>
-            <div className="smt-kpi-body">
-              <span className="smt-kpi-label">เงินโอนเข้าบัญชีจริง (สุทธิ)</span>
-              <span className="smt-kpi-value text-green">{formatMoney(data.total_net)} ฿</span>
-              <span className="smt-kpi-meta">ยอดจัดสรร: {formatMoney(data.total_amount)} ฿</span>
-            </div>
-          </div>
-
-          <div className="smt-kpi-card highlight-amber">
-            <div className="smt-kpi-icon">⏳</div>
-            <div className="smt-kpi-body">
-              <span className="smt-kpi-label">ยอดชะลอการโอน (Hold)</span>
-              <span className="smt-kpi-value text-amber">{formatMoney(data.total_wait)} ฿</span>
-              <span className="smt-kpi-meta">สปสช. ระงับโอนรอเอกสาร</span>
-            </div>
-          </div>
-
-          <div className="smt-kpi-card highlight-red">
-            <div className="smt-kpi-icon">⚖️</div>
-            <div className="smt-kpi-body">
-              <span className="smt-kpi-label">ยอดหักกลบหนี้เก่า / ภาษี</span>
-              <span className="smt-kpi-value text-red">{formatMoney(data.total_debt + data.total_vat)} ฿</span>
-              <span className="smt-kpi-meta">หักกลบ {formatMoney(data.total_debt)} ฿ | ภาษี {formatMoney(data.total_vat)} ฿</span>
-            </div>
-          </div>
-
-          <div className="smt-kpi-card highlight-blue">
-            <div className="smt-kpi-icon">📋</div>
-            <div className="smt-kpi-body">
-              <span className="smt-kpi-label">ความครบถ้วน Statement</span>
-              <div className="smt-kpi-status-row">
-                <span className="status-tag settled">✅ ตัดหนี้: {data.settled_count}</span>
-                <span className="status-tag imported">📄 มี STM: {data.imported_count}</span>
-                <span className="status-tag missing">⚠️ รอ STM: {data.unimported_count}</span>
-              </div>
-              <span className="smt-kpi-meta">
-                ทั้งหมด {data.total_batches || batchGroups.length} งวดโอน ({data.total_records} รายการย่อยผังบัญชี)
-              </span>
-            </div>
-          </div>
-        </div>
+        <Metrics>
+          <Metric label="เงินโอนเข้าบัญชีจริง (สุทธิ)" value={formatMoney(data.total_net)} unit="บาท" note={`ยอดจัดสรร ${formatMoney(data.total_amount)}`} />
+          <Metric label="ยอดชะลอการโอน" value={formatMoney(data.total_wait)} unit="บาท" note="สปสช. ระงับโอนรอเอกสาร" />
+          <Metric label="หักกลบหนี้เก่า / ภาษี" value={formatMoney(data.total_debt + data.total_vat)} unit="บาท" note={`หักกลบ ${formatMoney(data.total_debt)} · ภาษี ${formatMoney(data.total_vat)}`} />
+          <Metric
+            label="งวดที่ตัดหนี้แล้ว"
+            value={data.settled_count}
+            unit={`จาก ${data.total_batches || batchGroups.length} งวด`}
+            note={`มี STM รอตัดหนี้ ${data.imported_count} · ยังไม่มี STM ${data.unimported_count} · รวม ${data.total_records} รายการย่อย`}
+          />
+        </Metrics>
       )}
 
-      {/* Tabs Header */}
-      <div className="smt-tabs-header">
-        <button
-          type="button"
-          className={`smt-tab-btn ${activeTab === 'transfers' ? 'active' : ''}`}
-          onClick={() => setActiveTab('transfers')}
-        >
-          📑 รายการโอนเงิน e-Budget ({viewMode === 'batches' ? `${batchGroups.length} งวด` : `${filteredTransfers.length} รายการ`})
-        </button>
-        <button
-          type="button"
-          className={`smt-tab-btn ${activeTab === 'moph' ? 'active' : ''}`}
-          onClick={() => setActiveTab('moph')}
-        >
-          🧮 ผังบัญชี สป.สธ. (หมวด 1 และ 4) ({data?.moph_accounts.length || 0})
-        </button>
-        <button
-          type="button"
-          className={`smt-tab-btn ${activeTab === 'alerts' ? 'active' : ''}`}
-          onClick={() => setActiveTab('alerts')}
-        >
-          🔔 งวดที่ยังไม่นำเข้า Statement ({data?.unimported_alerts.length || 0})
-        </button>
-      </div>
+      <ArTabs
+        sub
+        label="ส่วนของการกระทบยอดเงินโอน"
+        value={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { key: 'transfers', label: `รายการโอนเงิน (${viewMode === 'batches' ? `${batchGroups.length} งวด` : `${filteredTransfers.length} รายการ`})` },
+          { key: 'moph', label: `ผังบัญชี สป.สธ. (${data?.moph_accounts.length || 0})` },
+          { key: 'alerts', label: `ยังไม่มี Statement (${data?.unimported_alerts.length || 0})` },
+        ]}
+      />
 
       {/* Tab 1: Transfers List */}
       {activeTab === 'transfers' && (
         <div className="smt-tab-content">
-          <div className="smt-filter-toolbar">
-            {/* View Mode Toggle */}
-            <div className="smt-view-toggle">
-              <button
-                type="button"
-                className={`smt-view-btn ${viewMode === 'batches' ? 'active' : ''}`}
-                onClick={() => setViewMode('batches')}
-                title="จัดกลุ่มตามงวดโอน (Batch) ตรงกับจำนวน 312 ลำดับในเว็บ SMT e-Budget"
-              >
-                📦 สรุปตามงวดโอน ({batchGroups.length} งวด - ตามเว็บ SMT)
+          <div className="wp-toolbar">
+            <div className="wp-presets" role="group" aria-label="รูปแบบการแสดง">
+              <button type="button" aria-pressed={viewMode === 'batches'} onClick={() => setViewMode('batches')} title="จัดกลุ่มตามงวดโอน (Batch) ตรงกับลำดับในเว็บ SMT e-Budget">
+                ตามงวดโอน ({batchGroups.length})
               </button>
-              <button
-                type="button"
-                className={`smt-view-btn ${viewMode === 'items' ? 'active' : ''}`}
-                onClick={() => setViewMode('items')}
-                title="แสดงแยกตามรายการย่อยผังบัญชี สป.สธ. ทั้งหมดเพื่อใช้กระทบยอดตัดลูกหนี้"
-              >
-                📑 รายการย่อยตามผังบัญชี ({filteredTransfers.length} รายการ)
+              <button type="button" aria-pressed={viewMode === 'items'} onClick={() => setViewMode('items')} title="แสดงรายการย่อยตามผังบัญชี สป.สธ. ทั้งหมด">
+                ตามผังบัญชี ({filteredTransfers.length})
               </button>
             </div>
-
             <input
               type="text"
-              placeholder="🔍 ค้นหางวด/เลขที่เบิกจ่าย, กองทุน, หรือรหัสผังบัญชี..."
+              aria-label="ค้นหางวด เลขที่เบิกจ่าย กองทุน หรือรหัสผังบัญชี"
+              placeholder="ค้นหางวด / เลขที่เบิกจ่าย / กองทุน / รหัสผังบัญชี"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="smt-search-input"
             />
-
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as any)}
-              className="smt-filter-select"
-            >
+            <select aria-label="สถานะการกระทบยอด" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)}>
               <option value="all">สถานะทั้งหมด</option>
-              <option value="unimported">⚠️ ยังไม่พบ Statement ({data?.unimported_count || 0})</option>
-              <option value="stm_imported">📄 มีไฟล์ STM รอตัดหนี้ ({data?.imported_count || 0})</option>
-              <option value="settled">✅ ตัดหนี้แล้ว ({data?.settled_count || 0})</option>
+              <option value="unimported">ยังไม่มี Statement ({data?.unimported_count || 0})</option>
+              <option value="stm_imported">มี STM รอตัดหนี้ ({data?.imported_count || 0})</option>
+              <option value="settled">ตัดหนี้แล้ว ({data?.settled_count || 0})</option>
             </select>
-
-            <select
-              value={mophFilter}
-              onChange={(e) => setMophFilter(e.target.value)}
-              className="smt-filter-select"
-            >
+            <select aria-label="หมวดผังบัญชี" value={mophFilter} onChange={(e) => setMophFilter(e.target.value)}>
               <option value="all">ผังบัญชีทุกหมวด</option>
               <option value="1">หมวด 1 (ลูกหนี้ 1102...)</option>
               <option value="4">หมวด 4 (รายได้ 4301...)</option>
@@ -687,7 +579,7 @@ export const SmtBudgetReconcilePage: React.FC<{
           ) : totalItems === 0 ? (
             <div className="smt-empty">
               {data?.total_records === 0
-                ? 'ยังไม่มีข้อมูลการโอนเงินในระบบ กรุณากดปุ่ม "⚡ ดึงข้อมูล Auto จาก SMT สปสช."'
+                ? 'ยังไม่มีข้อมูลการโอนเงินในระบบ กดปุ่ม "ดึงข้อมูลจาก SMT"'
                 : 'ไม่พบรายการที่ตรงกับเงื่อนไขการค้นหา'}
             </div>
           ) : (
@@ -732,18 +624,18 @@ export const SmtBudgetReconcilePage: React.FC<{
                               <span className="moph-id">{b.moph_summary}</span>
                             </td>
                             <td className="text-right">{formatMoney(b.total_amount)}</td>
-                            <td className="text-right text-amber">{b.total_wait > 0 ? formatMoney(b.total_wait) : '-'}</td>
-                            <td className="text-right text-red">{b.total_debt > 0 ? formatMoney(b.total_debt) : '-'}</td>
-                            <td className="text-right font-bold text-green">{formatMoney(b.total_net)}</td>
+                            <td className="text-right">{b.total_wait > 0 ? formatMoney(b.total_wait) : '-'}</td>
+                            <td className="text-right">{b.total_debt > 0 ? formatMoney(b.total_debt) : '-'}</td>
+                            <td className="text-right font-bold">{formatMoney(b.total_net)}</td>
                             <td>
                               {b.reconcile_status === 'settled' && (
-                                <span className="status-badge settled">✅ ตัดหนี้ครบ</span>
+                                <span className="wp-pill is-success">ตัดหนี้ครบ</span>
                               )}
                               {b.reconcile_status === 'stm_imported' && (
-                                <span className="status-badge imported">📄 มี STM ครบ</span>
+                                <span className="wp-pill is-info">มี STM ครบ</span>
                               )}
                               {b.reconcile_status === 'unimported' && (
-                                <span className="status-badge missing">⚠️ รอ STM</span>
+                                <span className="wp-pill is-warning">รอ STM</span>
                               )}
                             </td>
                             <td className="text-center">
@@ -751,8 +643,7 @@ export const SmtBudgetReconcilePage: React.FC<{
                                 {onUseForSettlement && (
                                   <button
                                     type="button"
-                                    className="smt-expand-btn"
-                                    style={{ background: '#eff6ff', borderColor: '#93c5fd', color: '#1d4ed8', fontWeight: 600 }}
+                                    className="wp-button is-small"
                                     onClick={() => {
                                       const firstMatched = b.items.find((it) => it.matched_statement_file)?.matched_statement_file || null;
                                       onUseForSettlement({
@@ -767,16 +658,18 @@ export const SmtBudgetReconcilePage: React.FC<{
                                     }}
                                     title="ดึงวันที่โอน เลขงวด และยอดโอนไปกรอกในใบสำคัญตัดลูกหนี้ STM"
                                   >
-                                    📝 นำไปกรอกใบสำคัญ
+                                    นำไปกรอกใบสำคัญ
                                   </button>
                                 )}
                                 <button
                                   type="button"
-                                  className="smt-expand-btn"
+                                  className="wp-button is-small"
+                                  aria-expanded={isExpanded}
+                                  aria-label={`รายการย่อยของงวด ${b.batch_no}`}
                                   onClick={() => toggleExpandBatch(b.batchKey)}
                                   title="คลิกเพื่อดูรายการย่อยตามกองทุน/ผังบัญชี"
                                 >
-                                  {isExpanded ? '▲ ซ่อน' : `▼ ดูย่อย (${b.items.length})`}
+                                  {isExpanded ? 'ซ่อน' : `ดูย่อย (${b.items.length})`}
                                 </button>
                               </div>
                             </td>
@@ -808,19 +701,19 @@ export const SmtBudgetReconcilePage: React.FC<{
                                         <td>{sub.efund_desc || sub.fund_descr || '-'}</td>
                                         <td>
                                           {sub.moph_id ? (
-                                            <span className={`moph-id ${sub.moph_id.startsWith('1') ? 'text-sky-700' : 'text-emerald-700'}`}>
+                                            <span className="moph-id">
                                               {sub.moph_id} - {sub.moph_desc}
                                             </span>
                                           ) : '-'}
                                         </td>
                                         <td className="text-right">{formatMoney(sub.amount)}</td>
-                                        <td className="text-right text-amber">{sub.wait_amount > 0 ? formatMoney(sub.wait_amount) : '-'}</td>
-                                        <td className="text-right text-red">{sub.debt_amount > 0 ? formatMoney(sub.debt_amount) : '-'}</td>
-                                        <td className="text-right font-bold text-green">{formatMoney(sub.net_total)}</td>
+                                        <td className="text-right">{sub.wait_amount > 0 ? formatMoney(sub.wait_amount) : '-'}</td>
+                                        <td className="text-right">{sub.debt_amount > 0 ? formatMoney(sub.debt_amount) : '-'}</td>
+                                        <td className="text-right font-bold">{formatMoney(sub.net_total)}</td>
                                         <td>
-                                          {sub.reconcile_status === 'settled' && <span className="status-badge settled">ตัดหนี้แล้ว</span>}
-                                          {sub.reconcile_status === 'stm_imported' && <span className="status-badge imported">มี STM</span>}
-                                          {sub.reconcile_status === 'unimported' && <span className="status-badge missing">รอ STM</span>}
+                                          {sub.reconcile_status === 'settled' && <span className="wp-pill is-success">ตัดหนี้แล้ว</span>}
+                                          {sub.reconcile_status === 'stm_imported' && <span className="wp-pill is-info">มี STM</span>}
+                                          {sub.reconcile_status === 'unimported' && <span className="wp-pill is-warning">รอ STM</span>}
                                         </td>
                                       </tr>
                                     ))}
@@ -870,7 +763,7 @@ export const SmtBudgetReconcilePage: React.FC<{
                           </td>
                           <td>
                             {t.moph_id ? (
-                              <div className={`moph-pill ${t.moph_id.startsWith('1') ? 'acc-1' : 'acc-4'}`}>
+                              <div className="moph-pill">
                                 <span className="moph-id">{t.moph_id}</span>
                                 <span className="moph-desc">{t.moph_desc}</span>
                               </div>
@@ -879,21 +772,21 @@ export const SmtBudgetReconcilePage: React.FC<{
                             )}
                           </td>
                           <td className="text-right">{formatMoney(t.amount)}</td>
-                          <td className="text-right text-amber">{t.wait_amount > 0 ? formatMoney(t.wait_amount) : '-'}</td>
-                          <td className="text-right text-red">{t.debt_amount > 0 ? formatMoney(t.debt_amount) : '-'}</td>
-                          <td className="text-right font-bold text-green">{formatMoney(t.net_total)}</td>
+                          <td className="text-right">{t.wait_amount > 0 ? formatMoney(t.wait_amount) : '-'}</td>
+                          <td className="text-right">{t.debt_amount > 0 ? formatMoney(t.debt_amount) : '-'}</td>
+                          <td className="text-right font-bold">{formatMoney(t.net_total)}</td>
                           <td><small>{t.bank_name || '-'}</small></td>
                           <td>
                             {t.reconcile_status === 'settled' && (
-                              <span className="status-badge settled">✅ ตัดหนี้แล้ว</span>
+                              <span className="wp-pill is-success">ตัดหนี้แล้ว</span>
                             )}
                             {t.reconcile_status === 'stm_imported' && (
-                              <span className="status-badge imported" title={t.matched_statement_file || ''}>
-                                📄 พบ STM แล้ว
+                              <span className="wp-pill is-info" title={t.matched_statement_file || ''}>
+                                พบ STM แล้ว
                               </span>
                             )}
                             {t.reconcile_status === 'unimported' && (
-                              <span className="status-badge missing">⚠️ รอ Statement</span>
+                              <span className="wp-pill is-warning">รอ Statement</span>
                             )}
                           </td>
                         </tr>
@@ -933,22 +826,22 @@ export const SmtBudgetReconcilePage: React.FC<{
                     <>
                       <button
                         type="button"
-                        className="smt-page-btn"
+                        className="wp-button is-small"
                         onClick={() => setPage(p => Math.max(1, p - 1))}
                         disabled={page <= 1}
                       >
-                        ◀ ก่อนหน้า
+                        ก่อนหน้า
                       </button>
                       <span>
                         หน้า <strong>{page}</strong> / {totalPages}
                       </span>
                       <button
                         type="button"
-                        className="smt-page-btn"
+                        className="wp-button is-small"
                         onClick={() => setPage(p => Math.min(totalPages, p + 1))}
                         disabled={page >= totalPages}
                       >
-                        ถัดไป ▶
+                        ถัดไป
                       </button>
                     </>
                   )}
@@ -963,7 +856,7 @@ export const SmtBudgetReconcilePage: React.FC<{
       {activeTab === 'moph' && (
         <div className="smt-tab-content">
           <div className="smt-accounting-guide">
-            <h3>📑 สรุปการลงบัญชีตามผังมาตรฐาน สป.สธ. สำหรับงบประมาณปี {selectedYear}</h3>
+            <h3>สรุปการลงบัญชีตามผังมาตรฐาน สป.สธ. สำหรับงบประมาณปี {selectedYear}</h3>
             <p>
               รหัสขึ้นต้นด้วย <strong>หมวด 1</strong> คือสินทรัพย์/ลูกหนี้ (Accounts Receivable) และ{' '}
               <strong>หมวด 4</strong> คือรายได้ (Revenues) สามารถนำยอดรวมด้านล่างไปประกอบการทำใบสำคัญรายวันทั่วไป (JV)
@@ -993,18 +886,18 @@ export const SmtBudgetReconcilePage: React.FC<{
                     <td>{m.moph_desc || 'ไม่ระบุคำอธิบาย'}</td>
                     <td>
                       {m.account_type === 'receivable_1' ? (
-                        <span className="moph-type-tag type-1">หมวด 1 (ลูกหนี้)</span>
+                        <span className="wp-pill">หมวด 1 (ลูกหนี้)</span>
                       ) : m.account_type === 'revenue_4' ? (
-                        <span className="moph-type-tag type-4">หมวด 4 (รายได้)</span>
+                        <span className="wp-pill">หมวด 4 (รายได้)</span>
                       ) : (
-                        <span className="moph-type-tag type-other">อื่นๆ</span>
+                        <span className="wp-pill">อื่นๆ</span>
                       )}
                     </td>
                     <td className="text-center">{m.record_count}</td>
                     <td className="text-right">{formatMoney(m.sum_amount)}</td>
-                    <td className="text-right text-amber">{m.sum_wait > 0 ? formatMoney(m.sum_wait) : '-'}</td>
-                    <td className="text-right text-red">{m.sum_debt > 0 ? formatMoney(m.sum_debt) : '-'}</td>
-                    <td className="text-right font-bold text-green">{formatMoney(m.sum_net_total)}</td>
+                    <td className="text-right">{m.sum_wait > 0 ? formatMoney(m.sum_wait) : '-'}</td>
+                    <td className="text-right">{m.sum_debt > 0 ? formatMoney(m.sum_debt) : '-'}</td>
+                    <td className="text-right font-bold">{formatMoney(m.sum_net_total)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1013,9 +906,9 @@ export const SmtBudgetReconcilePage: React.FC<{
                   <td colSpan={3}><strong>รวมทั้งสิ้น</strong></td>
                   <td className="text-center"><strong>{data?.total_records}</strong></td>
                   <td className="text-right"><strong>{formatMoney(data?.total_amount || 0)}</strong></td>
-                  <td className="text-right text-amber"><strong>{formatMoney(data?.total_wait || 0)}</strong></td>
-                  <td className="text-right text-red"><strong>{formatMoney(data?.total_debt || 0)}</strong></td>
-                  <td className="text-right font-bold text-green"><strong>{formatMoney(data?.total_net || 0)}</strong></td>
+                  <td className="text-right"><strong>{formatMoney(data?.total_wait || 0)}</strong></td>
+                  <td className="text-right"><strong>{formatMoney(data?.total_debt || 0)}</strong></td>
+                  <td className="text-right font-bold"><strong>{formatMoney(data?.total_net || 0)}</strong></td>
                 </tr>
               </tfoot>
             </table>
@@ -1027,7 +920,7 @@ export const SmtBudgetReconcilePage: React.FC<{
       {activeTab === 'alerts' && (
         <div className="smt-tab-content">
           <div className="smt-alerts-intro">
-            <h3>🔔 งวด/เลขที่เบิกจ่าย ที่โอนเงินแล้วแต่ยังไม่ได้นำเข้า Statement ({data?.unimported_alerts.length || 0} งวด)</h3>
+            <h3>งวด/เลขที่เบิกจ่าย ที่โอนเงินแล้วแต่ยังไม่ได้นำเข้า Statement ({data?.unimported_alerts.length || 0} งวด)</h3>
             <p>
               รายการเหล่านี้มียอดเงินโอนเข้าบัญชีธนาคารของโรงพยาบาลจริงจากระบบ SMT แล้ว
               แต่ระบบยังไม่พบไฟล์ Statement รายเคส กรุณาดาวน์โหลดไฟล์ STM จากโปรแกรม e-Claim / NHSO แล้วนำเข้าที่หน้า{' '}
@@ -1057,15 +950,15 @@ export const SmtBudgetReconcilePage: React.FC<{
                     <td>{a.run_date}</td>
                     <td><span className="badge-code">{a.batch_no}</span></td>
                     <td>
-                      <strong className="text-red">{a.ref_doc_no}</strong>
+                      <strong>{a.ref_doc_no}</strong>
                     </td>
                     <td>{a.fund_name}</td>
                     <td>
                       <small>{a.moph_id} {a.moph_desc}</small>
                     </td>
-                    <td className="text-right font-bold text-green">{formatMoney(a.net_total)}</td>
-                    <td className="text-right text-amber">{a.wait_amount > 0 ? formatMoney(a.wait_amount) : '-'}</td>
-                    <td className="text-right text-red">{a.debt_amount > 0 ? formatMoney(a.debt_amount) : '-'}</td>
+                    <td className="text-right font-bold">{formatMoney(a.net_total)}</td>
+                    <td className="text-right">{a.wait_amount > 0 ? formatMoney(a.wait_amount) : '-'}</td>
+                    <td className="text-right">{a.debt_amount > 0 ? formatMoney(a.debt_amount) : '-'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1075,65 +968,65 @@ export const SmtBudgetReconcilePage: React.FC<{
       )}
 
       {smtModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
-          <div style={{ background: '#fff', borderRadius: 12, width: '100%', maxWidth: 960, maxHeight: '92vh', overflowY: 'auto', padding: 20, boxShadow: '0 20px 50px rgba(0,0,0,0.25)' }}>
+        <ModalDialog className="smt-dialog" labelledBy="smt-auto-title" closeOnBackdrop={false} onClose={() => void closeSmtAutoModal()}>
+          <div className="smt-dialog-box">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h3 style={{ margin: 0 }}>🤖 Auto Download รายตัวจาก SMT สปสช. (ThaID) — ปีงบ {selectedYear}</h3>
-              <button type="button" className="smt-btn-export" onClick={() => void closeSmtAutoModal()}>✕ ปิด</button>
+              <h2 id="smt-auto-title">ดาวน์โหลดรายตัวจาก SMT ผ่าน ThaID ปีงบ {selectedYear}</h2>
+              <button type="button" className="wp-button" onClick={() => void closeSmtAutoModal()}>ปิด</button>
             </div>
 
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
-              <span className="status-tag imported">
-                สถานะ: {smtSession?.phase === 'ready' ? '✅ ยืนยัน ThaID สำเร็จ พร้อมดาวน์โหลด' : smtSession?.phase === 'downloading' ? '⏳ กำลังดาวน์โหลดและนำเข้า...' : smtSession?.phase === 'done' ? '🎉 เสร็จสิ้น' : '🔐 รอยืนยันตัวตน ThaID'}
+              <span className="wp-pill is-info">
+                สถานะ: {smtSession?.phase === 'ready' ? 'ยืนยัน ThaID สำเร็จ พร้อมดาวน์โหลด' : smtSession?.phase === 'downloading' ? 'กำลังดาวน์โหลดและนำเข้า...' : smtSession?.phase === 'done' ? 'เสร็จสิ้น' : 'รอยืนยันตัวตน ThaID'}
               </span>
               {smtSession?.progress && smtSession.progress.totalBatches > 0 && (
-                <span className="status-tag missing">
+                <span className="wp-pill">
                   งวด: {smtSession.progress.processedBatches}/{smtSession.progress.totalBatches} | ไฟล์: {smtSession.progress.downloadedFiles} | นำเข้า: {smtSession.progress.importedRows.toLocaleString()} รายการ
                 </span>
               )}
               <button
                 type="button"
-                className="smt-btn-sync"
+                className="wp-button is-primary"
                 disabled={smtBusy || (smtSession?.phase !== 'ready' && smtSession?.phase !== 'done')}
                 onClick={() => void handleStartSmtDownload()}
               >
-                {smtSession?.phase === 'downloading' ? '⏳ กำลังดาวน์โหลด...' : `🚀 เริ่มดาวน์โหลด & นำเข้างวดที่รอ STM (${data?.unimported_count || 0})`}
+                {smtSession?.phase === 'downloading' ? 'กำลังดาวน์โหลด...' : `เริ่มดาวน์โหลด & นำเข้างวดที่รอ STM (${data?.unimported_count || 0})`}
               </button>
             </div>
 
             {smtSession?.error && (
-              <div className="smt-alert-box error" style={{ marginBottom: 10 }}>⚠️ {smtSession.error}</div>
+              <Notice tone="danger" title={smtSession.error} />
             )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 12 }}>
+            <div className="smt-dialog-cols">
               <div style={{ border: '1px solid #cbd5e1', borderRadius: 8, overflow: 'hidden', background: '#0f172a', minHeight: 320, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 {smtSession?.screenshotBase64 ? (
                   <img
                     src={`data:image/png;base64,${smtSession.screenshotBase64}`}
-                    alt="SMT Browser Preview"
+                    alt="ภาพหน้าเว็บ SMT ที่กำลังเปิดอยู่"
                     onClick={handleSmtPreviewClick}
                     style={{ width: '100%', height: 'auto', cursor: 'pointer', display: 'block' }}
                     title="คลิกบนหน้าจอเพื่อกดปุ่มในหน้าเว็บ SMT"
                   />
                 ) : (
-                  <span style={{ color: '#94a3b8' }}>กำลังเปิดหน้าต่าง SMT...</span>
+                  <span style={{ color: '#cbd5e1' }}>กำลังเปิดหน้าต่าง SMT...</span>
                 )}
               </div>
               <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 10, background: '#f8fafc', maxHeight: 420, overflowY: 'auto', fontSize: 12 }}>
                 <strong style={{ display: 'block', marginBottom: 6 }}>บันทึกการทำงาน:</strong>
                 {(!smtSession?.logs || smtSession.logs.length === 0) ? (
-                  <div style={{ color: '#64748b' }}>สแกน QR Code ThaID หรือกดปุ่มเข้าสู่ระบบบนภาพด้านซ้าย</div>
+                  <div style={{ color: 'var(--text-muted)' }}>สแกน QR Code ThaID หรือกดปุ่มเข้าสู่ระบบบนภาพด้านซ้าย</div>
                 ) : (
                   smtSession.logs.map((l, idx) => (
                     <div key={idx} style={{ marginBottom: 4, color: l.level === 'error' ? '#b91c1c' : l.level === 'success' ? '#15803d' : l.level === 'warn' ? '#b45309' : '#334155' }}>
-                      <span style={{ color: '#94a3b8' }}>[{l.time}]</span> {l.text}
+                      <span style={{ color: 'var(--text-muted)' }}>[{l.time}]</span> {l.text}
                     </div>
                   ))
                 )}
               </div>
             </div>
           </div>
-        </div>
+        </ModalDialog>
       )}
     </div>
   );

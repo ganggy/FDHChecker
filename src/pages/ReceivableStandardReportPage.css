@@ -2,328 +2,45 @@
    Receivable Standard Report Page Styling (รายงานลูกหนี้ 5 รูปแบบมาตรฐาน)
    ========================================================================= */
 
-.rec-std-page {
-  padding: 1.5rem;
-  max-width: 1750px;
-  margin: 0 auto;
-  font-family: 'Sarabun', 'Prompt', system-ui, -apple-system, sans-serif;
-  color: #1e293b;
-  min-height: 100vh;
-}
-
-/* Hero Header Card */
-.rec-std-hero {
-  background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 50%, #2563eb 100%);
-  color: #ffffff;
-  border-radius: 14px;
-  padding: 1.5rem 2rem;
-  margin-bottom: 1.5rem;
-  box-shadow: 0 8px 24px rgba(30, 58, 138, 0.2);
-  display: flex;
-  justify-content: space-between;
+.rec-std-kinds {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  flex-wrap: wrap;
-  gap: 1.25rem;
-}
-
-.rec-std-hero__left {
-  max-width: 850px;
-}
-
-.rec-std-hero__badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  background: rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(4px);
-  padding: 0.25rem 0.75rem;
-  border-radius: 9999px;
-  font-size: 0.8rem;
-  font-weight: 600;
-  margin-bottom: 0.6rem;
-  letter-spacing: 0.02em;
-}
-
-.rec-std-hero h1 {
-  margin: 0 0 0.4rem 0;
-  font-size: 1.5rem;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.rec-std-hero p {
-  margin: 0;
-  font-size: 0.92rem;
-  opacity: 0.92;
-  line-height: 1.5;
-}
-
-.rec-std-hero__actions {
-  display: flex;
-  gap: 0.65rem;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.rec-std-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.6rem 1.15rem;
-  border-radius: 8px;
-  font-size: 0.88rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  border: none;
-  text-decoration: none;
-}
-
-.rec-std-btn--back {
-  background: rgba(255, 255, 255, 0.15);
-  color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-}
-.rec-std-btn--back:hover {
-  background: rgba(255, 255, 255, 0.25);
-}
-
-.rec-std-btn--print {
-  background: #ffffff;
-  color: #1e40af;
-  font-weight: 700;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
-}
-.rec-std-btn--print:hover {
-  background: #eff6ff;
-  transform: translateY(-1px);
-}
-
-.rec-std-btn--excel {
-  background: #059669;
-  color: #ffffff;
-  font-weight: 700;
-}
-.rec-std-btn--excel:hover {
-  background: #047857;
-}
-
-.rec-std-btn--secondary {
-  background: #f1f5f9;
-  color: #334155;
-  border: 1px solid #cbd5e1;
-}
-.rec-std-btn--secondary:hover {
-  background: #e2e8f0;
-}
-
-/* Tabs Bar */
-.rec-std-tabs {
-  display: flex;
-  gap: 0.5rem;
-  background: #ffffff;
-  padding: 0.5rem;
-  border-radius: 12px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-  margin-bottom: 1.25rem;
-  border: 1px solid #e2e8f0;
-  overflow-x: auto;
-}
-
-.rec-std-tab {
-  flex: 1;
-  min-width: 200px;
-  padding: 0.75rem 1rem;
-  border: none;
-  background: transparent;
-  color: #64748b;
-  font-size: 0.92rem;
-  font-weight: 600;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.2s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.rec-std-tab:hover {
-  background: #f8fafc;
-  color: #1e293b;
-}
-
-.rec-std-tab.is-active {
-  background: #1e40af;
-  color: #ffffff;
-  box-shadow: 0 4px 12px rgba(30, 64, 175, 0.25);
-}
-
-/* Grouped OPD / IPD Tabs */
-.rec-std-tabs-grouped {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  background: #ffffff;
-  padding: 0.85rem;
-  border-radius: 12px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-  margin-bottom: 1.25rem;
-  border: 1px solid #e2e8f0;
-}
-
-.rec-std-tab-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
-
-.rec-std-tab-row__label {
-  min-width: 155px;
-  padding: 0.55rem 0.85rem;
-  border-radius: 8px;
-  font-size: 0.88rem;
-  font-weight: 700;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.rec-std-tab-row__label.is-opd {
-  background: #eff6ff;
-  color: #1d4ed8;
-  border: 1px solid #bfdbfe;
-}
-
-.rec-std-tab-row__label.is-ipd {
-  background: #f5f3ff;
-  color: #6d28d9;
-  border: 1px solid #ddd6fe;
-}
-
-.rec-std-tab-row__buttons {
-  display: flex;
-  flex: 1;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.rec-std-tab-row__buttons .rec-std-tab {
-  min-width: 180px;
-  padding: 0.62rem 0.9rem;
-  font-size: 0.88rem;
-  border: 1px solid #e2e8f0;
-}
-
-.rec-std-tab-row__buttons .rec-std-tab.is-active {
-  border-color: #1e40af;
-}
-
-@media (max-width: 768px) {
-  .rec-std-tab-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .rec-std-tab-row__label {
-    min-width: 0;
-  }
-  .rec-std-tab-row__buttons .rec-std-tab {
-    min-width: 0;
-    flex: 1 1 calc(50% - 0.5rem);
-  }
-}
-
-/* Controls & Filter Panel */
-.rec-std-filters {
-  background: #ffffff;
-  border-radius: 12px;
-  padding: 1.25rem 1.5rem;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-  border: 1px solid #e2e8f0;
-  margin-bottom: 1.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.rec-std-filters__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 1rem;
-}
-
-.rec-std-filter-item {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.rec-std-filter-item label {
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: #475569;
-  white-space: nowrap;
-}
-
-.rec-std-filter-item input,
-.rec-std-filter-item select {
-  padding: 0.45rem 0.75rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  font-size: 0.9rem;
-  outline: none;
-  background-color: #ffffff;
-  color: #1e293b;
-}
-
-.rec-std-filter-item input:focus,
-.rec-std-filter-item select:focus {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+  gap: 8px 14px;
+  padding: 0 16px 14px;
 }
 
 .rec-std-presets {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  flex-wrap: wrap;
+  padding: 0 16px;
 }
 
-.rec-std-preset-btn {
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
-  color: #475569;
-  padding: 0.3rem 0.65rem;
-  border-radius: 6px;
-  font-size: 0.8rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s;
+.rec-std-kinds > span {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.rec-std-preset-btn:hover {
-  background: #e2e8f0;
-  color: #1e293b;
+@media (max-width: 760px) {
+  .rec-std-kinds {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rec-std-sheet-container {
+    padding: 14px;
+  }
 }
 
-.rec-std-search-box {
-  flex: 1;
-  min-width: 250px;
+.rec-std-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  color: var(--text-primary);
 }
 
-.rec-std-search-box input {
-  width: 100%;
-  padding: 0.45rem 0.85rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  font-size: 0.9rem;
-}
-
+/* Hero Header Card */
+/* Tabs Bar */
+/* Grouped OPD / IPD Tabs */
+/* Controls & Filter Panel */
 /* Paper Container for Screen and Print */
 .rec-std-sheet-container {
   background: #ffffff;
@@ -393,6 +110,8 @@
 }
 
 /* Document Table Styling */
+/* Vertical Headers for 12/13 Subcategories */
+/* Pagination Bar */
 .rec-std-table {
   width: 100%;
   border-collapse: collapse;
@@ -427,7 +146,6 @@
   border-bottom: 2px solid #000000;
 }
 
-/* Vertical Headers for 12/13 Subcategories */
 .rec-std-table th.vertical-header {
   height: 165px;
   width: 32px;
@@ -453,7 +171,6 @@
   letter-spacing: -0.01em;
 }
 
-/* Pagination Bar */
 .rec-std-pagination {
   display: flex;
   align-items: center;
@@ -462,7 +179,7 @@
   padding-top: 0.75rem;
   border-top: 1px solid #e2e8f0;
   font-size: 0.88rem;
-  color: #64748b;
+  color: var(--text-secondary);
   flex-wrap: wrap;
   gap: 0.75rem;
 }
@@ -532,7 +249,7 @@
 .rec-std-empty {
   text-align: center;
   padding: 3rem 1rem;
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 .rec-std-loading {

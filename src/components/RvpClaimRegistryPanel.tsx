@@ -1,3 +1,4 @@
+import { Metric, Metrics } from './ArPage';
 import { bangkokDate } from '../utils/dateUtils';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
@@ -272,55 +273,35 @@ export const RvpClaimRegistryPanel: React.FC<RvpClaimRegistryPanelProps> = ({
       >
         <div>
           <h2 className="settlement-card-title" style={{ marginBottom: '0.2rem' }}>
-            <span>🚑</span> ทะเบียนคุมคำขอเบิกค่ารักษาพยาบาล พ.ร.บ. (180 วัน &amp; ติดตามรับเงิน)
+            ทะเบียนคุมคำขอเบิกค่ารักษาพยาบาล พ.ร.บ. (180 วัน &amp; ติดตามรับเงิน)
           </h2>
-          <p style={{ margin: 0, fontSize: '0.84rem', color: '#64748b' }}>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
             ติดตามสถานะคำขอเบิก พ.ร.บ. รายบุคคล แจ้งเตือนครบกำหนด 180 วันหลังเกิดเหตุ พิมพ์ A4 / หนังสือมอบอำนาจ และส่งออก Excel แยกบริษัทประกัน
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <button
             type="button"
-            className="btn-secondary"
+            className="wp-button"
             onClick={handleExportExcel}
             disabled={claims.length === 0}
           >
-            📥 Export Excel ทะเบียนคุม พ.ร.บ.
+            Export Excel ทะเบียนคุม พ.ร.บ.
           </button>
-          <button type="button" className="btn-primary" onClick={onNavigateToSettle}>
-            💳 ไปหน้าตัดลูกหนี้ พ.ร.บ. / สร้างใบเบิกใหม่
+          <button type="button" className="wp-button" onClick={onNavigateToSettle}>
+            ไปหน้าตัดลูกหนี้ พ.ร.บ. / สร้างใบเบิกใหม่
           </button>
         </div>
       </div>
 
       {/* KPI Cards */}
-      <div className="rvp-kpi-grid">
-        <div className="rvp-kpi-card">
-          <span className="rvp-kpi-label">คำขอเบิกทั้งหมด</span>
-          <strong>{kpi.totalCount.toLocaleString('th-TH')} ราย</strong>
-          <small>ยอดขอเบิกรวม {formatCurrency(kpi.totalRequested)} ฿</small>
-        </div>
-        <div className="rvp-kpi-card is-draft">
-          <span className="rvp-kpi-label">ฉบับร่าง (รอส่งเบิก)</span>
-          <strong>{kpi.draftCount.toLocaleString('th-TH')} ราย</strong>
-          <small>รอตรวจสอบเอกสาร/ส่ง e-Claim</small>
-        </div>
-        <div className="rvp-kpi-card is-submitted">
-          <span className="rvp-kpi-label">ส่งเบิกแล้ว (รอรับเงิน)</span>
-          <strong>{kpi.submittedCount.toLocaleString('th-TH')} ราย</strong>
-          <small>มูลค่ารอโอน {formatCurrency(kpi.submittedAmount)} ฿</small>
-        </div>
-        <div className="rvp-kpi-card is-settled">
-          <span className="rvp-kpi-label">ตัดลูกหนี้แล้ว (ครบ/บางส่วน)</span>
-          <strong>{kpi.settledCount.toLocaleString('th-TH')} ราย</strong>
-          <small>รับตัดแล้ว {formatCurrency(kpi.settledAmount)} ฿</small>
-        </div>
-        <div className={`rvp-kpi-card ${kpi.nearDeadlineCount > 0 ? 'is-alert' : ''}`}>
-          <span className="rvp-kpi-label">ใกล้/เกินกำหนด 180 วัน</span>
-          <strong>{kpi.nearDeadlineCount.toLocaleString('th-TH')} ราย</strong>
-          <small>คงเหลือ ≤ 30 วันหลังวันเกิดเหตุ</small>
-        </div>
-      </div>
+      <Metrics>
+        <Metric label="คำขอเบิกทั้งหมด" value={kpi.totalCount.toLocaleString('th-TH')} unit="ราย" note={`ยอดขอเบิกรวม ${formatCurrency(kpi.totalRequested)} บาท`} />
+        <Metric label="ฉบับร่าง" value={kpi.draftCount.toLocaleString('th-TH')} unit="ราย" note="รอตรวจเอกสารและส่งเบิก" />
+        <Metric label="ส่งเบิกแล้ว รอรับเงิน" value={kpi.submittedCount.toLocaleString('th-TH')} unit="ราย" note={`มูลค่ารอโอน ${formatCurrency(kpi.submittedAmount)} บาท`} />
+        <Metric label="ตัดลูกหนี้แล้ว" value={kpi.settledCount.toLocaleString('th-TH')} unit="ราย" note={`รับตัดแล้ว ${formatCurrency(kpi.settledAmount)} บาท`} />
+        <Metric label="ใกล้หรือเกินกำหนด 180 วัน" value={kpi.nearDeadlineCount.toLocaleString('th-TH')} unit="ราย" tone={kpi.nearDeadlineCount > 0 ? 'warning' : 'neutral'} note="เหลือไม่เกิน 30 วันหลังวันเกิดเหตุ" />
+      </Metrics>
 
       {/* Filter Toolbar */}
       <div className="rvp-filter-bar">
@@ -358,11 +339,11 @@ export const RvpClaimRegistryPanel: React.FC<RvpClaimRegistryPanelProps> = ({
           />
         </label>
         <label style={{ flex: 1, minWidth: '220px' }}>
-          <span>ค้นหา (เลขเอกสาร / HN / VN / ชื่อ / ทะเบียนรถ / บริษัทประกัน / เลขเคลม)</span>
+          <span>ค้นหา</span>
           <input
             type="text"
             className="settlement-input"
-            placeholder="พิมพ์คำค้นหา..."
+            placeholder="เลขเอกสาร / HN / VN / ชื่อ / ทะเบียนรถ / บริษัทประกัน / เลขเคลม"
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             onKeyDown={(e) => {
@@ -372,12 +353,12 @@ export const RvpClaimRegistryPanel: React.FC<RvpClaimRegistryPanelProps> = ({
         </label>
         <button
           type="button"
-          className="btn-primary"
+          className="wp-button is-primary"
           onClick={() => void loadClaims()}
           disabled={loading}
           style={{ alignSelf: 'flex-end' }}
         >
-          {loading ? '⏳ กำลังโหลด...' : '🔍 ค้นหา / รีเฟรช'}
+          {loading ? 'กำลังโหลด...' : 'ค้นหา / รีเฟรช'}
         </button>
       </div>
 
@@ -400,9 +381,9 @@ export const RvpClaimRegistryPanel: React.FC<RvpClaimRegistryPanelProps> = ({
           <tbody>
             {claims.length === 0 ? (
               <tr>
-                <td colSpan={9} style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                <td colSpan={9} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
                   {loading
-                    ? '⏳ กำลังโหลดรายการคำขอเบิก พ.ร.บ....'
+                    ? 'กำลังโหลดรายการคำขอเบิก พ.ร.บ....'
                     : 'ยังไม่มีรายการคำขอเบิก พ.ร.บ. ตามเงื่อนไขที่เลือก (สามารถสร้างได้จากแท็บ "ตัดลูกหนี้กองทุนอื่น" -> เลือกกองทุน พ.ร.บ. รถ)'}
                 </td>
               </tr>
@@ -434,11 +415,11 @@ export const RvpClaimRegistryPanel: React.FC<RvpClaimRegistryPanelProps> = ({
                   <tr key={c.id}>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       <strong>{c.claim_doc_no}</strong>
-                      <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                         {BENEFIT_SHORT[c.claim_benefit_type] || c.claim_benefit_type}
                       </div>
                       {c.rvp_claim_ref && (
-                        <div style={{ fontSize: '0.72rem', color: '#0369a1' }}>
+                        <div style={{ fontSize: 12, color: '#0369a1' }}>
                           Ref: {c.rvp_claim_ref}
                         </div>
                       )}
@@ -452,16 +433,16 @@ export const RvpClaimRegistryPanel: React.FC<RvpClaimRegistryPanelProps> = ({
                       <div>
                         <strong>{c.patient_name}</strong>
                       </div>
-                      <div style={{ fontSize: '0.74rem', color: '#475569' }}>
+                      <div style={{ fontSize: 12, color: '#475569' }}>
                         HN {c.hn} • {c.patient_type}{' '}
                         {c.patient_type === 'IPD' ? `AN ${c.an}` : `VN ${c.vn}`}
                       </div>
-                      <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                         รับบริการ: {c.vstdate || '-'}
                       </div>
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
-                      <div style={{ fontSize: '0.78rem' }}>
+                      <div style={{ fontSize: 13 }}>
                         เกิดเหตุ: {c.accident_date || c.vstdate || '-'}
                       </div>
                       {dl && isPendingClaim && (
@@ -469,17 +450,17 @@ export const RvpClaimRegistryPanel: React.FC<RvpClaimRegistryPanelProps> = ({
                       )}
                     </td>
                     <td>
-                      <div style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                      <div style={{ fontSize: 13, fontWeight: 600 }}>
                         {c.insurance_company || '-'}
                       </div>
-                      <div style={{ fontSize: '0.73rem', color: '#475569' }}>
+                      <div style={{ fontSize: 12, color: '#475569' }}>
                         กรมธรรม์: {c.policy_no || '-'} | รถ: {c.vehicle_plate || '-'}
                       </div>
                     </td>
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <strong>{formatCurrency(c.requested_amount)} ฿</strong>
                       {c.approved_amount !== null && (
-                        <div style={{ fontSize: '0.72rem', color: '#15803d' }}>
+                        <div style={{ fontSize: 12, color: '#15803d' }}>
                           อนุมัติ: {formatCurrency(c.approved_amount)} ฿
                         </div>
                       )}
@@ -493,7 +474,7 @@ export const RvpClaimRegistryPanel: React.FC<RvpClaimRegistryPanelProps> = ({
                         {formatCurrency(c.settled_amount)} ฿
                       </strong>
                       {c.settlement_no && (
-                        <div style={{ fontSize: '0.72rem', color: '#0369a1' }}>
+                        <div style={{ fontSize: 12, color: '#0369a1' }}>
                           {c.settlement_no}
                         </div>
                       )}
@@ -506,8 +487,7 @@ export const RvpClaimRegistryPanel: React.FC<RvpClaimRegistryPanelProps> = ({
                         }`}
                         onClick={() => handleOpenDocs(c)}
                       >
-                        <span>{isDocsComplete ? '✅' : '📁'}</span>
-                        <span>
+                                                <span>
                           {requiredDocCodes.length > 0
                             ? `${doneReq}/${requiredDocCodes.length} (${c.doc_count || 0})`
                             : `${c.doc_count || 0} ไฟล์`}
@@ -518,8 +498,7 @@ export const RvpClaimRegistryPanel: React.FC<RvpClaimRegistryPanelProps> = ({
                       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                         <button
                           type="button"
-                          className="btn-secondary"
-                          style={{ fontSize: '0.74rem', padding: '4px 8px' }}
+                          className="wp-button is-small"
                           onClick={() =>
                             setEditTarget({
                               patient_type: c.patient_type,
@@ -530,16 +509,15 @@ export const RvpClaimRegistryPanel: React.FC<RvpClaimRegistryPanelProps> = ({
                             })
                           }
                         >
-                          📋 ฟอร์ม/พิมพ์ A4
+                          ฟอร์ม/พิมพ์ A4
                         </button>
                         {c.status !== 'SETTLED' && c.status !== 'CANCELLED' && (
                           <button
                             type="button"
-                            className="btn-secondary"
-                            style={{ fontSize: '0.74rem', padding: '4px 8px' }}
+                            className="wp-button is-small"
                             onClick={onNavigateToSettle}
                           >
-                            💳 ตัดหนี้
+                            ตัดหนี้
                           </button>
                         )}
                       </div>
@@ -569,7 +547,7 @@ export const RvpClaimRegistryPanel: React.FC<RvpClaimRegistryPanelProps> = ({
           setDocModalTarget({
             mode: 'VISIT',
             title: `${visit.patient_name} (${visit.patient_type} ${visit.patient_type === 'IPD' ? visit.an : visit.vn})`,
-            subtitle: `🚑 เอกสารประกอบคำขอเบิก พ.ร.บ. | HN ${visit.hn}`,
+            subtitle: `เอกสารประกอบคำขอเบิก พ.ร.บ. | HN ${visit.hn}`,
             fundKey: 'ACT_RVP',
             patientType: visit.patient_type,
             vn: visit.vn,

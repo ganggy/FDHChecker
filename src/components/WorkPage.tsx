@@ -52,14 +52,14 @@ export const Filters: React.FC<{ activeCount: number; children: React.ReactNode 
 
 export const CountTabs = <T extends string>({ label, items, value, onChange }: {
   label: string;
-  items: Array<{ key: T; label: string; count: number; tone?: Tone }>;
+  items: Array<{ key: T; label: string; count: number; tone?: Tone; note?: string }>;
   value: T;
   onChange: (key: T) => void;
 }) => (
   <div className="wp-tabs" role="group" aria-label={label}>
     {items.map((item) => (
       <button key={item.key} type="button" className={`is-${item.tone || 'neutral'}`} aria-pressed={value === item.key} onClick={() => onChange(item.key)}>
-        <span>{item.label}</span>
+        <span>{item.label}{item.note && <small>{item.note}</small>}</span>
         <strong>{item.count.toLocaleString()}</strong>
       </button>
     ))}

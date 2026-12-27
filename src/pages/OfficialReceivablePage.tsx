@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchAppSettings } from '../services/hosxpService';
+import { ArTabs, Metric, Metrics } from '../components/ArPage';
+import { Field } from '../components/WorkPage';
 import './OfficialReceivablePage.css';
 
 type Signer = {
@@ -268,6 +270,9 @@ export const OfficialReceivablePage = () => {
     settings?.hospital_name ||
     'โรงพยาบาล';
 
+  // ชื่อที่ตั้งค่าไว้มักมีคำว่าโรงพยาบาลอยู่แล้ว จึงเคยพิมพ์ซ้ำสองคำบนหัวแบบ
+  const hospitalLabel = currentHospName.startsWith('โรงพยาบาล') ? currentHospName : `โรงพยาบาล ${currentHospName}`;
+
   const periodName = useMemo(() => {
     const m = THAI_MONTHS.find(item => item.value === month);
     return `${m ? m.label.split(' - ')[0] : `เดือน ${month}`} ${yearBE}`;
@@ -281,7 +286,7 @@ export const OfficialReceivablePage = () => {
           <span>
             แสดง <strong>{pageSize === 0 ? totalItems : Math.min(page * pageSize, totalItems)}</strong> จากทั้งหมด <strong>{formatCount(totalItems)}</strong> รายการ
           </span>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#64748b' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-muted)' }}>
             แสดงหน้าละ:
             <select
               value={pageSize}
@@ -307,7 +312,7 @@ export const OfficialReceivablePage = () => {
               disabled={page <= 1}
               onClick={() => setPage(p => Math.max(1, p - 1))}
             >
-              ◀ ก่อนหน้า
+              ก่อนหน้า
             </button>
             <span style={{ fontWeight: 600, padding: '0 0.5rem' }}>หน้า {page} / {totalPages}</span>
             <button
@@ -316,7 +321,7 @@ export const OfficialReceivablePage = () => {
               disabled={page >= totalPages}
               onClick={() => setPage(p => Math.min(totalPages, p + 1))}
             >
-              ถัดไป ▶
+              ถัดไป
             </button>
           </div>
         )}
@@ -326,195 +331,85 @@ export const OfficialReceivablePage = () => {
 
   return (
     <div className="official-rec-page">
-      {/* Hero Header */}
-      <section className="official-rec-hero">
-        <div className="official-rec-hero__left">
-          <div className="official-rec-hero__badge">
-            <span>🏛️ Official Accounts Receivable & Claims Ledger</span>
+      <section className="wp-panel no-print">
+        <div className="ar-panel-head">
+          <div>
+            <h2>แบบลูกหนี้ราชการ 4 แบบ</h2>
+            <p>ทะเบียนคุมลูกหนี้ข้าราชการ อปท. และรัฐวิสาหกิจ กระทบยอด HOSxP, FDH, REP และ STM</p>
           </div>
-          <h1>ทะเบียนคุมและพิมพ์เอกสารหลักฐานลูกหนี้ (4 แบบมาตรฐาน)</h1>
-          <p>
-            แบบฟอร์มลูกหนี้ค่ารักษาพยาบาล สิทธิข้าราชการ/อปท./รัฐวิสาหกิจ ตามมาตรฐานกรมบัญชีกลางและกระทรวงสาธารณสุข
-            พร้อมกระทบยอด 3 ชั้น (<strong>HOSxP ➡️ FDH ➡️ REP ➡️ STM</strong>)
-          </p>
+          <div className="wp-actions">
+            <button type="button" className="wp-button" onClick={loadActiveData} disabled={loading}>{loading ? 'กำลังโหลด…' : 'โหลดใหม่'}</button>
+            <button type="button" className="wp-button" onClick={handleDownloadAllExcel}>Excel ทั้ง 4 แบบ</button>
+            <button type="button" className="wp-button" onClick={() => window.print()}>พิมพ์ A4</button>
+          </div>
         </div>
-
-        <div className="official-rec-hero__actions no-print">
-          <button
-            type="button"
-            className="official-rec-btn official-rec-btn--back"
-            onClick={() => window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'receivable' } }))}
-          >
-            ◀ กลับหน้าลูกหนี้สิทธิ์
-          </button>
-          <button
-            type="button"
-            className="official-rec-btn official-rec-btn--back"
-            onClick={() => window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'receivableStandardReport' } }))}
-            title="ไปที่รายงานลูกหนี้ 8 รูปแบบมาตรฐาน"
-          >
-            📑 รายงานลูกหนี้ 8 รูปแบบ
-          </button>
-          <button
-            type="button"
-            className="official-rec-btn official-rec-btn--refresh"
-            onClick={loadActiveData}
-            disabled={loading}
-          >
-            {loading ? '⏳ กำลังโหลด...' : '🔄 รีเฟรช'}
-          </button>
-          <button
-            type="button"
-            className="official-rec-btn official-rec-btn--excel"
-            onClick={handleDownloadAllExcel}
-          >
-            📥 ดาวน์โหลด Excel (4 Sheets)
-          </button>
-          <button
-            type="button"
-            className="official-rec-btn official-rec-btn--print"
-            onClick={() => window.print()}
-          >
-            🖨️ พิมพ์เอกสาร / A4
-          </button>
-        </div>
-      </section>
-
-      {/* Control Card */}
-      <section className="official-rec-controls-card no-print">
-        <div className="official-rec-filter-grid">
-          <div className="official-rec-field">
-            <label>📅 ประจำเดือน</label>
+        <div className="ar-fields">
+          <Field label="ประจำเดือน">
             <select value={month} onChange={(e) => setMonth(Number(e.target.value))}>
               {THAI_MONTHS.map(m => (
                 <option key={m.value} value={m.value}>{m.label}</option>
               ))}
             </select>
-          </div>
-
-          <div className="official-rec-field">
-            <label>ปีงบประมาณ (พ.ศ.)</label>
+          </Field>
+          <Field label="ปีงบประมาณ (พ.ศ.)">
             <select value={yearBE} onChange={(e) => setYearBE(Number(e.target.value))}>
               {[defaultYearBE + 1, defaultYearBE, defaultYearBE - 1, defaultYearBE - 2].map(y => (
                 <option key={y} value={y}>{y}</option>
               ))}
             </select>
-          </div>
-
-          <div className="official-rec-field">
-            <label>📂 ผังบัญชีลูกหนี้ (54 ผัง)</label>
+          </Field>
+          <Field label="ผังบัญชีลูกหนี้">
             <select value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)}>
-              <option value="ALL">★ ทุกประเภทผังบัญชี (54 ผัง)</option>
+              <option value="ALL">ทุกผังบัญชี (54 ผัง)</option>
               {OFFICIAL_CHART_OF_ACCOUNTS_54.map(acc => (
                 <option key={acc.code} value={acc.code}>
                   {acc.code} - {acc.name}
                 </option>
               ))}
             </select>
-          </div>
-
-          <div className="official-rec-field">
-            <label>🔍 ค้นหาในตาราง</label>
+          </Field>
+          <Field label="ค้นหาในตาราง">
             <input
               type="text"
               placeholder="HN / VN / AN / ชื่อ / Rep / สถานะ"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
-          </div>
+          </Field>
         </div>
       </section>
 
-      {/* KPI Statistic Cards (Based on Form 2 / Claim Ledger) */}
       {form2Data && (
-        <section className="official-rec-kpi-grid no-print">
-          <div className="official-rec-kpi-card official-rec-kpi-card--primary">
-            <div className="official-rec-kpi-title">
-              <span>จำนวนเคสทั้งหมด</span>
-              <span>📋</span>
-            </div>
-            <div className="official-rec-kpi-value">{formatCount(form2Data.rows?.length || 0)}</div>
-            <div className="official-rec-kpi-sub">เคสในงวดประจำเดือน {periodName}</div>
-          </div>
-
-          <div className="official-rec-kpi-card official-rec-kpi-card--neutral">
-            <div className="official-rec-kpi-title">
-              <span>ค่าใช้จ่ายจริงรวม</span>
-              <span>🏥</span>
-            </div>
-            <div className="official-rec-kpi-value">{formatMoney(form2Data.monthTotals?.costAmount)}</div>
-            <div className="official-rec-kpi-sub">บาท (สะสมต้นปี: {formatMoney(form2Data.ytdTotals?.costAmount)})</div>
-          </div>
-
-          <div className="official-rec-kpi-card official-rec-kpi-card--warning">
-            <div className="official-rec-kpi-title">
-              <span>ยอดเรียกเก็บรวม</span>
-              <span>📑</span>
-            </div>
-            <div className="official-rec-kpi-value">{formatMoney(form2Data.monthTotals?.claimedAmount)}</div>
-            <div className="official-rec-kpi-sub">บาท (สะสมต้นปี: {formatMoney(form2Data.ytdTotals?.claimedAmount)})</div>
-          </div>
-
-          <div className="official-rec-kpi-card official-rec-kpi-card--success">
-            <div className="official-rec-kpi-title">
-              <span>ชดเชยจาก STM (รับเงินแล้ว)</span>
-              <span>💳</span>
-            </div>
-            <div className="official-rec-kpi-value">{formatMoney(form2Data.monthTotals?.compensatedAmount)}</div>
-            <div className="official-rec-kpi-sub">บาท (กระทบยอดเงินโอนจริง)</div>
-          </div>
-
-          <div className="official-rec-kpi-card official-rec-kpi-card--danger">
-            <div className="official-rec-kpi-title">
-              <span>ลูกหนี้ค้างชำระสุทธิ</span>
-              <span>⏳</span>
-            </div>
-            <div className="official-rec-kpi-value">{formatMoney(form2Data.monthTotals?.remainderAmount)}</div>
-            <div className="official-rec-kpi-sub">
-              ≤30วัน: {formatMoney(form2Data.monthTotals?.le30DaysAmount)} | &gt;30วัน: {formatMoney(form2Data.monthTotals?.gt30DaysAmount)}
-            </div>
-          </div>
-        </section>
+        <div className="no-print">
+          <Metrics>
+            <Metric label="จำนวนเคสทั้งหมด" value={formatCount(form2Data.rows?.length || 0)} unit="เคส" note={periodName} />
+            <Metric label="ค่าใช้จ่ายจริงรวม" value={formatMoney(form2Data.monthTotals?.costAmount)} unit="บาท" note={`สะสมต้นปี ${formatMoney(form2Data.ytdTotals?.costAmount)}`} />
+            <Metric label="ยอดเรียกเก็บรวม" value={formatMoney(form2Data.monthTotals?.claimedAmount)} unit="บาท" note={`สะสมต้นปี ${formatMoney(form2Data.ytdTotals?.claimedAmount)}`} />
+            <Metric label="ชดเชยจาก STM" value={formatMoney(form2Data.monthTotals?.compensatedAmount)} unit="บาท" note="รับเงินแล้ว" />
+            <Metric
+              label="ลูกหนี้ค้างชำระสุทธิ"
+              value={formatMoney(form2Data.monthTotals?.remainderAmount)}
+              unit="บาท"
+              note={`ไม่เกิน 30 วัน ${formatMoney(form2Data.monthTotals?.le30DaysAmount)} · เกิน 30 วัน ${formatMoney(form2Data.monthTotals?.gt30DaysAmount)}`}
+            />
+          </Metrics>
+        </div>
       )}
 
-      {/* Main Tab Navigation */}
-      <nav className="official-rec-tabs no-print">
-        <button
-          type="button"
-          className={`official-rec-tab-btn ${activeTab === '1' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('1')}
-        >
-          <span>📊 แบบที่ 1: สรุปลูกหนี้แยกตามอายุ (54 ผัง)</span>
-          {form1Data && <span className="official-rec-tab-tag">{form1Data.items?.length || 54} ผัง</span>}
-        </button>
-
-        <button
-          type="button"
-          className={`official-rec-tab-btn ${activeTab === '2' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('2')}
-        >
-          <span>📑 แบบที่ 2: ทะเบียนคุมงานเรียกเก็บ</span>
-          {form2Data && <span className="official-rec-tab-tag">{formatCount(form2Data.rows?.length || 0)} รายการ</span>}
-        </button>
-
-        <button
-          type="button"
-          className={`official-rec-tab-btn ${activeTab === '3' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('3')}
-        >
-          <span>🩺 แบบที่ 3: ทะเบียนคุมบัญชี OP</span>
-          {form3Data && <span className="official-rec-tab-tag">{formatCount(form3Data.rows?.length || 0)} รายการ</span>}
-        </button>
-
-        <button
-          type="button"
-          className={`official-rec-tab-btn ${activeTab === '4' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('4')}
-        >
-          <span>🛏️ แบบที่ 4: ทะเบียนคุมบัญชี IP</span>
-          {form4Data && <span className="official-rec-tab-tag">{formatCount(form4Data.rows?.length || 0)} รายการ</span>}
-        </button>
-      </nav>
+      <div className="no-print">
+        <ArTabs
+          sub
+          label="แบบลูกหนี้ราชการ"
+          value={activeTab}
+          onChange={setActiveTab}
+          items={[
+            { key: '1', label: `แบบที่ 1 สรุปตามอายุหนี้${form1Data ? ` (${form1Data.items?.length || 54} ผัง)` : ''}` },
+            { key: '2', label: `แบบที่ 2 ทะเบียนคุมเรียกเก็บ${form2Data ? ` (${formatCount(form2Data.rows?.length || 0)})` : ''}` },
+            { key: '3', label: `แบบที่ 3 ทะเบียนคุม OP${form3Data ? ` (${formatCount(form3Data.rows?.length || 0)})` : ''}` },
+            { key: '4', label: `แบบที่ 4 ทะเบียนคุม IP${form4Data ? ` (${formatCount(form4Data.rows?.length || 0)})` : ''}` },
+          ]}
+        />
+      </div>
 
       {/* Content Sheet Body */}
       <div className="official-rec-content-card">
@@ -538,7 +433,7 @@ export const OfficialReceivablePage = () => {
           <div>
             <div className="official-rec-sheet-header">
               <h2>รายงานลูกหนี้ค่ารักษาพยาบาลคงเหลือ (แยกตามอายุ) ประจำเดือน {form1Data.period?.monthName} {form1Data.period?.yearBE}</h2>
-              <h3>โรงพยาบาล {currentHospName} (จากทะเบียนคุมของงานประกัน)</h3>
+              <h3>{hospitalLabel} (จากทะเบียนคุมของงานประกัน)</h3>
             </div>
 
             <div className="official-rec-table-wrap">
@@ -584,9 +479,9 @@ export const OfficialReceivablePage = () => {
                   <tr style={{ background: '#e2e8f0', fontWeight: 700 }}>
                     <td colSpan={3} className="text-center">ยอดรวมเงินทั้งสิ้น</td>
                     <td className="text-right font-mono">{formatCount(form1Data.totals?.caseCount)}</td>
-                    <td className="text-right font-mono" style={{ color: '#15803d' }}>{formatMoney(form1Data.totals?.totalValue)}</td>
+                    <td className="text-right font-mono" style={{ color: '#14532d' }}>{formatMoney(form1Data.totals?.totalValue)}</td>
                     <td className="text-right font-mono">{formatMoney(form1Data.totals?.le30Days)}</td>
-                    <td className="text-right font-mono" style={{ color: '#b91c1c' }}>{formatMoney(form1Data.totals?.gt30Days)}</td>
+                    <td className="text-right font-mono" style={{ color: '#7f1d1d' }}>{formatMoney(form1Data.totals?.gt30Days)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -601,7 +496,7 @@ export const OfficialReceivablePage = () => {
           <div>
             <div className="official-rec-sheet-header">
               <h2>ลูกหนี้ค่ารักษาพยาบาลประเภท {form2Data.accountName} (ตัวอย่างจากทะเบียนคุมงานประกัน)</h2>
-              <h3>โรงพยาบาล {currentHospName} | ประจำเดือน {form2Data.period?.monthName} {form2Data.period?.yearBE}</h3>
+              <h3>{hospitalLabel} | ประจำเดือน {form2Data.period?.monthName} {form2Data.period?.yearBE}</h3>
             </div>
 
             {renderPagination(filteredForm2Rows.length)}
@@ -695,12 +590,12 @@ export const OfficialReceivablePage = () => {
                     <td className="text-right font-mono">{formatMoney(form2Data.monthTotals?.costAmount)}</td>
                     <td className="text-right font-mono">{formatMoney(form2Data.monthTotals?.claimedAmount)}</td>
                     <td></td>
-                    <td className="text-right font-mono" style={{ color: '#15803d' }}>{formatMoney(form2Data.monthTotals?.compensatedAmount)}</td>
+                    <td className="text-right font-mono" style={{ color: '#14532d' }}>{formatMoney(form2Data.monthTotals?.compensatedAmount)}</td>
                     <td className="text-right font-mono">{formatMoney(form2Data.monthTotals?.varianceAmount)}</td>
                     <td className="text-right font-mono">{formatMoney(form2Data.monthTotals?.balanceAmount)}</td>
                     <td></td>
                     <td className="text-right font-mono">{formatMoney(form2Data.monthTotals?.paidAmount)}</td>
-                    <td className="text-right font-mono" style={{ color: '#b91c1c' }}>{formatMoney(form2Data.monthTotals?.remainderAmount)}</td>
+                    <td className="text-right font-mono" style={{ color: '#7f1d1d' }}>{formatMoney(form2Data.monthTotals?.remainderAmount)}</td>
                     <td className="text-right font-mono">{formatMoney(form2Data.monthTotals?.le30DaysAmount)}</td>
                     <td className="text-right font-mono">{formatMoney(form2Data.monthTotals?.gt30DaysAmount)}</td>
                     <td></td>
@@ -710,12 +605,12 @@ export const OfficialReceivablePage = () => {
                     <td className="text-right font-mono">{formatMoney(form2Data.ytdTotals?.costAmount)}</td>
                     <td className="text-right font-mono">{formatMoney(form2Data.ytdTotals?.claimedAmount)}</td>
                     <td></td>
-                    <td className="text-right font-mono" style={{ color: '#15803d' }}>{formatMoney(form2Data.ytdTotals?.compensatedAmount)}</td>
+                    <td className="text-right font-mono" style={{ color: '#14532d' }}>{formatMoney(form2Data.ytdTotals?.compensatedAmount)}</td>
                     <td className="text-right font-mono">{formatMoney(form2Data.ytdTotals?.varianceAmount)}</td>
                     <td className="text-right font-mono">{formatMoney(form2Data.ytdTotals?.balanceAmount)}</td>
                     <td></td>
                     <td className="text-right font-mono">{formatMoney(form2Data.ytdTotals?.paidAmount)}</td>
-                    <td className="text-right font-mono" style={{ color: '#b91c1c' }}>{formatMoney(form2Data.ytdTotals?.remainderAmount)}</td>
+                    <td className="text-right font-mono" style={{ color: '#7f1d1d' }}>{formatMoney(form2Data.ytdTotals?.remainderAmount)}</td>
                     <td className="text-right font-mono">{formatMoney(form2Data.ytdTotals?.le30DaysAmount)}</td>
                     <td className="text-right font-mono">{formatMoney(form2Data.ytdTotals?.gt30DaysAmount)}</td>
                     <td></td>
@@ -733,7 +628,7 @@ export const OfficialReceivablePage = () => {
           <div>
             <div className="official-rec-sheet-header">
               <h2>ทะเบียนคุมลูกหนี้ค่ารักษาพยาบาล {form3Data.accountName} ประจำปีงบประมาณ {form3Data.period?.yearBE}</h2>
-              <h3>ประจำเดือน {form3Data.period?.monthName} | โรงพยาบาล {currentHospName}</h3>
+              <h3>ประจำเดือน {form3Data.period?.monthName} | {hospitalLabel}</h3>
             </div>
 
             {renderPagination(filteredForm3Rows.length)}
@@ -838,7 +733,7 @@ export const OfficialReceivablePage = () => {
           <div>
             <div className="official-rec-sheet-header">
               <h2>ทะเบียนคุมลูกหนี้ค่ารักษาพยาบาล {form4Data.accountName} ประจำปีงบประมาณ {form4Data.period?.yearBE}</h2>
-              <h3>ประจำเดือน {form4Data.period?.monthName} | โรงพยาบาล {currentHospName} (ผู้ป่วยใน)</h3>
+              <h3>ประจำเดือน {form4Data.period?.monthName} | {hospitalLabel} (ผู้ป่วยใน)</h3>
             </div>
 
             {renderPagination(filteredForm4Rows.length)}

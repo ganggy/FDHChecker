@@ -1,3 +1,5 @@
+import { Metric, Metrics } from './ArPage';
+import { Notice, Pill } from './WorkPage';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
@@ -740,28 +742,27 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
   );
 
   return (
-    <div>
+    <div className="wp">
       {/* Fund Picker Card */}
       <div className="settlement-card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.85rem' }}>
           <h2 className="settlement-card-title" style={{ marginBottom: 0 }}>
-            <span>🏦</span> 1. เลือกกองทุน / สิทธินอก สปสช. ที่ต้องการตัดลูกหนี้
+            1. เลือกกองทุน / สิทธินอก สปสช. ที่ต้องการตัดลูกหนี้
           </h2>
           <button
             type="button"
-            className="btn-secondary"
-            style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem' }}
+            className="wp-button"
             onClick={() => {
               window.sessionStorage.setItem('settings_target_tab', 'advanced');
               window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'settings' } }));
             }}
           >
-            ⚙️ ตั้งค่าผังบัญชีสิทธิ HOSxP
+            ตั้งค่าผังบัญชีสิทธิ HOSxP
           </button>
         </div>
 
         {loadingFunds ? (
-          <p style={{ color: '#64748b' }}>กำลังโหลดรายการกองทุน...</p>
+          <p style={{ color: 'var(--text-muted)' }}>กำลังโหลดรายการกองทุน...</p>
         ) : (
           <div className="fund-picker-grid">
             {funds.map((fund) => {
@@ -770,13 +771,13 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                 <button
                   key={fund.key}
                   type="button"
+                  aria-pressed={isActive}
                   className={`fund-card ${isActive ? 'is-active' : ''}`}
                   onClick={() => handleSelectFund(fund.key)}
                 >
                   <div className="fund-card-top">
                     <span className="fund-card-title">
-                      <span>{fund.icon}</span>
-                      <span>{fund.shortName}</span>
+                                            <span>{fund.shortName}</span>
                     </span>
                     <span className={`fund-card-count ${fund.mapped_pttypes.length > 0 ? 'has-map' : ''}`}>
                       {fund.mapped_pttypes.length} สิทธิ
@@ -796,10 +797,10 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
         {selectedFund && (
           <div className="fund-info-banner">
             <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.92rem' }}>
-              {selectedFund.icon} {selectedFund.name}
+              {selectedFund.name}
             </div>
-            <div style={{ fontSize: '0.84rem', color: '#334155' }}>{selectedFund.description}</div>
-            <div style={{ fontSize: '0.82rem', color: '#0369a1' }}>
+            <div style={{ fontSize: 13, color: '#334155' }}>{selectedFund.description}</div>
+            <div style={{ fontSize: 13, color: '#0369a1' }}>
               <strong>ช่องทางเบิก/เอกสารอ้างอิง:</strong> {selectedFund.claimChannel}
             </div>
             {selectedFund.mapped_pttypes.length > 0 ? (
@@ -811,8 +812,8 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                 ))}
               </div>
             ) : (
-              <div style={{ fontSize: '0.82rem', color: '#b45309', fontWeight: 600 }}>
-                ⚠️ ยังไม่มีรหัสสิทธิ (pttype) ของ HOSxP ที่ผูกกับผังบัญชีลูกหนี้กองทุนนี้ กรุณาตั้งค่าที่หน้า “ตั้งค่าผังบัญชีสิทธิ HOSxP”
+              <div style={{ fontSize: 13, color: '#b45309', fontWeight: 600 }}>
+                ยังไม่มีรหัสสิทธิ (pttype) ของ HOSxP ที่ผูกกับผังบัญชีลูกหนี้กองทุนนี้ กรุณาตั้งค่าที่หน้า “ตั้งค่าผังบัญชีสิทธิ HOSxP”
               </div>
             )}
           </div>
@@ -820,28 +821,28 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
 
         {/* Search & Payment Metadata Form */}
         <div className="settlement-form-grid">
-          <div className="settlement-field">
-            <label className="settlement-label">วันที่รับบริการเริ่มต้น</label>
+          <label className="settlement-field">
+            <span className="settlement-label">วันที่รับบริการเริ่มต้น</span>
             <input
               type="date"
               className="settlement-input"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
             />
-          </div>
+          </label>
 
-          <div className="settlement-field">
-            <label className="settlement-label">วันที่รับบริการสิ้นสุด</label>
+          <label className="settlement-field">
+            <span className="settlement-label">วันที่รับบริการสิ้นสุด</span>
             <input
               type="date"
               className="settlement-input"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
             />
-          </div>
+          </label>
 
-          <div className="settlement-field">
-            <label className="settlement-label">ประเภทผู้ป่วย</label>
+          <label className="settlement-field">
+            <span className="settlement-label">ประเภทผู้ป่วย</span>
             <select
               className="settlement-select"
               value={patientType}
@@ -851,10 +852,10 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
               <option value="OPD">เฉพาะผู้ป่วยนอก (OPD)</option>
               <option value="IPD">เฉพาะผู้ป่วยใน (IPD)</option>
             </select>
-          </div>
+          </label>
 
-          <div className="settlement-field">
-            <label className="settlement-label">กรองเฉพาะรหัสสิทธิ (pttype)</label>
+          <label className="settlement-field">
+            <span className="settlement-label">กรองเฉพาะรหัสสิทธิ (pttype)</span>
             <select
               className="settlement-select"
               value={pttypeFilter}
@@ -867,10 +868,10 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                 </option>
               ))}
             </select>
-          </div>
+          </label>
 
-          <div className="settlement-field">
-            <label className="settlement-label">ค้นหาเบื้องต้นใน HOSxP (ถ้ามี)</label>
+          <label className="settlement-field">
+            <span className="settlement-label">ค้นหาเบื้องต้นใน HOSxP (ถ้ามี)</span>
             <input
               type="text"
               className="settlement-input"
@@ -878,10 +879,10 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
               value={hosxpSearch}
               onChange={(e) => setHosxpSearch(e.target.value)}
             />
-          </div>
+          </label>
 
-          <div className="settlement-field">
-            <label className="settlement-label">เลขที่เอกสารอ้างอิง / ใบโอน / ใบแจ้งหนี้</label>
+          <label className="settlement-field">
+            <span className="settlement-label">เลขที่เอกสารอ้างอิง / ใบโอน / ใบแจ้งหนี้</span>
             <input
               type="text"
               className="settlement-input"
@@ -889,30 +890,30 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
               value={referenceDocNo}
               onChange={(e) => setReferenceDocNo(e.target.value)}
             />
-          </div>
+          </label>
 
-          <div className="settlement-field">
-            <label className="settlement-label">วันที่เงินโอนเข้าธนาคาร</label>
+          <label className="settlement-field">
+            <span className="settlement-label">วันที่เงินโอนเข้าธนาคาร</span>
             <input
               type="date"
               className="settlement-input"
               value={transferDate}
               onChange={(e) => setTransferDate(e.target.value)}
             />
-          </div>
+          </label>
 
-          <div className="settlement-field">
-            <label className="settlement-label">บัญชีธนาคารรับเงิน</label>
+          <label className="settlement-field">
+            <span className="settlement-label">บัญชีธนาคารรับเงิน</span>
             <input
               type="text"
               className="settlement-input"
               value={bankAccount}
               onChange={(e) => setBankAccount(e.target.value)}
             />
-          </div>
+          </label>
 
-          <div className="settlement-field">
-            <label className="settlement-label">หมายเหตุชุดใบสำคัญ</label>
+          <label className="settlement-field">
+            <span className="settlement-label">หมายเหตุชุดใบสำคัญ</span>
             <input
               type="text"
               className="settlement-input"
@@ -920,17 +921,17 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
               value={batchNotes}
               onChange={(e) => setBatchNotes(e.target.value)}
             />
-          </div>
+          </label>
 
           <div className="settlement-field" style={{ alignSelf: 'flex-end' }}>
             <button
               type="button"
-              className="btn-primary"
+              className="wp-button is-primary"
               onClick={handleLoadCandidates}
               disabled={loadingCandidates || !selectedFund}
               style={{ width: '100%', justifyContent: 'center' }}
             >
-              <span>🔍</span> {loadingCandidates ? 'กำลังดึงจาก HOSxP...' : 'ดึงลูกหนี้ค้างรับจาก HOSxP'}
+              {loadingCandidates ? 'กำลังดึงจาก HOSxP...' : 'ดึงลูกหนี้ค้างรับจาก HOSxP'}
             </button>
           </div>
         </div>
@@ -940,9 +941,9 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
           <div className="transfer-proof-header">
             <div>
               <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a' }}>
-                📎 แนบไฟล์หลักฐานยืนยันการโอนเงินประกอบชุดใบสำคัญ (สลิป / หนังสือแจ้งโอน / สำเนาเช็ค)
+                แนบไฟล์หลักฐานยืนยันการโอนเงินประกอบชุดใบสำคัญ (สลิป / หนังสือแจ้งโอน / สำเนาเช็ค)
               </div>
-              <div style={{ fontSize: '0.78rem', color: '#475569' }}>
+              <div style={{ fontSize: 13, color: '#475569' }}>
                 ไฟล์ที่เลือกไว้จะถูกอัปโหลดและผูกกับเลขที่ใบสำคัญ (STL) อัตโนมัติเมื่อกดยืนยันบันทึกตัดลูกหนี้ (รองรับ PDF, JPG, PNG, Excel สูงสุด 15 MB/ไฟล์)
               </div>
             </div>
@@ -952,8 +953,8 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
           </div>
 
           <div className="doc-upload-bar" style={{ marginTop: '0.75rem', marginBottom: 0 }}>
-            <div className="settlement-field" style={{ flex: '1 1 220px' }}>
-              <label className="settlement-label">ประเภทหลักฐานการโอน</label>
+            <label className="settlement-field" style={{ flex: '1 1 220px' }}>
+              <span className="settlement-label">ประเภทหลักฐานการโอน</span>
               <select
                 className="settlement-select"
                 value={queuedDocType}
@@ -965,9 +966,9 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                   </option>
                 ))}
               </select>
-            </div>
-            <div className="settlement-field" style={{ flex: '1 1 200px' }}>
-              <label className="settlement-label">หมายเหตุไฟล์โอน (ถ้ามี)</label>
+            </label>
+            <label className="settlement-field" style={{ flex: '1 1 200px' }}>
+              <span className="settlement-label">หมายเหตุไฟล์โอน (ถ้ามี)</span>
               <input
                 type="text"
                 className="settlement-input"
@@ -975,16 +976,15 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                 value={queuedDocNotes}
                 onChange={(e) => setQueuedDocNotes(e.target.value)}
               />
-            </div>
+            </label>
             <div style={{ alignSelf: 'flex-end' }}>
-              <label className="btn-secondary" style={{ cursor: 'pointer', padding: '0.52rem 0.95rem', fontSize: '0.84rem' }}>
-                <span>📎</span> เลือกไฟล์หลักฐานการโอน
+              <label className="wp-button">
+                เลือกไฟล์หลักฐานการโอน
                 <input
                   type="file"
                   multiple
                   accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.xls,.csv"
                   onChange={handleQueueTransferFiles}
-                  style={{ display: 'none' }}
                 />
               </label>
             </div>
@@ -994,10 +994,9 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
             <div className="queued-files-list">
               {queuedTransferFiles.map((qf) => (
                 <div key={qf.id} className="queued-file-chip">
-                  <span>📄</span>
                   <span style={{ fontWeight: 600 }}>{qf.file.name}</span>
-                  <span style={{ color: '#0369a1', fontSize: '0.74rem' }}>({qf.doc_label})</span>
-                  {qf.notes && <span style={{ color: '#64748b', fontSize: '0.74rem' }}>— {qf.notes}</span>}
+                  <span style={{ color: '#0369a1', fontSize: 12 }}>({qf.doc_label})</span>
+                  {qf.notes && <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>— {qf.notes}</span>}
                   <button
                     type="button"
                     className="queued-file-remove"
@@ -1005,8 +1004,9 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                       setQueuedTransferFiles((prev) => prev.filter((item) => item.id !== qf.id))
                     }
                     title="นำไฟล์นี้ออก"
+                    aria-label={`นำไฟล์ ${qf.file.name} ออก`}
                   >
-                    ✕
+                    ×
                   </button>
                 </div>
               ))}
@@ -1017,9 +1017,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
 
       {/* Warning if fund has no mapped pttype */}
       {result?.unmapped_notice && (
-        <div style={{ background: '#fef3c7', border: '1px solid #f59e0b', color: '#92400e', padding: '0.85rem 1rem', borderRadius: 10, marginBottom: '1.25rem' }}>
-          ⚠️ {result.unmapped_notice}
-        </div>
+        <Notice tone="warning" title={result.unmapped_notice} />
       )}
 
       {result && !result.unmapped_notice && (
@@ -1029,28 +1027,26 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
             <div className="remittance-bar-header">
               <div>
                 <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.95rem' }}>
-                  📑 2. จับคู่อัตโนมัติจากไฟล์จ่ายเงิน / Statement Excel-CSV (ไม่บังคับ)
+                  2. จับคู่อัตโนมัติจากไฟล์จ่ายเงิน / Statement Excel-CSV (ไม่บังคับ)
                 </div>
-                <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '0.15rem' }}>
+                <div style={{ fontSize: 13, color: '#475569', marginTop: '0.15rem' }}>
                   รองรับไฟล์รายงานจ่ายเงินจาก บริษัทกลางฯ (RVP), ประกันสังคม (SSOP/ทันตกรรม), กรมบัญชีกลาง, บริษัทประกัน หรือทะเบียนวางบิล (จับคู่ด้วย VN/AN, HN+วันที่, CID+วันที่ ทั้ง พ.ศ. และ ค.ศ.)
                 </div>
               </div>
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
                 <button
                   type="button"
-                  className="btn-secondary"
-                  style={{ padding: '0.45rem 0.85rem', fontSize: '0.82rem' }}
+                  className="wp-button"
                   onClick={handleDownloadTemplate}
                 >
-                  <span>📥</span> ดาวน์โหลดไฟล์ต้นแบบ Excel
+                  ดาวน์โหลดไฟล์ต้นแบบ Excel
                 </button>
-                <label className="btn-primary" style={{ padding: '0.45rem 0.95rem', fontSize: '0.82rem', cursor: 'pointer' }}>
-                  <span>📤</span> อัปโหลด Excel / CSV จับคู่ยอดจ่าย
+                <label className="wp-button">
+                  อัปโหลด Excel / CSV จับคู่ยอดจ่าย
                   <input
                     type="file"
                     accept=".xlsx,.xls,.csv"
                     onChange={handleUploadRemittance}
-                    style={{ display: 'none' }}
                   />
                 </label>
               </div>
@@ -1059,7 +1055,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
             {matchResult && (
               <>
                 <div className="remittance-summary-pills">
-                  <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#334155' }}>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: '#334155' }}>
                     ผลจับคู่ ({matchResult.summary.totalRows} แถว
                     {matrixMeta ? ` | หัวตารางแถว #${matrixMeta.headerRowIndex + 1}` : ''}
                     {matrixMeta && matrixMeta.skippedFooterRows > 0
@@ -1068,24 +1064,24 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                     ):
                   </span>
                   <span className="remittance-pill exact">
-                    🟢 Exact (VN/AN): {matchResult.summary.exactCount}
+                    Exact (VN/AN): {matchResult.summary.exactCount}
                   </span>
                   <span className="remittance-pill strong">
-                    🟡 Strong (HN/CID+วัน): {matchResult.summary.strongCount}
+                    Strong (HN/CID+วัน): {matchResult.summary.strongCount}
                   </span>
                   <span className="remittance-pill weak">
-                    🟠 Weak: {matchResult.summary.weakCount}
+                    Weak: {matchResult.summary.weakCount}
                   </span>
                   <span className="remittance-pill unmatched">
-                    ❌ ไม่พบคู่: {matchResult.summary.unmatchedCount}
+                    ไม่พบคู่: {matchResult.summary.unmatchedCount}
                   </span>
                   <span className="remittance-pill amount">
-                    💰 ยอดเงินที่จับคู่ได้: {formatMoney(matchResult.summary.totalMatchedAmount)} บ.
+                    ยอดเงินที่จับคู่ได้: {formatMoney(matchResult.summary.totalMatchedAmount)} บ.
                   </span>
                   {matchResult.unmatchedRows.length > 0 && (
                     <button
                       type="button"
-                      className="helper-btn"
+                      className="wp-button is-small"
                       onClick={() => setShowUnmatched((prev) => !prev)}
                     >
                       {showUnmatched ? 'ซ่อนรายการที่ไม่พบคู่' : `ดูรายการที่ไม่พบคู่ (${matchResult.unmatchedRows.length})`}
@@ -1111,8 +1107,8 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                         {matchResult.unmatchedRows.map((u) => (
                           <tr key={u.row_index}>
                             <td>#{u.row_index}</td>
-                            <td style={{ fontFamily: 'monospace' }}>{u.vn || u.an || '-'}</td>
-                            <td style={{ fontFamily: 'monospace' }}>{u.hn || u.cid || '-'}</td>
+                            <td style={{ fontVariantNumeric: 'tabular-nums' }}>{u.vn || u.an || '-'}</td>
+                            <td style={{ fontVariantNumeric: 'tabular-nums' }}>{u.hn || u.cid || '-'}</td>
                             <td>{u.service_date || '-'}</td>
                             <td style={{ textAlign: 'right' }}>{formatMoney(u.paid_amount)}</td>
                             <td>{u.external_ref || '-'}</td>
@@ -1128,62 +1124,33 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
           </div>
 
           {/* Step 3: Summary Metrics */}
-          <div className="settlement-metrics-grid">
-            <div className="metric-card accent-blue">
-              <div className="metric-label">ยอดตั้งลูกหนี้ที่เลือก</div>
-              <div className="metric-value">
-                {formatMoney(activeSummary.claimable)} <span style={{ fontSize: '0.8rem' }}>บาท</span>
-              </div>
-              <div className="metric-sub">
-                เลือก {activeSummary.count} จาก {result.total_cases} รายการ (ยังไม่ตัด {result.unsettled_cases})
-              </div>
-            </div>
-            <div className="metric-card accent-green">
-              <div className="metric-label">ยอดเงินรับโอนจริง</div>
-              <div className="metric-value">
-                {formatMoney(activeSummary.received)} <span style={{ fontSize: '0.8rem' }}>บาท</span>
-              </div>
-              <div className="metric-sub">โอนเข้าบัญชีเงินบำรุง</div>
-            </div>
-            <div className="metric-card accent-red">
-              <div className="metric-label">ตัดจ่ายต่ำกว่าเกณฑ์ / หนี้สูญ</div>
-              <div className="metric-value">
-                {formatMoney(activeSummary.disallowance + activeSummary.badDebt)}{' '}
-                <span style={{ fontSize: '0.8rem' }}>บาท</span>
-              </div>
-              <div className="metric-sub">
-                ต่ำกว่าเกณฑ์ {formatMoney(activeSummary.disallowance)} | หนี้สูญ {formatMoney(activeSummary.badDebt)}
-              </div>
-            </div>
-            <div className="metric-card accent-purple">
-              <div className="metric-label">ยอดชดเชยสูงกว่าตั้งหนี้</div>
-              <div className="metric-value">
-                {formatMoney(activeSummary.overpay)} <span style={{ fontSize: '0.8rem' }}>บาท</span>
-              </div>
-              <div className="metric-sub">รับรู้รายได้เพิ่มเติม</div>
-            </div>
-            <div className="metric-card accent-amber">
-              <div className="metric-label">รับชำระบางส่วน (Partial)</div>
-              <div className="metric-value">
-                {activeSummary.partialCount} <span style={{ fontSize: '0.8rem' }}>เคส</span>
-              </div>
-              <div className="metric-sub">ยอดคงเหลือยังค้างในบัญชีลูกหนี้</div>
-            </div>
-          </div>
+          <Metrics>
+            <Metric label="ยอดตั้งลูกหนี้ที่เลือก" value={formatMoney(activeSummary.claimable)} unit="บาท" note={`เลือก ${activeSummary.count} จาก ${result.total_cases} รายการ (ยังไม่ตัด ${result.unsettled_cases})`} />
+            <Metric label="ยอดเงินรับโอนจริง" value={formatMoney(activeSummary.received)} unit="บาท" note="โอนเข้าบัญชีเงินบำรุง" />
+            <Metric
+              label="ตัดจ่ายต่ำกว่าเกณฑ์ / หนี้สูญ"
+              value={formatMoney(activeSummary.disallowance + activeSummary.badDebt)}
+              unit="บาท"
+              tone={activeSummary.disallowance + activeSummary.badDebt > 0 ? 'danger' : 'neutral'}
+              note={`ต่ำกว่าเกณฑ์ ${formatMoney(activeSummary.disallowance)} · หนี้สูญ ${formatMoney(activeSummary.badDebt)}`}
+            />
+            <Metric label="ยอดชดเชยสูงกว่าตั้งหนี้" value={formatMoney(activeSummary.overpay)} unit="บาท" note="รับรู้รายได้เพิ่มเติม" />
+            <Metric label="รับชำระบางส่วน" value={activeSummary.partialCount} unit="เคส" note="ยอดคงเหลือยังค้างในบัญชีลูกหนี้" />
+          </Metrics>
 
           {/* Step 4: Live GFMIS GL Journal Preview */}
-          <div className="journal-preview-card">
+          <div className="settlement-card">
             <div className="journal-header">
               <span style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b' }}>
-                📊 3. พรีวิวการลงบัญชีแยกประเภท (GL Journal Entry - ผังบัญชีมาตรฐาน 54 บัญชี สธ.)
+                3. พรีวิวการลงบัญชีแยกประเภท (GL Journal Entry - ผังบัญชีมาตรฐาน 54 บัญชี สธ.)
               </span>
               {activeJournal.isBalanced ? (
-                <span className="badge-balanced">✓ ดุลบัญชีสมบูรณ์ (Debit = Credit)</span>
+                <Pill tone="success">เดบิตเท่ากับเครดิต</Pill>
               ) : (
-                <span className="badge-unbalanced">⚠ ดุลบัญชีไม่เท่ากัน</span>
+                <Pill tone="danger">เดบิตไม่เท่ากับเครดิต</Pill>
               )}
             </div>
-            <table className="journal-table">
+            <table className="journal-table wp-table">
               <thead>
                 <tr>
                   <th style={{ width: '12%' }}>ประเภท</th>
@@ -1195,18 +1162,18 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
               <tbody>
                 {activeJournal.debit.map((d, idx) => (
                   <tr key={`dr-${idx}`}>
-                    <td style={{ fontWeight: 700, color: '#0284c7' }}>เดบิต (Dr.)</td>
-                    <td style={{ fontFamily: 'monospace' }}>{d.code}</td>
-                    <td>{d.name}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatMoney(d.amount)}</td>
+                    <td data-label="ประเภท" style={{ fontWeight: 700, color: '#0369a1' }}>เดบิต (Dr.)</td>
+                    <td data-label="รหัสบัญชี" style={{ fontVariantNumeric: 'tabular-nums' }}>{d.code}</td>
+                    <td data-label="ชื่อบัญชี">{d.name}</td>
+                    <td data-label="จำนวนเงิน" style={{ textAlign: 'right', fontWeight: 600 }}>{formatMoney(d.amount)}</td>
                   </tr>
                 ))}
                 {activeJournal.credit.map((c, idx) => (
                   <tr key={`cr-${idx}`}>
-                    <td style={{ fontWeight: 700, color: '#16a34a', paddingLeft: '1.5rem' }}>เครดิต (Cr.)</td>
-                    <td style={{ fontFamily: 'monospace' }}>{c.code}</td>
-                    <td style={{ paddingLeft: '1.5rem' }}>{c.name}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatMoney(c.amount)}</td>
+                    <td data-label="ประเภท" style={{ fontWeight: 700, color: '#15803d', paddingLeft: '1.5rem' }}>เครดิต (Cr.)</td>
+                    <td data-label="รหัสบัญชี" style={{ fontVariantNumeric: 'tabular-nums' }}>{c.code}</td>
+                    <td data-label="ชื่อบัญชี" style={{ paddingLeft: '1.5rem' }}>{c.name}</td>
+                    <td data-label="จำนวนเงิน" style={{ textAlign: 'right', fontWeight: 600 }}>{formatMoney(c.amount)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1218,6 +1185,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.75rem' }}>
               <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center', flexWrap: 'wrap' }}>
                 <input
+                  aria-label="กรองในตาราง HN, VN, AN หรือชื่อ"
                   type="text"
                   className="settlement-input"
                   placeholder="กรองในตาราง HN / VN / AN / ชื่อ..."
@@ -1226,21 +1194,22 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                   style={{ width: '240px' }}
                 />
                 <select
+                  aria-label="สถานะรายการ"
                   className="settlement-select"
                   value={tableFilter}
                   onChange={(e) => setTableFilter(e.target.value as typeof tableFilter)}
                 >
-                  <option value="ALL">📋 ทุกรายการ ({result.items.length})</option>
+                  <option value="ALL">ทุกรายการ ({result.items.length})</option>
                   {matchResult && (
                     <option value="EXCEL_MATCHED">
-                      📑 เฉพาะที่จับคู่ Excel ({Object.keys(matchResult.matchedByVisitKey).length})
+                      เฉพาะที่จับคู่ Excel ({Object.keys(matchResult.matchedByVisitKey).length})
                     </option>
                   )}
-                  <option value="UNSETTLED">📄 ยังไม่เคยตัดบัญชี ({result.unsettled_cases})</option>
-                  <option value="SETTLED">⚠️ ตัดบัญชีแล้ว ({result.total_cases - result.unsettled_cases})</option>
-                  <option value="DIFF">⚖️ มียอดผลต่าง (ขาด/เกิน)</option>
+                  <option value="UNSETTLED">ยังไม่เคยตัดบัญชี ({result.unsettled_cases})</option>
+                  <option value="SETTLED">ตัดบัญชีแล้ว ({result.total_cases - result.unsettled_cases})</option>
+                  <option value="DIFF">มียอดผลต่าง (ขาด/เกิน)</option>
                 </select>
-                <span style={{ fontSize: '0.84rem', color: '#64748b' }}>
+                <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                   แสดง {filteredItems.length} จาก {result.items.length} รายการ
                 </span>
               </div>
@@ -1248,19 +1217,18 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
               <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
                 <button
                   type="button"
-                  className="btn-secondary"
+                  className="wp-button"
                   onClick={handleExportExcel}
                   disabled={activeSummary.count === 0}
                 >
-                  <span>📊</span> ส่งออก Excel
+                  ส่งออก Excel
                 </button>
                 <button
                   type="button"
-                  className="btn-primary"
+                  className="wp-button is-primary"
                   onClick={handleExecuteSettlement}
                   disabled={submitting || activeSummary.count === 0 || !activeJournal.isBalanced}
                 >
-                  <span>💾</span>{' '}
                   {submitting
                     ? 'กำลังบันทึก...'
                     : `ยืนยันบันทึกตัดลูกหนี้ (${activeSummary.count} รายการ)`}
@@ -1270,24 +1238,24 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
 
             <div className="selection-helpers">
               <span style={{ fontWeight: 600, color: '#475569' }}>เครื่องมือช่วยจัดการ:</span>
-              <button type="button" className="helper-btn" onClick={handleFillFullClaimable}>
-                💵 ตั้งยอดรับโอน = ตั้งหนี้ (เต็มจำนวน)
+              <button type="button" className="wp-button is-small" onClick={handleFillFullClaimable}>
+                ตั้งยอดรับโอน = ตั้งหนี้ (เต็มจำนวน)
               </button>
               {matchResult && (
-                <button type="button" className="helper-btn" onClick={handleSelectExcelMatchedOnly}>
-                  📑 เลือกเฉพาะที่จับคู่ Excel ({Object.keys(matchResult.matchedByVisitKey).length})
+                <button type="button" className="wp-button is-small" onClick={handleSelectExcelMatchedOnly}>
+                  เลือกเฉพาะที่จับคู่ Excel ({Object.keys(matchResult.matchedByVisitKey).length})
                 </button>
               )}
-              <button type="button" className="helper-btn" onClick={handleSelectAllUnsettled}>
-                ✅ เลือกทั้งหมดที่ยังไม่ตัด ({result.unsettled_cases})
+              <button type="button" className="wp-button is-small" onClick={handleSelectAllUnsettled}>
+                เลือกทั้งหมดที่ยังไม่ตัด ({result.unsettled_cases})
               </button>
-              <button type="button" className="helper-btn" onClick={handleDeselectAll}>
-                ❌ ไม่เลือกทั้งหมด
+              <button type="button" className="wp-button is-small" onClick={handleDeselectAll}>
+                ไม่เลือกทั้งหมด
               </button>
             </div>
 
             {result.items.length === 0 ? (
-              <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>
+              <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                 ไม่พบลูกหนี้ค้างรับใน HOSxP สำหรับกองทุนและช่วงวันที่ที่เลือก
               </div>
             ) : (
@@ -1297,6 +1265,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                     <tr>
                       <th style={{ width: '40px', textAlign: 'center' }}>
                         <input
+                          aria-label="เลือกทุกรายการที่แสดงและยังไม่ตัดบัญชี"
                           type="checkbox"
                           checked={
                             filteredItems.filter((i) => !i.already_settled && i.mapping_known).length > 0 &&
@@ -1336,13 +1305,11 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                       return (
                         <tr
                           key={item.visit_key}
-                          style={{
-                            opacity: isSettled ? 0.62 : isSelected ? 1 : 0.5,
-                            background: isSettled ? '#f8fafc' : undefined,
-                          }}
+                          className={isSettled ? 'is-muted' : isSelected ? 'is-selected' : ''}
                         >
                           <td style={{ textAlign: 'center' }}>
                             <input
+                              aria-label={`เลือก HN ${item.hn} ${item.vn || item.an || ''}`}
                               type="checkbox"
                               disabled={isSettled || !item.mapping_known}
                               checked={isSelected}
@@ -1364,22 +1331,22 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                           <td>
                             {isSettled ? (
                               <span className="badge-match-settled" title={`ตัดแล้ว: ${item.settled_no || ''}`}>
-                                ⚠️ ตัดแล้ว ({item.settled_no || 'STL'})
+                                ตัดแล้ว ({item.settled_no || 'STL'})
                               </span>
                             ) : excelMatch?.match_level === 'exact' ? (
-                              <span className="badge-match-exact">🟢 Excel ตรงเป๊ะ</span>
+                              <span className="badge-match-exact">Excel ตรงเป๊ะ</span>
                             ) : excelMatch?.match_level === 'strong' ? (
-                              <span className="badge-match-strong">🟡 Excel เชื่อถือได้</span>
+                              <span className="badge-match-strong">Excel เชื่อถือได้</span>
                             ) : excelMatch?.match_level === 'weak' ? (
-                              <span className="badge-match-weak">🟠 Excel เฝ้าระวัง</span>
+                              <span className="badge-match-weak">Excel เฝ้าระวัง</span>
                             ) : item.partial_settled ? (
                               <span className="badge-match-strong" title={`รับบางส่วนแล้วใน ${item.settled_no || ''}`}>
-                                ⏳ รับบางส่วน ({item.settled_no || 'งวด 1'})
+                                รับบางส่วน ({item.settled_no || 'งวด 1'})
                               </span>
                             ) : (
                               <span
                                 style={{
-                                  fontSize: '0.75rem',
+                                  fontSize: 12,
                                   fontWeight: 600,
                                   color: '#0369a1',
                                   background: '#e0f2fe',
@@ -1388,7 +1355,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                                   whiteSpace: 'nowrap',
                                 }}
                               >
-                                📋 HIS ค้างรับ
+                                HIS ค้างรับ
                               </span>
                             )}
                           </td>
@@ -1397,7 +1364,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                               style={{
                                 padding: '2px 6px',
                                 borderRadius: 4,
-                                fontSize: '0.75rem',
+                                fontSize: 12,
                                 fontWeight: 700,
                                 background: item.patient_type === 'IPD' ? '#ede9fe' : '#e0f2fe',
                                 color: item.patient_type === 'IPD' ? '#6d28d9' : '#0369a1',
@@ -1407,29 +1374,29 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                             </span>
                           </td>
                           <td style={{ whiteSpace: 'nowrap' }}>{item.service_date}</td>
-                          <td style={{ fontFamily: 'monospace' }}>
+                          <td style={{ fontVariantNumeric: 'tabular-nums' }}>
                             {item.hn}
                             {item.cid && (
-                              <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{item.cid}</div>
+                              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{item.cid}</div>
                             )}
                           </td>
-                          <td style={{ fontFamily: 'monospace' }}>{item.vn || item.an || '-'}</td>
+                          <td style={{ fontVariantNumeric: 'tabular-nums' }}>{item.vn || item.an || '-'}</td>
                           <td>
-                            <div>{item.patient_name || '-'}</div>
+                            <div className="settlement-name">{item.patient_name || '-'}</div>
                             {item.advisory_note && (
-                              <span className="advisory-badge">⚠️ {item.advisory_note}</span>
+                              <span className="advisory-badge">{item.advisory_note}</span>
                             )}
                           </td>
                           <td>
                             <div style={{ fontWeight: 600 }}>{item.pttype}</div>
-                            <div style={{ fontSize: '0.72rem', color: '#64748b', maxWidth: '170px' }}>
+                            <div style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: '170px' }}>
                               {item.pttype_name}
                             </div>
                           </td>
-                          <td style={{ fontFamily: 'monospace', fontSize: '0.78rem' }} title={item.debtor_name}>
-                            {item.debtor_code || <span style={{ color: '#dc2626' }}>ไม่พบผัง</span>}
+                          <td style={{ fontVariantNumeric: 'tabular-nums', fontSize: 13 }} title={item.debtor_name}>
+                            {item.debtor_code || <span style={{ color: '#b91c1c' }}>ไม่พบผัง</span>}
                           </td>
-                          <td style={{ textAlign: 'right', fontSize: '0.78rem', color: '#475569' }}>
+                          <td style={{ textAlign: 'right', fontSize: 13, color: '#475569' }}>
                             <div>{formatMoney(item.total_income)}</div>
                             {item.patient_paid_amount > 0 && (
                               <div style={{ color: '#0369a1' }}>-{formatMoney(item.patient_paid_amount)}</div>
@@ -1441,13 +1408,14 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                           <td style={{ textAlign: 'right', fontWeight: 600 }}>
                             <div>{formatMoney(effectiveClaimable)}</div>
                             {item.partial_settled && (
-                              <div style={{ fontSize: '0.72rem', color: '#b45309' }}>
+                              <div style={{ fontSize: 12, color: '#b45309' }}>
                                 เดิม {formatMoney(item.claimable_amount)} | ชำระแล้ว {formatMoney(item.already_settled_amount)}
                               </div>
                             )}
                           </td>
                           <td style={{ textAlign: 'right' }}>
                             <input
+                              aria-label={`ยอดรับโอนจริงของ HN ${item.hn} ${item.vn || item.an || ''}`}
                               type="number"
                               min="0"
                               step="0.01"
@@ -1485,8 +1453,9 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                           </td>
                           <td>
                             <select
+                              aria-label={`วิธีตัดหนี้ของ HN ${item.hn} ${item.vn || item.an || ''}`}
                               className="settlement-select"
-                              style={{ padding: '0.25rem 0.4rem', fontSize: '0.78rem' }}
+                              style={{ padding: '0.25rem 0.4rem', fontSize: 13 }}
                               disabled={isSettled}
                               value={action}
                               onChange={(e) =>
@@ -1505,8 +1474,9 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                           <td>
                             {diff !== 0 && action !== 'partial' ? (
                               <select
+                                aria-label={`สาเหตุผลต่างของ HN ${item.hn} ${item.vn || item.an || ''}`}
                                 className="settlement-select"
-                                style={{ padding: '0.22rem 0.35rem', fontSize: '0.75rem', maxWidth: '165px' }}
+                                style={{ padding: '0.22rem 0.35rem', fontSize: 12, maxWidth: '165px' }}
                                 disabled={isSettled}
                                 value={reasons[item.visit_key] || 'RATE'}
                                 onChange={(e) =>
@@ -1520,7 +1490,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                                 ))}
                               </select>
                             ) : (
-                              <span style={{ color: '#94a3b8', fontSize: '0.75rem' }}>-</span>
+                              <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>-</span>
                             )}
                           </td>
                           {selectedFund?.key === 'ACT_RVP' && (
@@ -1558,7 +1528,6 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                                         : 'คลิกเพื่อสร้างแบบฟอร์มขอเบิก พ.ร.บ. รายบุคคลจากข้อมูล HOSxP'
                                     }
                                   >
-                                    <span>{claim ? '📋' : '➕'}</span>
                                     <span>
                                       {claim ? `${claim.claim_doc_no} (${statusLabel})` : 'สร้างแบบฟอร์ม พ.ร.บ.'}
                                     </span>
@@ -1587,7 +1556,6 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                                       : `แนบเอกสารขอเบิกแล้ว ${meta.count} ไฟล์`
                                   }
                                 >
-                                  <span>{isComplete ? '✅' : '📁'}</span>
                                   <span>
                                     {reqDocs.length > 0
                                       ? `เอกสาร (${doneReq}/${reqDocs.length})`
@@ -1600,9 +1568,10 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', minWidth: '140px' }}>
                               <input
+                                aria-label={`เลขเคลมหรือใบเสร็จของ HN ${item.hn} ${item.vn || item.an || ''}`}
                                 type="text"
                                 className="settlement-input"
-                                style={{ padding: '0.22rem 0.45rem', fontSize: '0.75rem' }}
+                                style={{ padding: '0.22rem 0.45rem', fontSize: 12 }}
                                 placeholder="เลขเคลม/ใบเสร็จ"
                                 disabled={isSettled}
                                 value={externalRefs[item.visit_key] || ''}
@@ -1611,9 +1580,10 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                                 }
                               />
                               <input
+                                aria-label={`หมายเหตุของ HN ${item.hn} ${item.vn || item.an || ''}`}
                                 type="text"
                                 className="settlement-input"
-                                style={{ padding: '0.22rem 0.45rem', fontSize: '0.75rem' }}
+                                style={{ padding: '0.22rem 0.45rem', fontSize: 12 }}
                                 placeholder="หมายเหตุ"
                                 disabled={isSettled}
                                 value={itemNotes[item.visit_key] || ''}

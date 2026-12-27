@@ -15,8 +15,11 @@ import {
   type TrialBalancePeriodDetail,
   type WorkbookPreviewResponse,
 } from '../services/arTrialBalanceApi';
+import { ArHead, ArTabs, Metric, Metrics } from '../components/ArPage';
+import { ModalDialog } from '../components/ModalDialog';
+import { Notice, Pill } from '../components/WorkPage';
 import { fetchMe } from '../services/authService';
-import { consumeArTabIntent, navigateToArPage } from '../utils/navigationState';
+import { consumeArTabIntent } from '../utils/navigationState';
 import { OfficialReceivablePage } from './OfficialReceivablePage';
 import { ReceivableStandardReportPage } from './ReceivableStandardReportPage';
 import './ArTrialBalancePage.css';
@@ -1391,196 +1394,103 @@ export const ArTrialBalancePage: React.FC = () => {
   };
 
   return (
-    <div className="artb-page">
-      <div className="artb-header">
-        <div>
-          <div style={{ fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#93c5fd', marginBottom: 4 }}>
-            Unified Accounts Receivable · Step 3 of 3
-          </div>
-          <h1>📒 3. งบทดลอง &amp; ทะเบียนคุมลูกหนี้</h1>
-          <p>
-            สมุดคุมลูกหนี้ค่ารักษาพยาบาลรายเดือนชุดเดียวทั้งระบบ รองรับผังบัญชีย่อย 4 ชั้น (.01 / .02), ตัดหนี้เร็ว Auto-Match, ตัดเหมาปิดรายตัว และศูนย์รายงานมาตรฐาน Roll-up 54 บัญชี
-          </p>
-          {detail && (
-            <div className="artb-header-badges">
-              <span className={`artb-badge ${isLocked ? 'artb-badge--locked' : 'artb-badge--open'}`}>
-                {isLocked ? '🔒 ล็อกส่งบัญชีแล้ว' : '🟢 เปิดงวด'}
-              </span>
-              <span className="artb-badge artb-badge--due">
-                ⏰ กำหนดส่งบัญชี: {formatThaiDate(detail.period.due_date)}
-              </span>
-              <span className="artb-badge">
-                แหล่ง Dr.: {DR_SOURCE_LABELS[detail.period.dr_source || 'NONE'] || detail.period.dr_source}
-              </span>
-            </div>
-          )}
-        </div>
+    <div className="artb-page page-container wp ar-page">
+      <ArHead
+        step={3}
+        title="งบทดลองและทะเบียนคุมลูกหนี้"
+        subtitle="สมุดคุมลูกหนี้ค่ารักษารายเดือนชุดเดียวทั้งระบบ พร้อมรายงานตามผังมาตรฐาน 54 บัญชี"
+      />
 
-        <div className="artb-toolbar">
+      <section className="wp-panel no-print">
+        <div className="wp-toolbar">
           <input
             type="month"
             aria-label="งวดบัญชี"
-            className="artb-month-input"
             value={periodYm}
             onChange={(e) => {
               if (e.target.value) setPeriodYm(e.target.value);
             }}
           />
-          <button
-            type="button"
-            className="artb-btn artb-btn--primary"
-            disabled={busy || loading || isLocked}
-            onClick={handleRecalculate}
-          >
-            🔄 คำนวณยอดอัตโนมัติ
-          </button>
-          <button
-            type="button"
-            className="artb-btn artb-btn--warning"
-            disabled={busy || loading || isLocked}
-            onClick={handleCapitationClear}
-            title="ตัดยอดงบทดลองและปิดสถานะรายตัว (.103 / .201 / .209) ของงวดนี้เป็น SETTLED"
-          >
-            ✨ ตัดเหมาสิ้นเดือน
-          </button>
-          {isLocked ? (
-            <button
-              type="button"
-              className="artb-btn artb-btn--danger"
-              disabled={busy || loading}
-              onClick={() => setUnlockModalOpen(true)}
-            >
-              🔓 ปลดล็อกงวด
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="artb-btn artb-btn--success"
-              disabled={busy || loading || !detail}
-              onClick={handleLock}
-            >
-              🔒 ปิดงวดส่งบัญชี
-            </button>
+          {detail && (
+            <span className="wp-facts">
+              <Pill tone={isLocked ? 'neutral' : 'success'}>{isLocked ? 'ปิดงวดแล้ว' : 'เปิดงวด'}</Pill>
+              <span>กำหนดส่งบัญชี {formatThaiDate(detail.period.due_date)}</span>
+              <span>แหล่งเดบิต: {DR_SOURCE_LABELS[detail.period.dr_source || 'NONE'] || detail.period.dr_source}</span>
+            </span>
           )}
+          <div className="wp-actions">
+            <button type="button" className="wp-button" disabled={busy || loading || isLocked} onClick={handleRecalculate}>คำนวณยอดใหม่</button>
+            <button
+              type="button"
+              className="wp-button"
+              disabled={busy || loading || isLocked}
+              onClick={handleCapitationClear}
+              title="ตัดยอดงบทดลองและปิดสถานะรายตัว (.103 / .201 / .209) ของงวดนี้เป็น SETTLED"
+            >
+              ตัดเหมาสิ้นเดือน
+            </button>
+            {isLocked ? (
+              <button type="button" className="wp-button" disabled={busy || loading} onClick={() => setUnlockModalOpen(true)}>ปลดล็อกงวด</button>
+            ) : (
+              <button type="button" className="wp-button is-primary" disabled={busy || loading || !detail} onClick={handleLock}>ปิดงวดส่งบัญชี</button>
+            )}
+          </div>
         </div>
-      </div>
+      </section>
 
-      {/* Unified 3-Step AR Workflow Navigation Bar */}
-      <nav className="receivable-workflow-bar no-print" style={{ marginBottom: 14 }} aria-label="ขั้นตอนระบบทะเบียนลูกหนี้ค่ารักษา">
-        <button
-          type="button"
-          className="receivable-workflow-step"
-          onClick={() => navigateToArPage('receivable')}
-        >
-          <span>1. ตั้งลูกหนี้ประจำเดือน &amp; ปรับปรุงสิทธิ</span>
-        </button>
-        <span className="receivable-workflow-arrow" aria-hidden="true">→</span>
-        <button
-          type="button"
-          className="receivable-workflow-step"
-          onClick={() => navigateToArPage('receivableSettlement')}
-        >
-          <span>2. รับชำระ &amp; ตัดลูกหนี้ (STM / กองทุน / SMT)</span>
-        </button>
-        <span className="receivable-workflow-arrow" aria-hidden="true">→</span>
-        <span className="receivable-workflow-step is-active">
-          <span>3. งบทดลอง &amp; ทะเบียนคุมลูกหนี้ (รายงาน / Aging / Excel 3 หมวด)</span>
-        </span>
-      </nav>
-
-      {error && <div className="artb-alert artb-alert--error">⚠️ {error}</div>}
-      {notice && <div className="artb-alert artb-alert--ok">✅ {notice}</div>}
+      {error && <Notice tone="danger" title={error} />}
+      {notice && <Notice tone="success" title={notice} />}
 
       {detail && (
-        <div className="artb-kpi-grid">
-          <div className="artb-kpi-card">
-            <div className="artb-kpi-label">ยอดยกมา (เดบิต)</div>
-            <div className="artb-kpi-value">{formatMoney(detail.grand_total.opening_balance)}</div>
-            <div className="artb-kpi-sub">{detail.period.period_label}</div>
-          </div>
-          <div className="artb-kpi-card">
-            <div className="artb-kpi-label">เดบิตระหว่างเดือน (ตั้งใหม่ + ปรับเพิ่ม)</div>
-            <div className="artb-kpi-value">{formatMoney(detail.grand_total.total_debit)}</div>
-            <div className="artb-kpi-sub">
-              ตั้งลูกหนี้ {formatMoney(detail.grand_total.debit_posting)} | ปรับเพิ่ม {formatMoney(detail.grand_total.debit_adjustment)}
-            </div>
-          </div>
-          <div className="artb-kpi-card">
-            <div className="artb-kpi-label">เครดิตระหว่างเดือน (ใบสำคัญ + ตัดเร็ว + ปรับลด/เหมา)</div>
-            <div className="artb-kpi-value">{formatMoney(detail.grand_total.total_credit)}</div>
-            <div className="artb-kpi-sub">
-              ใบสำคัญ {formatMoney(detail.grand_total.credit_settlement)} | ตัดเร็ว {formatMoney(detail.grand_total.credit_auto_match || 0)} | ปรับลด/เหมา {formatMoney(detail.grand_total.credit_adjustment)}
-            </div>
-          </div>
-          <div className={`artb-kpi-card ${detail.unmatched_account_count > 0 ? 'artb-kpi-card--warn' : ''}`}>
-            <div className="artb-kpi-label">ยอดคงเหลือยกไป (เดบิต)</div>
-            <div className="artb-kpi-value">{formatMoney(detail.grand_total.closing_balance)}</div>
-            <div className="artb-kpi-sub">
-              {detail.unmatched_account_count > 0
-                ? `⚠️ มี ${detail.unmatched_account_count} บัญชีที่มียอดยกมารอแจกแจง (${formatMoney(detail.grand_total.unmatched_opening_balance)})`
-                : '✅ แจกแจงรายตัวครบตรงงบทดลอง'}
-            </div>
-          </div>
-        </div>
+        <Metrics>
+          <Metric label="ยอดยกมา (เดบิต)" value={formatMoney(detail.grand_total.opening_balance)} note={detail.period.period_label} />
+          <Metric
+            label="เดบิตระหว่างเดือน"
+            value={formatMoney(detail.grand_total.total_debit)}
+            note={`ตั้งลูกหนี้ ${formatMoney(detail.grand_total.debit_posting)} · ปรับเพิ่ม ${formatMoney(detail.grand_total.debit_adjustment)}`}
+          />
+          <Metric
+            label="เครดิตระหว่างเดือน"
+            value={formatMoney(detail.grand_total.total_credit)}
+            note={`ใบสำคัญ ${formatMoney(detail.grand_total.credit_settlement)} · ตัดเร็ว ${formatMoney(detail.grand_total.credit_auto_match || 0)} · ปรับลด/เหมา ${formatMoney(detail.grand_total.credit_adjustment)}`}
+          />
+          <Metric
+            label="ยอดคงเหลือยกไป (เดบิต)"
+            tone={detail.unmatched_account_count > 0 ? 'warning' : 'neutral'}
+            value={formatMoney(detail.grand_total.closing_balance)}
+            note={detail.unmatched_account_count > 0
+              ? `มี ${detail.unmatched_account_count} บัญชีที่ยอดยกมายังไม่แจกแจง (${formatMoney(detail.grand_total.unmatched_opening_balance)})`
+              : 'แจกแจงรายตัวครบตรงงบทดลอง'}
+          />
+        </Metrics>
       )}
 
-      <div className="artb-tabs">
-        <button
-          type="button"
-          className={`artb-tab ${activeTab === 'trialBalance' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('trialBalance')}
-        >
-          1. งบทดลองลูกหนี้ (Control Summary)
-        </button>
-        <button
-          type="button"
-          className={`artb-tab ${activeTab === 'subledger' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('subledger')}
-        >
-          2. แจกแจงรายตัวคงเหลือ (Sub-Ledger)
-        </button>
-        <button
-          type="button"
-          className={`artb-tab ${activeTab === 'opening' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('opening')}
-        >
-          3. ตั้งต้นยอดยกมา &amp; จับคู่รายตัวเก่า
-        </button>
-        <button
-          type="button"
-          className={`artb-tab ${activeTab === 'autoMatch' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('autoMatch')}
-        >
-          4. จับคู่ตัดหนี้ REP/STM (Auto-Match)
-        </button>
-        <button
-          type="button"
-          className={`artb-tab ${activeTab === 'reports' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('reports')}
-        >
-          5. ศูนย์รายงานมาตรฐาน &amp; Export 3 หมวด
-        </button>
-        <button
-          type="button"
-          className={`artb-tab ${activeTab === 'manual' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('manual')}
-        >
-          6. ปรับปรุง Manual / ล้างงวด (Admin) &amp; ประวัติ
-        </button>
-      </div>
+      <ArTabs
+        label="ส่วนของงบทดลองและทะเบียนคุม"
+        value={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { key: 'trialBalance', label: 'งบทดลอง' },
+          { key: 'subledger', label: 'รายตัวคงเหลือ' },
+          { key: 'opening', label: 'ยอดยกมา' },
+          { key: 'autoMatch', label: 'จับคู่ตัดหนี้ REP/STM' },
+          { key: 'reports', label: 'รายงานและ Excel' },
+          { key: 'manual', label: 'ปรับปรุงและประวัติ' },
+        ]}
+      />
 
-      {loading && <div className="artb-card">กำลังโหลดข้อมูลงบทดลองลูกหนี้...</div>}
+      {loading && <div className="wp-panel wp-empty" role="status">กำลังโหลดงบทดลองลูกหนี้…</div>}
 
       {!loading && detail && activeTab === 'trialBalance' && (
         <div className="artb-card">
           <div className="artb-card-header">
             <h2>งบทดลองลูกหนี้ค่ารักษาพยาบาล {detail.period.period_label}</h2>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" className="artb-btn artb-btn--outline" onClick={handlePrintTrialBalance}>
-                🖨️ พิมพ์ A4 (งบทดลอง)
+            <div className="wp-actions">
+              <button type="button" className="wp-button" onClick={handlePrintTrialBalance}>
+                พิมพ์ A4 (งบทดลอง)
               </button>
-              <button type="button" className="artb-btn artb-btn--success" onClick={handleExportTrialBalanceExcel}>
-                📥 ส่งออก Excel
+              <button type="button" className="wp-button" onClick={handleExportTrialBalanceExcel}>
+                ส่งออก Excel
               </button>
             </div>
           </div>
@@ -1648,8 +1558,7 @@ export const ArTrialBalancePage: React.FC = () => {
                         <td style={{ textAlign: 'center' }}>
                           <button
                             type="button"
-                            className="artb-btn artb-btn--outline"
-                            style={{ padding: '3px 8px', fontSize: '0.75rem' }}
+                            className="wp-button is-small"
                             onClick={(ev) => {
                               ev.stopPropagation();
                               handleDrillDown(l.account_code);
@@ -1696,11 +1605,10 @@ export const ArTrialBalancePage: React.FC = () => {
         <div className="artb-card">
           <div className="artb-card-header">
             <h2>ทะเบียนแจกแจงรายตัวลูกหนี้คงเหลือ</h2>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <select
+            <div className="wp-actions">
+              <select aria-label="บัญชีลูกหนี้"
                 value={selectedAccount}
                 onChange={(e) => setSelectedAccount(e.target.value)}
-                style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid #cbd5e1', minWidth: 280 }}
               >
                 {detail.lines.map((l) => (
                   <option key={l.account_code} value={l.account_code}>
@@ -1708,18 +1616,17 @@ export const ArTrialBalancePage: React.FC = () => {
                   </option>
                 ))}
               </select>
-              <input
+              <input aria-label="ค้นหา HN, VN, AN หรือชื่อ"
                 type="text"
                 placeholder="ค้นหา HN / VN / AN / ชื่อ..."
                 value={subledgerSearch}
                 onChange={(e) => setSubledgerSearch(e.target.value)}
-                style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid #cbd5e1' }}
               />
-              <button type="button" className="artb-btn artb-btn--outline" disabled={!subledger} onClick={handlePrintSubledger}>
-                🖨️ พิมพ์ A4 รายตัว
+              <button type="button" className="wp-button" disabled={!subledger} onClick={handlePrintSubledger}>
+                พิมพ์ A4 รายตัว
               </button>
-              <button type="button" className="artb-btn artb-btn--success" disabled={!subledger} onClick={handleExportSubledgerExcel}>
-                📥 Excel 2 ชีต
+              <button type="button" className="wp-button" disabled={!subledger} onClick={handleExportSubledgerExcel}>
+                Excel 2 ชีต
               </button>
             </div>
           </div>
@@ -1728,7 +1635,7 @@ export const ArTrialBalancePage: React.FC = () => {
 
           {!subledgerLoading && subledger && (
             <>
-              <div className="artb-alert artb-alert--ok" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <div className={`artb-alert ${subledger.is_reconciled ? 'artb-alert--ok' : 'artb-alert--warn'}`} role="status">
                 <span>
                   บัญชี <strong>{subledger.line.account_code}</strong> ({subledger.line.account_name}) | ยอดคุมงบทดลองยกไป:{' '}
                   <strong>{formatMoney(subledger.line.closing_balance)}</strong> บาท
@@ -1737,31 +1644,18 @@ export const ArTrialBalancePage: React.FC = () => {
                   รายตัวที่จับคู่ได้: <strong>{formatMoney(subledger.itemized_total_remaining)}</strong> | ยกมารอแจกแจง:{' '}
                   <strong>{formatMoney(subledger.unmatched_opening_balance)}</strong> | รวมทั้งสิ้น:{' '}
                   <strong>{formatMoney(subledger.reconciled_total)}</strong>{' '}
-                  {subledger.is_reconciled ? '✅ ตรงยอดคุม' : '⚠️ มีผลต่างรอคำนวณ/จับคู่'}
+                  {subledger.is_reconciled ? 'ตรงยอดคุม' : 'มีผลต่างรอคำนวณ/จับคู่'}
                 </span>
               </div>
 
               {Object.values(reclassSelectedIds).some(Boolean) && (
-                <div
-                  style={{
-                    margin: '10px 0',
-                    padding: 12,
-                    borderRadius: 8,
-                    background: '#eff6ff',
-                    border: '1px solid #bfdbfe',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: 8,
-                    alignItems: 'center',
-                  }}
-                >
+                <div className="artb-alert artb-alert--info">
                   <strong>
-                    🔁 โอนย้ายสิทธิข้ามบัญชี ({Object.values(reclassSelectedIds).filter(Boolean).length} รายการ):
+                    โอนย้ายสิทธิข้ามบัญชี ({Object.values(reclassSelectedIds).filter(Boolean).length} รายการ):
                   </strong>
-                  <select
+                  <select aria-label="บัญชีปลายทาง"
                     value={reclassTargetAccount}
                     onChange={(e) => setReclassTargetAccount(e.target.value)}
-                    style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid #93c5fd', maxWidth: 280 }}
                   >
                     <option value="">-- เลือกบัญชีปลายทาง --</option>
                     {(meta?.accounts || [])
@@ -1772,31 +1666,29 @@ export const ArTrialBalancePage: React.FC = () => {
                         </option>
                       ))}
                   </select>
-                  <input
+                  <input aria-label="เลขที่เอกสารหรือหนังสือ"
                     type="text"
                     placeholder="เลขที่เอกสาร/หนังสือ"
                     value={reclassDocNo}
                     onChange={(e) => setReclassDocNo(e.target.value)}
-                    style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', width: 150 }}
                   />
-                  <input
+                  <input aria-label="หมายเหตุการโอนย้าย"
                     type="text"
                     placeholder="หมายเหตุการโอนย้าย"
                     value={reclassReason}
                     onChange={(e) => setReclassReason(e.target.value)}
-                    style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', width: 200 }}
                   />
                   <button
                     type="button"
-                    className="artb-btn artb-btn--primary"
+                    className="wp-button is-primary"
                     disabled={busy || isLocked || !reclassTargetAccount}
                     onClick={handleCommitReclassify}
                   >
-                    ✅ ยืนยันโอนย้ายคู่บัญชี
+                    ยืนยันโอนย้ายคู่บัญชี
                   </button>
                   <button
                     type="button"
-                    className="artb-btn artb-btn--outline"
+                    className="wp-button"
                     disabled={busy}
                     onClick={() => setReclassSelectedIds({})}
                   >
@@ -1828,7 +1720,7 @@ export const ArTrialBalancePage: React.FC = () => {
                   <tbody>
                     {filteredSubledgerItems.length === 0 ? (
                       <tr>
-                        <td colSpan={14} style={{ textAlign: 'center', color: '#64748b', padding: 18 }}>
+                        <td colSpan={14} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 18 }}>
                           ไม่พบรายการค้างรับในบัญชีนี้
                         </td>
                       </tr>
@@ -1837,7 +1729,7 @@ export const ArTrialBalancePage: React.FC = () => {
                         <tr key={`${it.visit_key}-${idx}`} className={it.is_unmatched_opening ? 'artb-row-unmatched' : ''}>
                           <td style={{ textAlign: 'center' }}>
                             {!it.is_unmatched_opening && it.id ? (
-                              <input
+                              <input aria-label={`เลือกโอนย้าย HN ${it.hn} วันที่ ${formatThaiDate(it.service_date)}`}
                                 type="checkbox"
                                 disabled={isLocked}
                                 checked={Boolean(reclassSelectedIds[it.id])}
@@ -1859,7 +1751,7 @@ export const ArTrialBalancePage: React.FC = () => {
                           <td>
                             {it.patient_name}
                             {it.notes && (
-                              <div style={{ fontSize: '0.74rem', opacity: 0.8 }}>{it.notes}</div>
+                              <div style={{ fontSize: 12, opacity: 0.8 }}>{it.notes}</div>
                             )}
                           </td>
                           <td style={{ whiteSpace: 'nowrap', textAlign: 'center' }}>
@@ -1900,17 +1792,17 @@ export const ArTrialBalancePage: React.FC = () => {
           <div className="artb-card">
             <div className="artb-card-header">
               <h2>1) ตั้งต้น / นำเข้ายอดยกมาตามผังบัญชี (งบทดลองยอดคุม)</h2>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" className="artb-btn artb-btn--outline" onClick={handleDownloadOpeningControlTemplate}>
-                  📄 ดาวน์โหลดเทมเพลต Excel
+              <div className="wp-actions">
+                <button type="button" className="wp-button" onClick={handleDownloadOpeningControlTemplate}>
+                  ดาวน์โหลดเทมเพลต Excel
                 </button>
                 <button
                   type="button"
-                  className="artb-btn artb-btn--primary"
+                  className="wp-button"
                   disabled={busy || isLocked}
                   onClick={() => openingControlInputRef.current?.click()}
                 >
-                  📤 นำเข้า Excel งบทดลอง
+                  นำเข้า Excel งบทดลอง
                 </button>
                 <input
                   ref={openingControlInputRef}
@@ -1921,11 +1813,11 @@ export const ArTrialBalancePage: React.FC = () => {
                 />
                 <button
                   type="button"
-                  className="artb-btn artb-btn--success"
+                  className="wp-button is-primary"
                   disabled={busy || isLocked}
                   onClick={handleSaveOpeningBalances}
                 >
-                  💾 บันทึกยอดยกมาทั้งหมด
+                  บันทึกยอดยกมาทั้งหมด
                 </button>
               </div>
             </div>
@@ -1946,7 +1838,7 @@ export const ArTrialBalancePage: React.FC = () => {
                       <td className="artb-code">{l.account_code}</td>
                       <td>{l.account_name}</td>
                       <td>
-                        <input
+                        <input aria-label={`ยอดยกมาของบัญชี ${l.account_code}`}
                           type="number"
                           step="0.01"
                           disabled={isLocked}
@@ -1977,17 +1869,17 @@ export const ArTrialBalancePage: React.FC = () => {
           <div className="artb-card">
             <div className="artb-card-header">
               <h2>2) นำเข้ารายตัวค้างรับเดิมจาก Excel</h2>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" className="artb-btn artb-btn--outline" onClick={handleDownloadOpeningSubledgerTemplate}>
-                  📄 ดาวน์โหลดเทมเพลตรายตัว
+              <div className="wp-actions">
+                <button type="button" className="wp-button" onClick={handleDownloadOpeningSubledgerTemplate}>
+                  ดาวน์โหลดเทมเพลตรายตัว
                 </button>
                 <button
                   type="button"
-                  className="artb-btn artb-btn--primary"
+                  className="wp-button"
                   disabled={busy || isLocked}
                   onClick={() => openingSubledgerInputRef.current?.click()}
                 >
-                  📤 นำเข้า Excel รายตัวเก่า
+                  นำเข้า Excel รายตัวเก่า
                 </button>
                 <input
                   ref={openingSubledgerInputRef}
@@ -1998,7 +1890,7 @@ export const ArTrialBalancePage: React.FC = () => {
                 />
               </div>
             </div>
-            <p style={{ margin: 0, fontSize: '0.84rem', color: '#475569' }}>
+            <p style={{ margin: 0, fontSize: 13, color: '#475569' }}>
               รองรับคอลัมน์: รหัสบัญชี (รวม .01 / .02), ประเภท (OPD/IPD), VN/AN, HN, ชื่อผู้ป่วย, วันที่รับบริการ, ยอดคงเหลือ, ยอดตัดแล้ว
             </p>
           </div>
@@ -2006,14 +1898,14 @@ export const ArTrialBalancePage: React.FC = () => {
           <div className="artb-card">
             <div className="artb-card-header">
               <h2>2.5) นำเข้าทะเบียนคุมลูกหนี้ Excel 3 หมวด (หลายชีต: ภาครัฐ / ภายนอก / ระหว่างกัน)</h2>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div className="wp-actions">
                 <button
                   type="button"
-                  className="artb-btn artb-btn--primary"
+                  className="wp-button"
                   disabled={busy || isLocked}
                   onClick={() => multiSheetWorkbookInputRef.current?.click()}
                 >
-                  📂 เลือกไฟล์ Excel ทะเบียนลูกหนี้ (หลายชีต)
+                  เลือกไฟล์ Excel ทะเบียนลูกหนี้ (หลายชีต)
                 </button>
                 <input
                   ref={multiSheetWorkbookInputRef}
@@ -2024,7 +1916,7 @@ export const ArTrialBalancePage: React.FC = () => {
                 />
               </div>
             </div>
-            <p style={{ margin: '0 0 10px', fontSize: '0.84rem', color: '#475569' }}>
+            <p style={{ margin: '0 0 10px', fontSize: 13, color: '#475569' }}>
               รองรับไฟล์ทะเบียนคุมลูกหนี้รายตัวของโรงพยาบาลทั้ง 3 เล่ม (23 ชีต) โดยจับคู่ชื่อชีตกับรหัสบัญชีอัตโนมัติ แปลงวันที่ พ.ศ./ค.ศ. ที่เพี้ยน คัดกรองแถวปิดยอด 0 และแจ้งเตือนยอดติดลบก่อนนำเข้าจริง
             </p>
 
@@ -2039,29 +1931,29 @@ export const ArTrialBalancePage: React.FC = () => {
                     background: '#f8fafc',
                     borderRadius: 8,
                     border: '1px solid #e2e8f0',
-                    fontSize: '0.84rem',
+                    fontSize: 13,
                   }}
                 >
                   <div>
-                    <div style={{ color: '#64748b' }}>ไฟล์</div>
+                    <div style={{ color: 'var(--text-muted)' }}>ไฟล์</div>
                     <strong>{workbookPreview.fileName}</strong>
                   </div>
                   <div>
-                    <div style={{ color: '#64748b' }}>จับคู่ชีตได้</div>
+                    <div style={{ color: 'var(--text-muted)' }}>จับคู่ชีตได้</div>
                     <strong>
                       {workbookPreview.totals.mappedSheetCount} / {workbookPreview.totals.sheetCount} ชีต
                     </strong>
                   </div>
                   <div>
-                    <div style={{ color: '#64748b' }}>ค้างรับที่พร้อมนำเข้า</div>
+                    <div style={{ color: 'var(--text-muted)' }}>ค้างรับที่พร้อมนำเข้า</div>
                     <strong>{workbookPreview.totals.openRowCount.toLocaleString()} รายการ</strong>
                   </div>
                   <div>
-                    <div style={{ color: '#64748b' }}>ยอดคงเหลือรวม</div>
+                    <div style={{ color: 'var(--text-muted)' }}>ยอดคงเหลือรวม</div>
                     <strong>{formatMoney(workbookPreview.totals.totalRemainingAmount)} บาท</strong>
                   </div>
                   <div>
-                    <div style={{ color: '#64748b' }}>ข้ามยอด 0 / ติดลบ</div>
+                    <div style={{ color: 'var(--text-muted)' }}>ข้ามยอด 0 / ติดลบ</div>
                     <strong>
                       {workbookPreview.totals.skippedZeroCount.toLocaleString()} /{' '}
                       <span style={{ color: workbookPreview.totals.negativeRowCount > 0 ? '#dc2626' : '#0f172a' }}>
@@ -2070,7 +1962,7 @@ export const ArTrialBalancePage: React.FC = () => {
                     </strong>
                   </div>
                   <div>
-                    <div style={{ color: '#64748b' }}>แก้ไขอัตโนมัติ / รอตรวจวันที่</div>
+                    <div style={{ color: 'var(--text-muted)' }}>แก้ไขอัตโนมัติ / รอตรวจวันที่</div>
                     <strong>
                       {workbookPreview.totals.dateAutoFixedCount.toLocaleString()} /{' '}
                       <span style={{ color: workbookPreview.totals.dateNeedsReviewCount > 0 ? '#d97706' : '#0f172a' }}>
@@ -2100,14 +1992,14 @@ export const ArTrialBalancePage: React.FC = () => {
                           <td>
                             <strong>{s.sheetName}</strong>
                             {s.allowBatchWithoutHn && (
-                              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>โหมดรายงวด/กลุ่ม</div>
+                              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>โหมดรายงวด/กลุ่ม</div>
                             )}
                           </td>
                           <td>
-                            <select
+                            <select aria-label={`บัญชีของชีต ${s.sheetName}`}
                               value={workbookOverrides[s.sheetName] ?? s.mappedAccountCode ?? ''}
                               onChange={(e) => handleWorkbookSheetAccountChange(s.sheetName, e.target.value)}
-                              style={{ maxWidth: 260, fontSize: '0.8rem' }}
+                              style={{ maxWidth: 260, fontSize: 13 }}
                             >
                               <option value="">-- ยังไม่จับคู่บัญชี --</option>
                               {(meta?.accounts || []).map((acc) => (
@@ -2142,7 +2034,7 @@ export const ArTrialBalancePage: React.FC = () => {
                   <div>
                     <button
                       type="button"
-                      className="artb-btn artb-btn--outline"
+                      className="wp-button"
                       onClick={() => setShowWorkbookAnomalies((prev) => !prev)}
                     >
                       {showWorkbookAnomalies ? 'ซ่อน' : 'ดู'}รายการตรวจพบความผิดปกติ / แก้ไขวันที่ (
@@ -2157,7 +2049,7 @@ export const ArTrialBalancePage: React.FC = () => {
                           border: '1px solid #e2e8f0',
                           borderRadius: 6,
                           padding: 8,
-                          fontSize: '0.8rem',
+                          fontSize: 13,
                           background: '#fff',
                         }}
                       >
@@ -2195,7 +2087,7 @@ export const ArTrialBalancePage: React.FC = () => {
                   <div style={{ display: 'flex', gap: 8 }}>
                     <button
                       type="button"
-                      className="artb-btn artb-btn--outline"
+                      className="wp-button"
                       disabled={busy}
                       onClick={() => {
                         setWorkbookPreview(null);
@@ -2207,11 +2099,11 @@ export const ArTrialBalancePage: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      className="artb-btn artb-btn--success"
+                      className="wp-button is-primary"
                       disabled={busy || isLocked || workbookPreview.totals.openRowCount === 0}
                       onClick={handleCommitMultiSheetWorkbook}
                     >
-                      ✅ ยืนยันนำเข้า ({workbookPreview.totals.openRowCount.toLocaleString()} รายการ)
+                      ยืนยันนำเข้า ({workbookPreview.totals.openRowCount.toLocaleString()} รายการ)
                     </button>
                   </div>
                 </div>
@@ -2253,12 +2145,12 @@ export const ArTrialBalancePage: React.FC = () => {
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-              <button type="button" className="artb-btn artb-btn--primary" disabled={busy || isLocked} onClick={handlePreviewHosxpHistory}>
-                🔎 ค้นหา Visit ค้างรับจาก HOSxP
+              <button type="button" className={`wp-button ${hosxpPreview.length > 0 ? '' : 'is-primary'}`} disabled={busy || isLocked} onClick={handlePreviewHosxpHistory}>
+                ค้นหา Visit ค้างรับจาก HOSxP
               </button>
               {hosxpPreview.length > 0 && (
-                <button type="button" className="artb-btn artb-btn--success" disabled={busy || isLocked} onClick={handleImportHosxpSelected}>
-                  ✅ นำเข้ารายการที่เลือก ({hosxpSelectedKeys.size})
+                <button type="button" className="wp-button is-primary" disabled={busy || isLocked} onClick={handleImportHosxpSelected}>
+                  นำเข้ารายการที่เลือก ({hosxpSelectedKeys.size})
                 </button>
               )}
             </div>
@@ -2268,7 +2160,7 @@ export const ArTrialBalancePage: React.FC = () => {
                   <thead>
                     <tr>
                       <th>
-                        <input
+                        <input aria-label="เลือกทุกรายการ"
                           type="checkbox"
                           checked={hosxpSelectedKeys.size === hosxpPreview.length}
                           onChange={(e) =>
@@ -2295,7 +2187,7 @@ export const ArTrialBalancePage: React.FC = () => {
                       return (
                         <tr key={k}>
                           <td style={{ textAlign: 'center' }}>
-                            <input
+                            <input aria-label={`เลือก HN ${it.hn}`}
                               type="checkbox"
                               checked={hosxpSelectedKeys.has(k)}
                               onChange={(e) => {
@@ -2319,7 +2211,7 @@ export const ArTrialBalancePage: React.FC = () => {
                   </tbody>
                 </table>
                 {hosxpPreview.length > 100 && (
-                  <p style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                  <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                     แสดงตัวอย่าง 100 รายการแรก จากทั้งหมด {hosxpPreview.length} รายการ (เมื่อกดนำเข้าจะนำเข้าตามจำนวนที่เลือกทั้งหมด)
                   </p>
                 )}
@@ -2332,17 +2224,17 @@ export const ArTrialBalancePage: React.FC = () => {
       {!loading && detail && activeTab === 'autoMatch' && (
         <div className="artb-card">
           <div className="artb-card-header">
-            <h2>⚡ จับคู่ตัดหนี้อัตโนมัติ (Auto-Match REP / STM)</h2>
+            <h2>จับคู่ตัดหนี้อัตโนมัติ (Auto-Match REP / STM)</h2>
             <button
               type="button"
-              className="artb-btn artb-btn--primary"
+              className={`wp-button ${autoMatchResult ? '' : 'is-primary'}`}
               disabled={busy}
               onClick={handlePreviewAutoMatch}
             >
-              🔍 ค้นหาคู่ตัดหนี้จาก REP/STM
+              ค้นหาคู่ตัดหนี้จาก REP/STM
             </button>
           </div>
-          <p style={{ margin: '0 0 12px', fontSize: '0.84rem', color: '#475569' }}>
+          <p style={{ margin: '0 0 12px', fontSize: 13, color: '#475569' }}>
             เทียบรายการลูกหนี้รายตัวที่ค้างรับ (`OPEN/PARTIAL`) กับข้อมูลโอนเงิน STM และ REP ในระบบด้วยลำดับความแม่นยำ: AN ตรงกัน → REP+HN → HN+วันที่รับบริการ → CID+วันที่รับบริการ
           </p>
 
@@ -2393,35 +2285,35 @@ export const ArTrialBalancePage: React.FC = () => {
                   background: '#f8fafc',
                   borderRadius: 8,
                   border: '1px solid #e2e8f0',
-                  fontSize: '0.84rem',
+                  fontSize: 13,
                 }}
               >
                 <div>
-                  <div style={{ color: '#64748b' }}>จับคู่ได้ / ค้างรับทั้งหมด</div>
+                  <div style={{ color: 'var(--text-muted)' }}>จับคู่ได้ / ค้างรับทั้งหมด</div>
                   <strong>
                     {autoMatchResult.matched_count.toLocaleString()} / {autoMatchResult.total_open_items.toLocaleString()}
                   </strong>
                 </div>
                 <div>
-                  <div style={{ color: '#64748b' }}>ความมั่นใจสูง / ปานกลาง</div>
+                  <div style={{ color: 'var(--text-muted)' }}>ความมั่นใจสูง / ปานกลาง</div>
                   <strong>
                     {autoMatchResult.high_confidence_count.toLocaleString()} / {autoMatchResult.medium_confidence_count.toLocaleString()}
                   </strong>
                 </div>
                 <div>
-                  <div style={{ color: '#64748b' }}>ยอดค้างรับที่จับคู่ได้</div>
+                  <div style={{ color: 'var(--text-muted)' }}>ยอดค้างรับที่จับคู่ได้</div>
                   <strong>{formatMoney(autoMatchResult.total_remaining_matched)} บาท</strong>
                 </div>
                 <div>
-                  <div style={{ color: '#64748b' }}>ยอดจ่ายตาม STM/REP</div>
+                  <div style={{ color: 'var(--text-muted)' }}>ยอดจ่ายตาม STM/REP</div>
                   <strong>{formatMoney(autoMatchResult.total_paid_matched)} บาท</strong>
                 </div>
                 <div>
-                  <div style={{ color: '#64748b' }}>ส่วนสูง (Over)</div>
+                  <div style={{ color: 'var(--text-muted)' }}>ส่วนสูง (Over)</div>
                   <strong style={{ color: '#15803d' }}>{formatMoney(autoMatchResult.total_over_amount)} บาท</strong>
                 </div>
                 <div>
-                  <div style={{ color: '#64748b' }}>ส่วนต่ำ (Under)</div>
+                  <div style={{ color: 'var(--text-muted)' }}>ส่วนต่ำ (Under)</div>
                   <strong style={{ color: '#b45309' }}>{formatMoney(autoMatchResult.total_under_amount)} บาท</strong>
                 </div>
               </div>
@@ -2444,7 +2336,7 @@ export const ArTrialBalancePage: React.FC = () => {
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       <button
                         type="button"
-                        className="artb-btn artb-btn--outline"
+                        className="wp-button"
                         onClick={() => {
                           const all: Record<number, boolean> = {};
                           autoMatchResult.proposals.forEach((p) => {
@@ -2457,12 +2349,12 @@ export const ArTrialBalancePage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        className="artb-btn artb-btn--outline"
+                        className="wp-button"
                         onClick={() => setAutoMatchSelected({})}
                       >
                         ยกเลิกการเลือก
                       </button>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', cursor: 'pointer' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
                         <input
                           type="checkbox"
                           checked={autoMatchCloseUnder}
@@ -2473,7 +2365,7 @@ export const ArTrialBalancePage: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      className="artb-btn artb-btn--success"
+                      className="wp-button is-primary"
                       disabled={
                         busy ||
                         isLocked ||
@@ -2481,7 +2373,7 @@ export const ArTrialBalancePage: React.FC = () => {
                       }
                       onClick={handleCommitAutoMatch}
                     >
-                      ✅ ยืนยันตัดรับชำระ ({Object.values(autoMatchSelected).filter(Boolean).length} รายการ)
+                      ยืนยันตัดรับชำระ ({Object.values(autoMatchSelected).filter(Boolean).length} รายการ)
                     </button>
                   </div>
 
@@ -2506,7 +2398,7 @@ export const ArTrialBalancePage: React.FC = () => {
                         {autoMatchResult.proposals.slice(0, 200).map((p) => (
                           <tr key={p.subledger_id}>
                             <td style={{ textAlign: 'center' }}>
-                              <input
+                              <input aria-label={`เลือกคู่ตัดหนี้ HN ${p.hn} วันที่ ${formatThaiDate(p.service_date)}`}
                                 type="checkbox"
                                 checked={Boolean(autoMatchSelected[p.subledger_id])}
                                 onChange={(e) =>
@@ -2528,7 +2420,7 @@ export const ArTrialBalancePage: React.FC = () => {
                             </td>
                             <td>
                               <strong>{p.source}</strong> {p.ref_no}
-                              <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                                 โอน {formatThaiDate(p.transfer_date)}
                               </div>
                             </td>
@@ -2554,7 +2446,7 @@ export const ArTrialBalancePage: React.FC = () => {
                       </tbody>
                     </table>
                     {autoMatchResult.proposals.length > 200 && (
-                      <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: 6 }}>
+                      <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 6 }}>
                         แสดง 200 รายการแรก จากทั้งหมด {autoMatchResult.proposals.length.toLocaleString()} รายการที่จับคู่ได้
                       </p>
                     )}
@@ -2567,20 +2459,20 @@ export const ArTrialBalancePage: React.FC = () => {
           {/* Auto-Match Batch History & Void */}
           <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid #e2e8f0' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <h3 style={{ margin: 0, fontSize: '1rem' }}>📜 ประวัติชุดตัดหนี้เร็ว Auto-Match ในงวดนี้ &amp; ยกเลิกคืนยอด (Void)</h3>
+              <h3 style={{ margin: 0, fontSize: '1rem' }}>ประวัติชุดตัดหนี้เร็ว Auto-Match ในงวดนี้ &amp; ยกเลิกคืนยอด (Void)</h3>
               <button
                 type="button"
-                className="artb-btn artb-btn--outline"
+                className="wp-button"
                 disabled={autoMatchBatchesLoading}
                 onClick={() => void loadAutoMatchBatches(detail.period.id)}
               >
-                🔄 รีเฟรชประวัติ
+                รีเฟรชประวัติ
               </button>
             </div>
             {autoMatchBatchesLoading ? (
-              <p style={{ fontSize: '0.84rem', color: '#64748b' }}>กำลังโหลดประวัติชุดตัดหนี้เร็ว...</p>
+              <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>กำลังโหลดประวัติชุดตัดหนี้เร็ว...</p>
             ) : autoMatchBatches.length === 0 ? (
-              <p style={{ fontSize: '0.84rem', color: '#64748b', margin: 0 }}>
+              <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: 0 }}>
                 ยังไม่มีประวัติการตัดหนี้เร็ว Auto-Match ในงวดนี้
               </p>
             ) : (
@@ -2609,10 +2501,10 @@ export const ArTrialBalancePage: React.FC = () => {
                           <td>
                             {isVoided ? (
                               <span className="artb-pill artb-pill--warn" title={b.void_reason || ''}>
-                                🚫 ยกเลิกแล้ว ({b.voided_by || '-'})
+                                ยกเลิกแล้ว ({b.voided_by || '-'})
                               </span>
                             ) : (
-                              <span className="artb-pill artb-pill--ok">✅ ปกติ</span>
+                              <span className="artb-pill artb-pill--ok">ปกติ</span>
                             )}
                           </td>
                           <td style={{ whiteSpace: 'nowrap' }}>{formatThaiDate(b.entry_date)}</td>
@@ -2627,12 +2519,11 @@ export const ArTrialBalancePage: React.FC = () => {
                             {!isVoided && (
                               <button
                                 type="button"
-                                className="artb-btn artb-btn--danger"
-                                style={{ padding: '3px 9px', fontSize: '0.76rem' }}
+                                className="wp-button is-small is-quiet-danger"
                                 disabled={busy || isLocked}
                                 onClick={() => void handleVoidAutoMatchBatch(b.batch_ref)}
                               >
-                                🚫 ยกเลิก (Void)
+                                ยกเลิก (Void)
                               </button>
                             )}
                           </td>
@@ -2650,36 +2541,18 @@ export const ArTrialBalancePage: React.FC = () => {
       {/* แบบ 4 แบบและรายงาน 8 รูปแบบไม่ใช้ข้อมูลงวด จึงต้องเปิดได้แม้งบทดลองโหลดไม่สำเร็จ */}
       {activeTab === 'reports' && (
         <>
-          <div className="artb-subtabs no-print">
-            <button
-              type="button"
-              className={`artb-subtab ${reportSubTab === 'rollup54' ? 'is-active' : ''}`}
-              onClick={() => setReportSubTab('rollup54')}
-            >
-              🏛️ 1. สรุปผังมาตรฐาน สธ. 54 บัญชี (Roll-up &amp; เทียบ HOSxP)
-            </button>
-            <button
-              type="button"
-              className={`artb-subtab ${reportSubTab === 'aging' ? 'is-active' : ''}`}
-              onClick={() => setReportSubTab('aging')}
-            >
-              📊 2. อายุลูกหนี้ (Aging) / รพ.คู่กรณี &amp; Export Excel 3 หมวด
-            </button>
-            <button
-              type="button"
-              className={`artb-subtab ${reportSubTab === 'official4' ? 'is-active' : ''}`}
-              onClick={() => setReportSubTab('official4')}
-            >
-              📑 3. แบบลูกหนี้ราชการ 4 แบบ
-            </button>
-            <button
-              type="button"
-              className={`artb-subtab ${reportSubTab === 'standard6' ? 'is-active' : ''}`}
-              onClick={() => setReportSubTab('standard6')}
-            >
-              📋 4. รายงานลูกหนี้มาตรฐาน 8 รูปแบบ
-            </button>
-          </div>
+          <ArTabs
+            sub
+            label="เลือกรายงาน"
+            value={reportSubTab}
+            onChange={setReportSubTab}
+            items={[
+              { key: 'rollup54', label: 'ผังมาตรฐาน 54 บัญชี' },
+              { key: 'aging', label: 'อายุหนี้ รพ.คู่กรณี และ Excel 3 หมวด' },
+              { key: 'official4', label: 'แบบราชการ 4 แบบ' },
+              { key: 'standard6', label: 'รายงานมาตรฐาน 8 รูปแบบ' },
+            ]}
+          />
 
           {!loading && detail && reportSubTab === 'rollup54' && (
             <div className="artb-card">
@@ -2688,12 +2561,12 @@ export const ArTrialBalancePage: React.FC = () => {
                   <h2 style={{ marginBottom: 4 }}>
                     สรุปทะเบียนลูกหนี้ตามผังบัญชีมาตรฐาน สธ. 54 บัญชี (รวมยอดบัญชีย่อยระดับ 4 อัตโนมัติ)
                   </h2>
-                  <p style={{ margin: 0, fontSize: '0.82rem', color: '#64748b' }}>
+                  <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
                     บัญชีย่อยระดับ 4 เช่น .216.01/.02, .301.01, .302.01, .307.01/.02/.03 (รวม ปกส.ไต) ถูก Roll-up ขึ้นรหัสแม่ 3 หลักอัตโนมัติ โดยยอดรวมตรงกับงบทดลอง 100%
                   </p>
                 </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', fontWeight: 600, cursor: 'pointer' }}>
+                <div className="wp-actions">
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
                     <input
                       type="checkbox"
                       checked={compareHosxp}
@@ -2703,19 +2576,19 @@ export const ArTrialBalancePage: React.FC = () => {
                   </label>
                   <button
                     type="button"
-                    className="artb-btn artb-btn--outline"
+                    className="wp-button"
                     disabled={!rollupReport || rollupLoading}
                     onClick={handlePrintOfficial54}
                   >
-                    🖨️ พิมพ์ A4 (54 บัญชี)
+                    พิมพ์ A4 (54 บัญชี)
                   </button>
                   <button
                     type="button"
-                    className="artb-btn artb-btn--success"
+                    className="wp-button"
                     disabled={!rollupReport || rollupLoading}
                     onClick={handleExportOfficial54Excel}
                   >
-                    📥 ส่งออก Excel
+                    ส่งออก Excel
                   </button>
                 </div>
               </div>
@@ -2754,13 +2627,12 @@ export const ArTrialBalancePage: React.FC = () => {
                                 {hasSubs && (
                                   <button
                                     type="button"
-                                    className="artb-btn artb-btn--outline"
-                                    style={{ marginLeft: 8, padding: '2px 7px', fontSize: '0.72rem' }}
+                                    className="wp-button is-small"
                                     onClick={() =>
                                       setExpandedRollupCodes((prev) => ({ ...prev, [r.code]: !isExp }))
                                     }
                                   >
-                                    {isExp ? '▲ ซ่อนบัญชีย่อย' : `▼ ดู ${r.sub_accounts.length} บัญชีย่อย`}
+                                    {isExp ? 'ซ่อนบัญชีย่อย' : `ดู ${r.sub_accounts.length} บัญชีย่อย`}
                                   </button>
                                 )}
                               </td>
@@ -2789,7 +2661,7 @@ export const ArTrialBalancePage: React.FC = () => {
                             {hasSubs &&
                               isExp &&
                               r.sub_accounts.map((sub) => (
-                                <tr key={sub.code} style={{ background: '#f8fafc', fontSize: '0.82rem' }}>
+                                <tr key={sub.code} style={{ background: '#f8fafc', fontSize: 13 }}>
                                   <td />
                                   <td className="artb-code" style={{ paddingLeft: 16 }}>
                                     ↳ {sub.code}
@@ -2797,7 +2669,7 @@ export const ArTrialBalancePage: React.FC = () => {
                                   <td style={{ color: '#475569' }}>{sub.name}</td>
                                   <td className="artb-num">{formatMoneyOrBlank(sub.opening_balance)}</td>
                                   <td className="artb-num">{formatMoneyOrBlank(sub.total_debit)}</td>
-                                  <td className="artb-num" colSpan={3} style={{ textAlign: 'right', color: '#64748b' }}>
+                                  <td className="artb-num" colSpan={3} style={{ textAlign: 'right', color: 'var(--text-muted)' }}>
                                     รวม Cr.: {formatMoneyOrBlank(sub.total_credit)}
                                   </td>
                                   <td className="artb-num">{formatMoneyOrBlank(sub.closing_balance)}</td>
@@ -2843,56 +2715,55 @@ export const ArTrialBalancePage: React.FC = () => {
             <>
           <div className="artb-card">
             <div className="artb-card-header">
-              <h2>📥 ส่งออกทะเบียนคุมลูกหนี้รายตัว Excel 3 หมวดมาตรฐาน สธ.</h2>
+              <h2>ส่งออกทะเบียนคุมลูกหนี้รายตัว Excel 3 หมวดมาตรฐาน สธ.</h2>
             </div>
-            <p style={{ margin: '0 0 10px', fontSize: '0.84rem', color: '#475569' }}>
+            <p style={{ margin: '0 0 10px', fontSize: 13, color: '#475569' }}>
               ส่งออกรายการลูกหนี้ค้างรับปัจจุบันกลับเป็นไฟล์ Excel แยกชีตตามโครงสร้างเดิมของงานบัญชี (ภาครัฐ 11 ชีต / ภายนอก 9 ชีต / ระหว่างกัน 3 ชีต) พร้อมแถวสรุปยอดรวมทุกชีต
             </p>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <button
                 type="button"
-                className="artb-btn artb-btn--success"
+                className="wp-button"
                 disabled={busy}
                 onClick={() => handleExportStandardWorkbook('GOV')}
               >
-                📥 ทะเบียนลูกหนี้ภาครัฐ.xlsx (11 ชีต)
+                ทะเบียนลูกหนี้ภาครัฐ.xlsx (11 ชีต)
               </button>
               <button
                 type="button"
-                className="artb-btn artb-btn--success"
+                className="wp-button"
                 disabled={busy}
                 onClick={() => handleExportStandardWorkbook('EXTERNAL')}
               >
-                📥 ทะเบียนลูกหนี้ภายนอก.xlsx (9 ชีต)
+                ทะเบียนลูกหนี้ภายนอก.xlsx (9 ชีต)
               </button>
               <button
                 type="button"
-                className="artb-btn artb-btn--success"
+                className="wp-button"
                 disabled={busy}
                 onClick={() => handleExportStandardWorkbook('INTER_HOSPITAL')}
               >
-                📥 ทะเบียนลูกหนี้ระหว่างกัน.xlsx (3 ชีต)
+                ทะเบียนลูกหนี้ระหว่างกัน.xlsx (3 ชีต)
               </button>
             </div>
           </div>
 
           <div className="artb-card">
             <div className="artb-card-header">
-              <h2>📊 วิเคราะห์อายุลูกหนี้ (AR Aging) ณ วันที่ {formatThaiDate(agingReport?.as_of_date || detail.period.end_date)}</h2>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                <select
+              <h2>วิเคราะห์อายุลูกหนี้ (AR Aging) ณ วันที่ {formatThaiDate(agingReport?.as_of_date || detail.period.end_date)}</h2>
+              <div className="wp-actions">
+                <select aria-label="หมวดลูกหนี้"
                   value={agingCategory}
                   onChange={(e) =>
                     setAgingCategory(e.target.value as 'ALL' | 'GOV' | 'EXTERNAL' | 'INTER_HOSPITAL')
                   }
-                  style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1' }}
                 >
                   <option value="ALL">ทุกหมวด (ภาครัฐ + ภายนอก + ระหว่างกัน)</option>
                   <option value="GOV">เฉพาะลูกหนี้ภาครัฐ</option>
                   <option value="EXTERNAL">เฉพาะลูกหนี้ภายนอก</option>
                   <option value="INTER_HOSPITAL">เฉพาะลูกหนี้ระหว่างกัน</option>
                 </select>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={agingOnlyAnomalies}
@@ -2902,11 +2773,11 @@ export const ArTrialBalancePage: React.FC = () => {
                 </label>
                 <button
                   type="button"
-                  className="artb-btn artb-btn--outline"
+                  className="wp-button"
                   disabled={!agingReport}
                   onClick={handleExportAgingExcel}
                 >
-                  📥 Export Aging Excel
+                  Export Aging Excel
                 </button>
               </div>
             </div>
@@ -2915,18 +2786,16 @@ export const ArTrialBalancePage: React.FC = () => {
 
             {!agingLoading && agingReport && (
               <>
-                <div className="artb-kpi-grid" style={{ marginBottom: 14 }}>
+                <Metrics>
                   {agingReport.categories.map((cat) => (
-                    <div key={cat.category} className="artb-kpi-card">
-                      <div className="artb-kpi-label">{cat.category_label}</div>
-                      <div className="artb-kpi-value">{formatMoney(cat.total)}</div>
-                      <div className="artb-kpi-sub">
-                        {cat.item_count.toLocaleString()} รายการ | เกิน 180 วัน:{' '}
-                        <strong>{formatMoney(cat.b181_365 + cat.b_over_365)}</strong>
-                      </div>
-                    </div>
+                    <Metric
+                      key={cat.category}
+                      label={cat.category_label}
+                      value={formatMoney(cat.total)}
+                      note={`${cat.item_count.toLocaleString()} รายการ · เกิน 180 วัน ${formatMoney(cat.b181_365 + cat.b_over_365)}`}
+                    />
                   ))}
-                </div>
+                </Metrics>
 
                 <div className="artb-table-wrap">
                   <table className="artb-table">
@@ -2947,7 +2816,7 @@ export const ArTrialBalancePage: React.FC = () => {
                     <tbody>
                       {agingReport.accounts.length === 0 ? (
                         <tr>
-                          <td colSpan={10} style={{ textAlign: 'center', color: '#64748b', padding: 18 }}>
+                          <td colSpan={10} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 18 }}>
                             ไม่พบรายการลูกหนี้ค้างรับตามเงื่อนไขที่เลือก
                           </td>
                         </tr>
@@ -3000,11 +2869,11 @@ export const ArTrialBalancePage: React.FC = () => {
 
           <div className="artb-card">
             <div className="artb-card-header">
-              <h2>🏥 รายงานลูกหนี้ระหว่างกันแยกตาม รพ.คู่กรณี / หน่วยงาน (Counterparty Statement)</h2>
+              <h2>รายงานลูกหนี้ระหว่างกันแยกตาม รพ.คู่กรณี / หน่วยงาน (Counterparty Statement)</h2>
             </div>
             {!agingLoading && counterpartyReport && (
               <>
-                <p style={{ margin: '0 0 10px', fontSize: '0.84rem', color: '#475569' }}>
+                <p style={{ margin: '0 0 10px', fontSize: 13, color: '#475569' }}>
                   พบทั้งหมด <strong>{counterpartyReport.total_counterparties.toLocaleString()}</strong> หน่วยงาน/รพ. |{' '}
                   <strong>{counterpartyReport.total_items.toLocaleString()}</strong> รายการ | ยอดค้างรับรวม{' '}
                   <strong>{formatMoney(counterpartyReport.total_remaining)}</strong> บาท
@@ -3026,7 +2895,7 @@ export const ArTrialBalancePage: React.FC = () => {
                     <tbody>
                       {counterpartyReport.groups.length === 0 ? (
                         <tr>
-                          <td colSpan={8} style={{ textAlign: 'center', color: '#64748b', padding: 18 }}>
+                          <td colSpan={8} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 18 }}>
                             ยังไม่มีรายการที่มีชื่อ รพ.คู่กรณี (นำเข้าจากไฟล์ทะเบียนลูกหนี้ระหว่างกันเพื่อแสดงข้อมูลที่นี่)
                           </td>
                         </tr>
@@ -3049,19 +2918,17 @@ export const ArTrialBalancePage: React.FC = () => {
                             <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                               <button
                                 type="button"
-                                className="artb-btn artb-btn--outline"
-                                style={{ padding: '4px 8px', fontSize: '0.76rem', marginRight: 4 }}
+                                className="wp-button is-small"
                                 onClick={() => handlePrintCounterpartyStatement(grp)}
                               >
-                                🖨️ A4
+                                A4
                               </button>
                               <button
                                 type="button"
-                                className="artb-btn artb-btn--success"
-                                style={{ padding: '4px 8px', fontSize: '0.76rem' }}
+                                className="wp-button is-small"
                                 onClick={() => handleExportCounterpartyExcel(grp)}
                               >
-                                📥 Excel
+                                Excel
                               </button>
                             </td>
                           </tr>
@@ -3085,11 +2952,11 @@ export const ArTrialBalancePage: React.FC = () => {
               <h2>บันทึกรายการปรับปรุง / ตัดเหมาสิ้นเดือน</h2>
               <button
                 type="button"
-                className="artb-btn artb-btn--warning"
+                className="wp-button"
                 disabled={busy || isLocked}
                 onClick={handleCapitationClear}
               >
-                ✨ ตัดเหมาอัตโนมัติ (.103 / .201 / .209)
+                ตัดเหมาอัตโนมัติ (.103 / .201 / .209)
               </button>
             </div>
             <form onSubmit={handleAddManualEntry}>
@@ -3159,8 +3026,8 @@ export const ArTrialBalancePage: React.FC = () => {
                   />
                 </div>
               </div>
-              <button type="submit" className="artb-btn artb-btn--primary" disabled={busy || isLocked}>
-                ➕ บันทึกรายการปรับปรุง
+              <button type="submit" className="wp-button is-primary" disabled={busy || isLocked}>
+                บันทึกรายการปรับปรุง
               </button>
             </form>
 
@@ -3181,7 +3048,7 @@ export const ArTrialBalancePage: React.FC = () => {
                 <tbody>
                   {detail.manual_entries.length === 0 ? (
                     <tr>
-                      <td colSpan={8} style={{ textAlign: 'center', color: '#64748b', padding: 14 }}>
+                      <td colSpan={8} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 14 }}>
                         ยังไม่มีรายการปรับปรุงในงวดนี้
                       </td>
                     </tr>
@@ -3213,8 +3080,7 @@ export const ArTrialBalancePage: React.FC = () => {
                             {!isEntryVoided && (
                               <button
                                 type="button"
-                                className="artb-btn artb-btn--danger"
-                                style={{ padding: '3px 8px', fontSize: '0.75rem' }}
+                                className="wp-button is-small is-quiet-danger"
                                 disabled={busy || isLocked}
                                 onClick={() => handleDeleteManualEntry(m.id)}
                               >
@@ -3234,9 +3100,9 @@ export const ArTrialBalancePage: React.FC = () => {
           {isAdminUser && (
             <div className="artb-card artb-reset-card">
               <div className="artb-card-header">
-                <h2>🧹 ล้างข้อมูลรายงวดเพื่อตั้งต้นใหม่ (เฉพาะผู้ดูแลระบบ Admin)</h2>
+                <h2>ล้างข้อมูลรายงวดเพื่อตั้งต้นใหม่ (เฉพาะผู้ดูแลระบบ Admin)</h2>
               </div>
-              <p style={{ margin: '0 0 12px', fontSize: '0.84rem', color: '#7f1d1d' }}>
+              <p style={{ margin: '0 0 12px', fontSize: 13, color: '#7f1d1d' }}>
                 ใช้สำหรับล้างข้อมูลทดสอบในงวดที่เลือกเพื่อเริ่มต้นนำเข้ายอดยกมา / ตั้งลูกหนี้รายเดือนใหม่จากหน้าเว็บอย่างปลอดภัย (ต้องปลดล็อกงวดก่อน และทุกครั้งที่ล้างจะถูกบันทึกใน Audit Log)
               </p>
               <form onSubmit={handleAdminResetPeriod}>
@@ -3261,8 +3127,8 @@ export const ArTrialBalancePage: React.FC = () => {
                     </select>
                   </div>
                   <div className="artb-field">
-                    <label>พิมพ์รหัสงวด &quot;{detail.period.period_ym}&quot; เพื่อยืนยัน</label>
-                    <input
+                    <label htmlFor="artb-resetConfirm">พิมพ์รหัสงวด &quot;{detail.period.period_ym}&quot; เพื่อยืนยัน</label>
+                    <input id="artb-resetConfirm"
                       type="text"
                       placeholder={detail.period.period_ym}
                       value={resetConfirmYm}
@@ -3283,7 +3149,7 @@ export const ArTrialBalancePage: React.FC = () => {
                 </div>
                 <button
                   type="submit"
-                  className="artb-btn artb-btn--danger"
+                  className="wp-button is-quiet-danger"
                   disabled={
                     busy ||
                     isLocked ||
@@ -3291,10 +3157,10 @@ export const ArTrialBalancePage: React.FC = () => {
                     resetReason.trim().length < 4
                   }
                 >
-                  🧹 ยืนยันล้างข้อมูลรายงวด {detail.period.period_ym}
+                  ยืนยันล้างข้อมูลรายงวด {detail.period.period_ym}
                 </button>
                 {isLocked && (
-                  <span style={{ marginLeft: 10, fontSize: '0.82rem', color: '#b91c1c' }}>
+                  <span style={{ marginLeft: 10, fontSize: 13, color: '#b91c1c' }}>
                     * กรุณากดปุ่ม &quot;ปลดล็อกงวด&quot; ด้านบนก่อนล้างข้อมูล
                   </span>
                 )}
@@ -3319,7 +3185,7 @@ export const ArTrialBalancePage: React.FC = () => {
                 <tbody>
                   {detail.period.audit_log.length === 0 ? (
                     <tr>
-                      <td colSpan={4} style={{ textAlign: 'center', color: '#64748b', padding: 12 }}>
+                      <td colSpan={4} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 12 }}>
                         ยังไม่มีประวัติการบันทึก
                       </td>
                     </tr>
@@ -3341,9 +3207,9 @@ export const ArTrialBalancePage: React.FC = () => {
       )}
 
       {unlockModalOpen && (
-        <div className="artb-modal-backdrop" onClick={() => setUnlockModalOpen(false)}>
-          <div className="artb-modal" onClick={(e) => e.stopPropagation()}>
-            <h3>🔓 ปลดล็อกงวดส่งบัญชี</h3>
+        <ModalDialog className="artb-modal-backdrop" labelledBy="artb-unlock-title" onClose={() => setUnlockModalOpen(false)}>
+          <div className="artb-modal wp">
+            <h2 id="artb-unlock-title">ปลดล็อกงวดส่งบัญชี</h2>
             <p style={{ fontSize: '0.85rem', color: '#475569' }}>
               กรุณาระบุเหตุผลในการปลดล็อกงวด {detail?.period.period_label} ระบบจะบันทึกชื่อผู้ปลดล็อกและเวลาลง Audit Log
             </p>
@@ -3357,15 +3223,15 @@ export const ArTrialBalancePage: React.FC = () => {
               />
             </div>
             <div className="artb-modal-actions">
-              <button type="button" className="artb-btn artb-btn--outline" onClick={() => setUnlockModalOpen(false)}>
+              <button type="button" className="wp-button" onClick={() => setUnlockModalOpen(false)}>
                 ยกเลิก
               </button>
-              <button type="button" className="artb-btn artb-btn--danger" disabled={busy} onClick={handleUnlockConfirm}>
+              <button type="button" className="wp-button is-quiet-danger" disabled={busy} onClick={handleUnlockConfirm}>
                 ยืนยันปลดล็อก
               </button>
             </div>
           </div>
-        </div>
+        </ModalDialog>
       )}
     </div>
   );

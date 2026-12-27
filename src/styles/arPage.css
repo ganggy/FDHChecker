@@ -1,0 +1,71 @@
+/* ชิ้นส่วนร่วมของหน้าลูกหนี้และบัญชี ใช้คู่กับ workPage.css */
+.ar-steps { display: flex; flex-wrap: wrap; gap: 6px 26px; }
+.ar-steps button { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 6px 4px; border: 0; background: none; color: var(--text-secondary); font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+.ar-steps button + button::before { position: absolute; left: -19px; color: var(--text-muted); content: '›'; }
+.ar-steps b { display: grid; flex: none; place-items: center; width: 26px; height: 26px; border: 1px solid var(--border-control); border-radius: 50%; background: var(--surface); font-size: 13px; }
+.ar-steps button:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.ar-steps [aria-current] { color: var(--primary-dark); cursor: default; }
+.ar-steps [aria-current]:hover span { text-decoration: none; }
+.ar-steps [aria-current] b { border-color: var(--primary); background: var(--primary); color: #fff; }
+
+.ar-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--border-control); }
+.ar-tabs button { flex: none; min-height: 42px; margin-bottom: -1px; padding: 8px 16px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--text-secondary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.ar-tabs button:hover { color: var(--primary-dark); }
+.ar-tabs button:focus-visible { outline-offset: -3px !important; }
+.ar-tabs button[aria-pressed='true'] { border-bottom-color: var(--primary); color: var(--primary-dark); }
+.ar-subtabs { display: flex; flex-wrap: wrap; gap: 3px; width: fit-content; max-width: 100%; padding: 3px; border-radius: 10px; background: #e2e8f0; }
+.ar-subtabs button { min-height: 34px; padding: 5px 13px; border: 0; border-radius: 7px; background: none; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.ar-subtabs button[aria-pressed='true'] { background: var(--surface); box-shadow: var(--shadow); color: var(--primary-dark); }
+
+.ar-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.ar-metric { display: grid; align-content: start; gap: 3px; padding: 13px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.ar-metric > span { color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+.ar-metric strong { color: var(--text-primary); font-size: 22px; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.ar-metric strong small { font-size: 13px; font-weight: 500; }
+.ar-metric em { color: var(--text-muted); font-size: 12px; font-style: normal; line-height: 1.5; }
+.ar-metric.is-warning { border-color: #fcd34d; background: #fffbeb; }
+.ar-metric.is-warning strong { color: #92400e; }
+.ar-metric.is-danger strong { color: #b91c1c; }
+
+.ar-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 16px; }
+.ar-panel-head :is(h2, h3) { margin: 0; color: var(--text-primary); font-size: 17px; font-weight: 700; line-height: 1.4; }
+.ar-panel-head p { margin: 2px 0 0; color: var(--text-muted); font-size: 13px; }
+.ar-panel-head > .wp-actions { margin-left: auto; }
+.ar-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; align-items: end; padding: 0 16px 16px; }
+.ar-fields > .wp-button { justify-self: start; min-width: 170px; }
+.ar-page .wp-toolbar > input:not([type='month'], [type='date']) { flex: 1 1 260px; max-width: 460px; }
+.ar-metrics + .artb-table-wrap { margin-top: 14px; }
+.ar-fields.is-first { padding-top: 14px; }
+
+.ar-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 14px; }
+.ar-chips button { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 11px; border: 1px solid var(--border-control); border-radius: 8px; background: var(--surface); color: var(--text-secondary); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.ar-chips button:hover { background: var(--surface-2); }
+.ar-chips button[aria-pressed='true'] { border-color: var(--primary); background: var(--primary-light); color: var(--primary-dark); box-shadow: inset 0 0 0 1px var(--primary); }
+.ar-chips strong { font-variant-numeric: tabular-nums; }
+.ar-chips .is-ok { color: #166534; }
+.ar-chips .is-wait { color: #92400e; }
+
+.ar-page .wp-table tbody tr.is-muted { background: #f8fafc; }
+.ar-page .wp-table tbody tr.is-muted td { color: var(--text-muted); }
+.ar-page .wp-table :is(input:not([type='checkbox']), select) { max-width: 190px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--border-control); border-radius: 7px; background: var(--surface); color: var(--text-primary); font: inherit; font-size: 13px; }
+.ar-page .wp-table tfoot td { background: #f1f5f9; font-weight: 700; }
+.ar-page .row-open { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 760px) {
+  .ar-steps { flex-direction: column; gap: 2px; }
+  .ar-steps button + button::before { content: none; }
+  .ar-metrics { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ar-metric { padding: 10px 12px; }
+  .ar-metric strong { font-size: 18px; overflow-wrap: anywhere; }
+  .ar-fields > .wp-button { justify-self: stretch; }
+  .ar-page .wp-toolbar > input:not([type='month'], [type='date']) { max-width: none; }
+  .ar-fields { grid-template-columns: minmax(0, 1fr); }
+  .wp-table tfoot { display: block; }
+  .wp-table tfoot .is-empty { display: none !important; }
+  .ar-panel-head > .wp-actions { width: 100%; margin-left: 0; }
+  .ar-panel-head > .wp-actions > .wp-button { flex: 1; white-space: normal; }
+}
+
+.ar-stack { display: grid; gap: 5px; }
+.wp-button.is-quiet-danger { border-color: #fca5a5; color: #b91c1c; }
+.wp-button.is-quiet-danger:hover:not(:disabled) { background: var(--danger-light); }

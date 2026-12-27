@@ -1,3 +1,4 @@
+import { ModalDialog } from './ModalDialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   deleteSettlementAttachment,
@@ -174,44 +175,31 @@ export const ClaimDocumentsModal: React.FC<ClaimDocumentsModalProps> = ({
   if (!open || !target) return null;
 
   return (
-    <div className="voucher-modal-overlay" onClick={onClose}>
+    <ModalDialog className="voucher-modal-overlay" labelledBy="claim-documents-title" onClose={onClose}>
       <div
         className="voucher-modal-container"
         style={{ maxWidth: '880px' }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="voucher-modal-header">
           <div>
-            <div style={{ fontWeight: 700, fontSize: '1.02rem', color: '#0f172a' }}>
-              {target.mode === 'BATCH' ? '📎 หลักฐานประกอบการโอนเงิน' : '📁 เอกสารหลักฐานประกอบการขอเบิก'} —{' '}
+            <h2 id="claim-documents-title">
+              {target.mode === 'BATCH' ? 'หลักฐานประกอบการโอนเงิน' : 'เอกสารหลักฐานประกอบการขอเบิก'} —{' '}
               {target.title}
-            </div>
+            </h2>
             {target.subtitle && (
-              <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.15rem' }}>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: '0.15rem' }}>
                 {target.subtitle}
               </div>
             )}
           </div>
-          <button type="button" className="btn-secondary" onClick={onClose}>
+          <button type="button" className="wp-button" onClick={onClose}>
             ปิดหน้าต่าง
           </button>
         </div>
 
         <div style={{ padding: '1.25rem 1.5rem', maxHeight: '80vh', overflowY: 'auto' }}>
           {errorMsg && (
-            <div
-              style={{
-                background: '#fee2e2',
-                border: '1px solid #f87171',
-                color: '#b91c1c',
-                padding: '0.65rem 0.9rem',
-                borderRadius: 8,
-                marginBottom: '1rem',
-                fontSize: '0.85rem',
-              }}
-            >
-              ⚠️ {errorMsg}
-            </div>
+            <div className="settlement-alert is-error" role="alert">{errorMsg}</div>
           )}
 
           {/* Checklist Strip (especially helpful for พ.ร.บ. and ประกันชีวิต) */}
@@ -244,10 +232,10 @@ export const ClaimDocumentsModal: React.FC<ClaimDocumentsModalProps> = ({
                     key={item.code}
                     type="button"
                     className={`doc-checklist-pill ${hasUploaded ? 'is-done' : ''} ${isSelected ? 'is-selected' : ''}`}
+                    aria-pressed={isSelected}
                     onClick={() => setSelectedDocType(item.code)}
                   >
-                    <span>{hasUploaded ? '✅' : item.required ? '📌' : '📄'}</span>
-                    <span>{item.label}</span>
+                    <span>{item.label}{hasUploaded ? ' (แนบแล้ว)' : ''}</span>
                     {item.required && !hasUploaded && (
                       <span style={{ fontSize: '0.7rem', color: '#b91c1c', fontWeight: 700 }}>
                         *จำเป็น
@@ -261,8 +249,8 @@ export const ClaimDocumentsModal: React.FC<ClaimDocumentsModalProps> = ({
 
           {/* Upload Bar */}
           <div className="doc-upload-bar">
-            <div className="settlement-field" style={{ flex: '1 1 230px' }}>
-              <label className="settlement-label">ประเภทเอกสารที่จะแนบ</label>
+            <label className="settlement-field" style={{ flex: '1 1 230px' }}>
+              <span className="settlement-label">ประเภทเอกสารที่จะแนบ</span>
               <select
                 className="settlement-select"
                 value={selectedDocType}
@@ -274,9 +262,9 @@ export const ClaimDocumentsModal: React.FC<ClaimDocumentsModalProps> = ({
                   </option>
                 ))}
               </select>
-            </div>
-            <div className="settlement-field" style={{ flex: '1 1 200px' }}>
-              <label className="settlement-label">หมายเหตุเอกสาร (ถ้ามี)</label>
+            </label>
+            <label className="settlement-field" style={{ flex: '1 1 200px' }}>
+              <span className="settlement-label">หมายเหตุเอกสาร (ถ้ามี)</span>
               <input
                 type="text"
                 className="settlement-input"
@@ -284,20 +272,18 @@ export const ClaimDocumentsModal: React.FC<ClaimDocumentsModalProps> = ({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
               />
-            </div>
+            </label>
             <div style={{ alignSelf: 'flex-end' }}>
               <label
-                className="btn-primary"
-                style={{ cursor: uploading ? 'wait' : 'pointer', padding: '0.58rem 1rem' }}
+                className="wp-button is-primary"
               >
-                <span>📤</span> {uploading ? 'กำลังอัปโหลด...' : 'เลือกไฟล์แนบ (PDF/รูป/Excel)'}
+                {uploading ? 'กำลังอัปโหลด...' : 'เลือกไฟล์แนบ (PDF/รูป/Excel)'}
                 <input
                   type="file"
                   multiple
                   accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.xls,.csv"
                   disabled={uploading}
                   onChange={handleUploadFiles}
-                  style={{ display: 'none' }}
                 />
               </label>
             </div>
@@ -308,9 +294,9 @@ export const ClaimDocumentsModal: React.FC<ClaimDocumentsModalProps> = ({
             ไฟล์ที่แนบไว้แล้ว ({attachments.length} ไฟล์)
           </div>
           {loading ? (
-            <p style={{ color: '#64748b' }}>กำลังโหลดรายการไฟล์...</p>
+            <p style={{ color: 'var(--text-muted)' }}>กำลังโหลดรายการไฟล์...</p>
           ) : attachments.length === 0 ? (
-            <div style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b', background: '#f8fafc', borderRadius: 10, border: '1px dashed #cbd5e1' }}>
+            <div style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)', background: '#f8fafc', borderRadius: 10, border: '1px dashed #cbd5e1' }}>
               ยังไม่มีไฟล์เอกสารแนบสำหรับรายการนี้
             </div>
           ) : (
@@ -335,41 +321,40 @@ export const ClaimDocumentsModal: React.FC<ClaimDocumentsModalProps> = ({
                         </span>
                       </td>
                       <td style={{ fontWeight: 600 }}>{att.original_filename}</td>
-                      <td style={{ whiteSpace: 'nowrap', color: '#64748b' }}>
+                      <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
                         {formatFileSize(att.file_size)}
                       </td>
-                      <td style={{ fontSize: '0.78rem', color: '#475569' }}>
+                      <td style={{ fontSize: 13, color: '#475569' }}>
                         <div>{att.uploaded_by || '-'}</div>
-                        <div style={{ color: '#94a3b8' }}>{att.created_at}</div>
+                        <div style={{ color: 'var(--text-muted)' }}>{att.created_at}</div>
                       </td>
-                      <td style={{ fontSize: '0.8rem', color: '#475569' }}>{att.notes || '-'}</td>
+                      <td style={{ fontSize: 13, color: '#475569' }}>{att.notes || '-'}</td>
                       <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
                           <button
                             type="button"
-                            className="helper-btn"
+                            className="wp-button is-small"
                             onClick={() => handleOpenFile(att, false)}
                             title="เปิดดูไฟล์ในแท็บใหม่"
                           >
-                            👁️ ดูไฟล์
+                            ดูไฟล์
                           </button>
                           <button
                             type="button"
-                            className="helper-btn"
+                            className="wp-button is-small"
                             onClick={() => handleOpenFile(att, true)}
                             title="ดาวน์โหลดไฟล์"
                           >
-                            ⬇️
+                            ดาวน์โหลด
                           </button>
                           <button
                             type="button"
-                            className="btn-danger-outline"
-                            style={{ padding: '0.25rem 0.5rem', fontSize: '0.78rem' }}
+                            className="wp-button is-small is-quiet-danger"
                             disabled={deletingId === att.id}
                             onClick={() => handleDelete(att)}
                             title="ลบไฟล์"
                           >
-                            🗑️
+                            ลบ
                           </button>
                         </div>
                       </td>
@@ -381,6 +366,6 @@ export const ClaimDocumentsModal: React.FC<ClaimDocumentsModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </ModalDialog>
   );
 };

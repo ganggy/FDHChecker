@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import '../styles/arPage.css';
+import { ModalDialog } from './ModalDialog';
+import { Notice, Pill } from './WorkPage';
 import '../styles/ReceivableMappingSettings.css';
 
 type ReceivableRightMapping = {
@@ -596,107 +599,64 @@ export function ReceivableMappingSettings() {
   };
 
   return (
-    <section className="receivable-mapping-container">
-      {/* Header Area */}
+    <section className="receivable-mapping-container wp-panel">
       <div className="receivable-mapping-header">
-        <div className="receivable-mapping-title-area">
-          <h3>💳 สิทธิ์และผังบัญชีลูกหนี้ของโรงพยาบาล</h3>
-          <p className="receivable-mapping-description">
-            กำหนดการจับคู่รหัสสิทธิ์ HIS กับกลุ่มการเงินและผังบัญชีลูกหนี้/รายได้
-            เพื่อให้ระบบประมวลผลเคลม รายงานการเงิน และกระทบยอดลูกหนี้ (AR) ได้อย่างถูกต้องตรงตามหน่วยบริการ
-          </p>
+        <div>
+          <h2>สิทธิและผังบัญชีลูกหนี้ของโรงพยาบาล</h2>
+          <p>จับคู่รหัสสิทธิ HIS กับกลุ่มการเงินและผังบัญชีลูกหนี้/รายได้ ใช้กับรายงานการเงินและการกระทบยอดลูกหนี้</p>
           <div className="receivable-mapping-stats">
-            <span className="receivable-stat-pill">
-              📊 ทั้งหมด <strong>{rows.length}</strong> สิทธิ์
-            </span>
-            {filteredRows.length !== rows.length && (
-              <span className="receivable-stat-pill">
-                🔍 กรองพบ <strong>{filteredRows.length}</strong> สิทธิ์
-              </span>
-            )}
-            {unmappedHosxpRights.length > 0 && (
-              <span className="receivable-stat-pill warning" title="สิทธิ์ในตาราง pttype ของ HOSxP ที่ยังไม่ได้ทำ mapping">
-                ⚠️ มีสิทธิ์ HOSxP ที่ยังไม่ map <strong>{unmappedHosxpRights.length}</strong> สิทธิ์
-              </span>
-            )}
-            {duplicateCodes.size > 0 && (
-              <span className="receivable-stat-pill danger">
-                ❌ พบรหัสซ้ำ {duplicateCodes.size} รายการ ({Array.from(duplicateCodes).join(', ')})
-              </span>
-            )}
-            {isDirty && (
-              <span className="receivable-stat-pill warning">
-                ✏️ มีการแก้ไขที่ยังไม่บันทึก
-              </span>
-            )}
+            <Pill>ทั้งหมด {rows.length} สิทธิ</Pill>
+            {filteredRows.length !== rows.length && <Pill>กรองพบ {filteredRows.length} สิทธิ</Pill>}
+            {unmappedHosxpRights.length > 0 && <Pill tone="warning">สิทธิ HOSxP ยังไม่จับคู่ {unmappedHosxpRights.length} สิทธิ</Pill>}
+            {duplicateCodes.size > 0 && <Pill tone="danger">รหัสซ้ำ {duplicateCodes.size} รายการ ({Array.from(duplicateCodes).join(', ')})</Pill>}
+            {isDirty && <Pill tone="warning">มีการแก้ไขที่ยังไม่บันทึก</Pill>}
           </div>
         </div>
 
-        <div className="receivable-action-buttons">
-          <button type="button" className="btn-add-right" onClick={handleOpenAdd}>
-            ➕ เพิ่มสิทธิ์ใหม่
-          </button>
+        <div className="wp-actions">
+          <button type="button" className="wp-button" onClick={handleOpenAdd}>เพิ่มสิทธิ</button>
           <button
             type="button"
-            className="btn-save-mapping"
+            className="wp-button is-primary"
             disabled={busy || !isDirty || duplicateCodes.size > 0}
             onClick={() => void handleSave()}
-            title={!isDirty ? 'ข้อมูลเป็นปัจจุบันแล้ว' : duplicateCodes.size > 0 ? 'มีรหัสสิทธิ์ซ้ำ' : 'บันทึกการตั้งค่าลงระบบ'}
+            title={!isDirty ? 'ข้อมูลเป็นปัจจุบันแล้ว' : duplicateCodes.size > 0 ? 'มีรหัสสิทธิซ้ำ' : undefined}
           >
-            {busy ? '⏳ กำลังบันทึก...' : isDirty ? '💾 บันทึก mapping (มีแก้ไข)' : '✓ บันทึกแล้ว'}
+            {busy ? 'กำลังบันทึก…' : isDirty ? 'บันทึกการจับคู่' : 'บันทึกแล้ว'}
           </button>
         </div>
       </div>
 
-      {/* Status Alert Toast */}
       {message && (
-        <div className={`status-toast ${message.type}`} role="status">
-          {message.type === 'success' ? '✅' : message.type === 'error' ? '❌' : 'ℹ️'} {message.text}
+        <div className="receivable-mapping-message">
+          <Notice tone={message.type === 'success' ? 'success' : message.type === 'error' ? 'danger' : 'info'} title={message.text} />
         </div>
       )}
 
-      {/* Search & Filter Controls */}
-      <div className="receivable-mapping-controls">
-        <div className="receivable-search-filters">
-          <div className="receivable-search-box">
-            <span className="receivable-search-icon">🔍</span>
-            <input
-              type="text"
-              className="receivable-search-input"
-              placeholder="ค้นหาตามรหัสสิทธิ์, ชื่อสิทธิ์, กลุ่มการเงิน, ผังบัญชี..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-
-          <select
-            className="receivable-filter-select"
-            value={filterHipdata}
-            onChange={(e) => setFilterHipdata(e.target.value)}
-            title="กรองตามกลุ่มสิทธิ์ HIPDATA"
-          >
-            <option value="ALL">ทุก HIPDATA</option>
-            {uniqueHipdataList.map((h) => (
-              <option key={h} value={h}>
-                {h}
-              </option>
-            ))}
-          </select>
-
-          <select
-            className="receivable-filter-select"
-            value={filterFinance}
-            onChange={(e) => setFilterFinance(e.target.value)}
-            title="กรองตามกลุ่มการเงิน"
-          >
-            <option value="ALL">ทุกกลุ่มการเงิน</option>
-            {financeGroupOptions.map((f) => (
-              <option key={f.code} value={f.code}>
-                {f.label}
-              </option>
-            ))}
-          </select>
-        </div>
+      <div className="receivable-mapping-filters">
+        <input
+          type="text"
+          aria-label="ค้นหารหัสสิทธิ ชื่อสิทธิ กลุ่มการเงิน หรือผังบัญชี"
+          placeholder="ค้นหารหัสสิทธิ / ชื่อสิทธิ / กลุ่มการเงิน / ผังบัญชี"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
+        <select aria-label="กลุ่มสิทธิ HIPDATA" value={filterHipdata} onChange={(e) => setFilterHipdata(e.target.value)}>
+          <option value="ALL">ทุก HIPDATA</option>
+          {uniqueHipdataList.map((h) => (
+            <option key={h} value={h}>
+              {h}
+            </option>
+          ))}
+        </select>
+        <select aria-label="กลุ่มการเงิน" value={filterFinance} onChange={(e) => setFilterFinance(e.target.value)}>
+          <option value="ALL">ทุกกลุ่มการเงิน</option>
+          {financeGroupOptions.map((f) => (
+            <option key={f.code} value={f.code}>
+              {f.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Table Area */}
@@ -705,7 +665,7 @@ export function ReceivableMappingSettings() {
           <thead>
             <tr>
               <th style={{ width: 75, textAlign: 'center' }}>รหัส HIS</th>
-              <th style={{ width: 190 }}>ชื่อสิทธิ์</th>
+              <th style={{ width: 190 }}>ชื่อสิทธิ</th>
               <th style={{ width: 105 }}>HIPDATA</th>
               <th style={{ width: 220 }}>กลุ่มการเงิน</th>
               <th style={{ width: 135 }}>บัญชีลูกหนี้ OPD</th>
@@ -715,14 +675,14 @@ export function ReceivableMappingSettings() {
               <th style={{ width: 155 }}>ประเภทชำระ</th>
               <th style={{ width: 90, textAlign: 'center' }}>Grouper</th>
               <th style={{ width: 100, textAlign: 'center' }}>ปัดเศษ</th>
-              <th style={{ width: 80, textAlign: 'center' }}>จัดการ</th>
+              <th style={{ width: 130, textAlign: 'center' }}>จัดการ</th>
             </tr>
           </thead>
           <tbody>
             {filteredRows.length === 0 ? (
               <tr>
                 <td colSpan={12} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
-                  ไม่พบรายการสิทธิ์ที่ตรงกับคำค้นหา
+                  ไม่พบรายการสิทธิที่ตรงกับคำค้นหา
                 </td>
               </tr>
             ) : (
@@ -731,24 +691,26 @@ export function ReceivableMappingSettings() {
                 const isDupe = duplicateCodes.has((row.hosxp_code || '').trim().toUpperCase());
                 return (
                   <tr key={originalIndex} className={isDupe ? 'row-duplicate' : ''}>
-                    {/* รหัสสิทธิ์ HIS */}
+                    {/* รหัสสิทธิ HIS */}
                     <td>
                       <input
                         className="cell-input code-input"
                         value={row.hosxp_code || ''}
                         maxLength={20}
-                        title={isDupe ? 'รหัสนี้ซ้ำกับแถวอื่น!' : 'รหัสสิทธิ์ HIS'}
+                        title={isDupe ? 'รหัสนี้ซ้ำกับแถวอื่น!' : 'รหัสสิทธิ HIS'}
                         style={isDupe ? { borderColor: '#dc2626', background: '#fee2e2' } : {}}
+                        aria-label={`รหัสสิทธิ HIS แถว ${originalIndex + 1} ${row.hosxp_name || ''}`}
                         onChange={(e) => handleUpdateRow(originalIndex, 'hosxp_code', e.target.value)}
                       />
                     </td>
 
-                    {/* ชื่อสิทธิ์ */}
+                    {/* ชื่อสิทธิ */}
                     <td>
                       <input
                         className="cell-input"
                         value={row.hosxp_name || ''}
                         maxLength={200}
+                        aria-label={`ชื่อสิทธิ แถว ${originalIndex + 1} ${row.hosxp_name || ''}`}
                         onChange={(e) => handleUpdateRow(originalIndex, 'hosxp_name', e.target.value)}
                       />
                     </td>
@@ -758,6 +720,7 @@ export function ReceivableMappingSettings() {
                       <select
                         className="cell-select"
                         value={row.hipdata_code || ''}
+                        aria-label={`HIPDATA แถว ${originalIndex + 1} ${row.hosxp_name || ''}`}
                         onChange={(e) => handleUpdateRow(originalIndex, 'hipdata_code', e.target.value)}
                       >
                         <option value="">- เลือก -</option>
@@ -774,6 +737,7 @@ export function ReceivableMappingSettings() {
                       <select
                         className="cell-select"
                         value={row.finance_code || ''}
+                        aria-label={`กลุ่มการเงิน แถว ${originalIndex + 1} ${row.hosxp_name || ''}`}
                         onChange={(e) => handleUpdateRow(originalIndex, 'finance_code', e.target.value)}
                       >
                         <option value="">- เลือกกลุ่มการเงิน -</option>
@@ -794,6 +758,7 @@ export function ReceivableMappingSettings() {
                         placeholder="กรอกเลขบัญชี"
                         autoComplete="off"
                         spellCheck={false}
+                        aria-label={`บัญชีลูกหนี้ OPD แถว ${originalIndex + 1} ${row.hosxp_name || ''}`}
                         onChange={(e) => handleUpdateRow(originalIndex, 'debtor_opd', e.target.value)}
                       />
                     </td>
@@ -807,6 +772,7 @@ export function ReceivableMappingSettings() {
                         placeholder="กรอกเลขบัญชี"
                         autoComplete="off"
                         spellCheck={false}
+                        aria-label={`บัญชีลูกหนี้ IPD แถว ${originalIndex + 1} ${row.hosxp_name || ''}`}
                         onChange={(e) => handleUpdateRow(originalIndex, 'debtor_ipd', e.target.value)}
                       />
                     </td>
@@ -820,6 +786,7 @@ export function ReceivableMappingSettings() {
                         placeholder="กรอกเลขบัญชี"
                         autoComplete="off"
                         spellCheck={false}
+                        aria-label={`บัญชีรายได้ OPD แถว ${originalIndex + 1} ${row.hosxp_name || ''}`}
                         onChange={(e) => handleUpdateRow(originalIndex, 'revenue_opd', e.target.value)}
                       />
                     </td>
@@ -833,6 +800,7 @@ export function ReceivableMappingSettings() {
                         placeholder="กรอกเลขบัญชี"
                         autoComplete="off"
                         spellCheck={false}
+                        aria-label={`บัญชีรายได้ IPD แถว ${originalIndex + 1} ${row.hosxp_name || ''}`}
                         onChange={(e) => handleUpdateRow(originalIndex, 'revenue_ipd', e.target.value)}
                       />
                     </td>
@@ -842,6 +810,7 @@ export function ReceivableMappingSettings() {
                       <select
                         className="cell-select"
                         value={row.payment_type_code || '02'}
+                        aria-label={`ประเภทชำระ แถว ${originalIndex + 1} ${row.hosxp_name || ''}`}
                         onChange={(e) => handleUpdateRow(originalIndex, 'payment_type_code', e.target.value)}
                       >
                         {STANDARD_PAYMENT_TYPES.map((p) => (
@@ -862,6 +831,7 @@ export function ReceivableMappingSettings() {
                         maxLength={10}
                         autoComplete="off"
                         spellCheck={false}
+                        aria-label={`Grouper แถว ${originalIndex + 1} ${row.hosxp_name || ''}`}
                         onChange={(e) => handleUpdateRow(originalIndex, 'grouper', e.target.value)}
                       />
                     </td>
@@ -872,6 +842,7 @@ export function ReceivableMappingSettings() {
                         className="cell-select"
                         style={{ textAlign: 'center' }}
                         value={row.rounding || 'N'}
+                        aria-label={`ปัดเศษ แถว ${originalIndex + 1} ${row.hosxp_name || ''}`}
                         onChange={(e) => handleUpdateRow(originalIndex, 'rounding', e.target.value)}
                       >
                         {STANDARD_ROUNDING.map((r) => (
@@ -887,23 +858,25 @@ export function ReceivableMappingSettings() {
                       <div className="cell-actions">
                         <button
                           type="button"
-                          className="btn-icon-action clone"
-                          title="คัดลอกสิทธิ์นี้เพื่อสร้างรายการใหม่"
+                          className="wp-button is-small"
+                          title="คัดลอกเพื่อสร้างรายการใหม่"
+                          aria-label={`คัดลอกสิทธิ ${row.hosxp_code}`}
                           onClick={() => handleCloneRow(row)}
                         >
-                          📋
+                          คัดลอก
                         </button>
                         <button
                           type="button"
-                          className="btn-icon-action delete"
-                          title="ลบสิทธิ์นี้ออกจากระบบ"
+                          className="wp-button is-small is-quiet-danger"
+                          title="ลบสิทธินี้ออกจากรายการ"
+                          aria-label={`ลบสิทธิ ${row.hosxp_code}`}
                           onClick={() => {
-                            if (window.confirm(`ยืนยันลบสิทธิ์ "${row.hosxp_code} - ${row.hosxp_name}"?`)) {
+                            if (window.confirm(`ยืนยันลบสิทธิ "${row.hosxp_code} - ${row.hosxp_name}"?`)) {
                               setRows((prev) => prev.filter((_, i) => i !== originalIndex));
                             }
                           }}
                         >
-                          🗑️
+                          ลบ
                         </button>
                       </div>
                     </td>
@@ -915,74 +888,73 @@ export function ReceivableMappingSettings() {
         </table>
       </div>
 
-      {/* Modal: เพิ่มหรือคัดลอกสิทธิ์ใหม่ */}
+      {/* Modal: เพิ่มหรือคัดลอกสิทธิใหม่ */}
       {modalOpen && (
-        <div className="receivable-modal-backdrop" onClick={() => setModalOpen(false)}>
-          <div className="receivable-modal-card" onClick={(e) => e.stopPropagation()}>
+        <ModalDialog className="receivable-modal-backdrop" labelledBy="receivable-modal-title" onClose={() => setModalOpen(false)}>
+          <div className="receivable-modal-card">
             <div className="receivable-modal-header">
-              <h4>{modalMode === 'clone' ? '📋 คัดลอกและสร้างสิทธิ์ใหม่' : '➕ เพิ่มสิทธิ์และผังบัญชีใหม่'}</h4>
+              <h2 id="receivable-modal-title">{modalMode === 'clone' ? 'คัดลอกและสร้างสิทธิใหม่' : 'เพิ่มสิทธิและผังบัญชีใหม่'}</h2>
               <button
                 type="button"
-                className="btn-icon-action"
-                style={{ fontSize: '1.2rem', cursor: 'pointer' }}
+                className="wp-button is-small"
                 onClick={() => setModalOpen(false)}
               >
-                ✕
+                ปิด
               </button>
             </div>
 
             <form onSubmit={handleModalSubmit}>
               <div className="receivable-modal-body">
-                {/* Section 1: สิทธิ์ HIS */}
+                {/* Section 1: สิทธิ HIS */}
                 <div className="modal-section-box">
-                  <div className="modal-section-title">🏥 1. ข้อมูลสิทธิ์ในระบบ HIS (HOSxP)</div>
+                  <div className="modal-section-title">1. ข้อมูลสิทธิในระบบ HIS (HOSxP)</div>
                   {hosxpRights.length > 0 && (
-                    <div className="modal-form-group" style={{ marginBottom: 10 }}>
-                      <label>เลือกจากสิทธิ์ HOSxP (ตาราง pttype):</label>
+                    <label className="modal-form-group" style={{ marginBottom: 10 }}>
+                      <span>เลือกจากสิทธิ HOSxP (ตาราง pttype)</span>
                       <select
                         onChange={(e) => handlePickHosxpRight(e.target.value)}
                         defaultValue=""
                       >
-                        <option value="">-- เลือกสิทธิ์จาก HOSxP เพื่อเติมข้อมูลอัตโนมัติ --</option>
+                        <option value="">-- เลือกสิทธิจาก HOSxP เพื่อเติมข้อมูลอัตโนมัติ --</option>
                         {hosxpRights.map((h) => (
                           <option key={h.code} value={h.code}>
                             {h.code} - {h.name} {h.hipdata_code ? `(${h.hipdata_code})` : ''}
                           </option>
                         ))}
                       </select>
-                    </div>
+                    </label>
                   )}
 
                   <div className="modal-grid-2">
-                    <div className="modal-form-group">
-                      <label>รหัสสิทธิ์ HIS (เช่น 10, 11, A1): *</label>
+                    <label className="modal-form-group">
+                      <span>รหัสสิทธิ HIS (เช่น 10, 11, A1) *</span>
                       <input
                         type="text"
                         required
                         value={formData.hosxp_code}
-                        placeholder="รหัสสิทธิ์"
+                        placeholder="รหัสสิทธิ"
                         onChange={(e) => setFormData((prev) => ({ ...prev, hosxp_code: e.target.value }))}
                       />
-                    </div>
-                    <div className="modal-form-group">
-                      <label>ชื่อสิทธิ์การรักษา: *</label>
+                    </label>
+                    <label className="modal-form-group">
+                      <span>ชื่อสิทธิการรักษา *</span>
                       <input
                         type="text"
                         required
                         value={formData.hosxp_name}
-                        placeholder="ชื่อสิทธิ์ เช่น ชำระเงินเอง, บัตรทองใน CUP"
+                        placeholder="ชื่อสิทธิ เช่น ชำระเงินเอง, บัตรทองใน CUP"
                         onChange={(e) => setFormData((prev) => ({ ...prev, hosxp_name: e.target.value }))}
                       />
-                    </div>
+                    </label>
                   </div>
                 </div>
 
                 {/* Section 2: กลุ่มการเงินและ HIPDATA */}
                 <div className="modal-section-box">
-                  <div className="modal-section-title">📊 2. กลุ่มการเงินและ HIPDATA (เลือกครั้งเดียวเติมอัตโนมัติ)</div>
+                  <div className="modal-section-title">2. กลุ่มการเงินและ HIPDATA (เลือกครั้งเดียวเติมอัตโนมัติ)</div>
                   <div className="modal-grid-2">
-                    <div className="modal-form-group">
-                      <label>เลือกกลุ่มการเงิน:</label>
+                    <label className="modal-form-group">
+                      <span>เลือกกลุ่มการเงิน</span>
                       <select
                         value={formData.finance_code}
                         onChange={(e) => handlePickModalFinance(e.target.value)}
@@ -993,9 +965,9 @@ export function ReceivableMappingSettings() {
                           </option>
                         ))}
                       </select>
-                    </div>
-                    <div className="modal-form-group">
-                      <label>กลุ่มสิทธิ์ HIPDATA:</label>
+                    </label>
+                    <label className="modal-form-group">
+                      <span>กลุ่มสิทธิ HIPDATA</span>
                       <select
                         value={formData.hipdata_code}
                         onChange={(e) => setFormData((prev) => ({ ...prev, hipdata_code: e.target.value }))}
@@ -1006,16 +978,16 @@ export function ReceivableMappingSettings() {
                           </option>
                         ))}
                       </select>
-                    </div>
+                    </label>
                   </div>
                 </div>
 
                 {/* Section 3: ผังบัญชี */}
                 <div className="modal-section-box">
-                  <div className="modal-section-title">📑 3. ผังบัญชีลูกหนี้และรายได้ (กรอกเลขบัญชีเอง)</div>
+                  <div className="modal-section-title">3. ผังบัญชีลูกหนี้และรายได้ (กรอกเลขบัญชีเอง)</div>
                   <div className="modal-grid-2">
-                    <div className="modal-form-group">
-                      <label>บัญชีลูกหนี้ OPD (กรอกเลขเอง):</label>
+                    <label className="modal-form-group">
+                      <span>บัญชีลูกหนี้ OPD (กรอกเลขเอง)</span>
                       <input
                         type="text"
                         value={formData.debtor_opd}
@@ -1024,9 +996,9 @@ export function ReceivableMappingSettings() {
                         spellCheck={false}
                         onChange={(e) => setFormData((prev) => ({ ...prev, debtor_opd: e.target.value }))}
                       />
-                    </div>
-                    <div className="modal-form-group">
-                      <label>บัญชีลูกหนี้ IPD (กรอกเลขเอง):</label>
+                    </label>
+                    <label className="modal-form-group">
+                      <span>บัญชีลูกหนี้ IPD (กรอกเลขเอง)</span>
                       <input
                         type="text"
                         value={formData.debtor_ipd}
@@ -1035,9 +1007,9 @@ export function ReceivableMappingSettings() {
                         spellCheck={false}
                         onChange={(e) => setFormData((prev) => ({ ...prev, debtor_ipd: e.target.value }))}
                       />
-                    </div>
-                    <div className="modal-form-group">
-                      <label>บัญชีรายได้ OPD (กรอกเลขเอง):</label>
+                    </label>
+                    <label className="modal-form-group">
+                      <span>บัญชีรายได้ OPD (กรอกเลขเอง)</span>
                       <input
                         type="text"
                         value={formData.revenue_opd}
@@ -1046,9 +1018,9 @@ export function ReceivableMappingSettings() {
                         spellCheck={false}
                         onChange={(e) => setFormData((prev) => ({ ...prev, revenue_opd: e.target.value }))}
                       />
-                    </div>
-                    <div className="modal-form-group">
-                      <label>บัญชีรายได้ IPD (กรอกเลขเอง):</label>
+                    </label>
+                    <label className="modal-form-group">
+                      <span>บัญชีรายได้ IPD (กรอกเลขเอง)</span>
                       <input
                         type="text"
                         value={formData.revenue_ipd}
@@ -1057,16 +1029,16 @@ export function ReceivableMappingSettings() {
                         spellCheck={false}
                         onChange={(e) => setFormData((prev) => ({ ...prev, revenue_ipd: e.target.value }))}
                       />
-                    </div>
+                    </label>
                   </div>
                 </div>
 
                 {/* Section 4: ประเภทชำระเงิน, Grouper, ปัดเศษ */}
                 <div className="modal-section-box">
-                  <div className="modal-section-title">⚙️ 4. ประเภทชำระเงินและข้อกำหนดอื่น</div>
+                  <div className="modal-section-title">4. ประเภทชำระเงินและข้อกำหนดอื่น</div>
                   <div className="modal-grid-3">
-                    <div className="modal-form-group">
-                      <label>ประเภทชำระเงิน:</label>
+                    <label className="modal-form-group">
+                      <span>ประเภทชำระเงิน</span>
                       <select
                         value={formData.payment_type_code}
                         onChange={(e) => {
@@ -1084,10 +1056,10 @@ export function ReceivableMappingSettings() {
                           </option>
                         ))}
                       </select>
-                    </div>
+                    </label>
 
-                    <div className="modal-form-group">
-                      <label>Grouper (กรอกเลขเอง):</label>
+                    <label className="modal-form-group">
+                      <span>Grouper (กรอกเลขเอง)</span>
                       <input
                         type="text"
                         value={formData.grouper}
@@ -1097,10 +1069,10 @@ export function ReceivableMappingSettings() {
                         spellCheck={false}
                         onChange={(e) => setFormData((prev) => ({ ...prev, grouper: e.target.value }))}
                       />
-                    </div>
+                    </label>
 
-                    <div className="modal-form-group">
-                      <label>ปัดเศษ (Rounding):</label>
+                    <label className="modal-form-group">
+                      <span>ปัดเศษ (Rounding)</span>
                       <select
                         value={formData.rounding}
                         onChange={(e) => setFormData((prev) => ({ ...prev, rounding: e.target.value }))}
@@ -1111,7 +1083,7 @@ export function ReceivableMappingSettings() {
                           </option>
                         ))}
                       </select>
-                    </div>
+                    </label>
                   </div>
                 </div>
               </div>
@@ -1119,19 +1091,19 @@ export function ReceivableMappingSettings() {
               <div className="receivable-modal-footer">
                 <button
                   type="button"
-                  className="btn"
+                  className="wp-button"
                   style={{ background: '#e2e8f0', color: '#334155' }}
                   onClick={() => setModalOpen(false)}
                 >
                   ยกเลิก
                 </button>
-                <button type="submit" className="btn-add-right">
-                  {modalMode === 'clone' ? '📋 ยืนยันคัดลอกสิทธิ์นี้' : '➕ เพิ่มสิทธิ์นี้ลงในตาราง'}
+                <button type="submit" className="wp-button is-primary">
+                  {modalMode === 'clone' ? 'ยืนยันคัดลอกสิทธินี้' : 'เพิ่มสิทธินี้ลงในตาราง'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </ModalDialog>
       )}
     </section>
   );

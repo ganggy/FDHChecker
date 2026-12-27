@@ -22,6 +22,9 @@ import {
   ClaimDocumentsModal,
   type ClaimDocumentsModalTarget,
 } from '../components/ClaimDocumentsModal';
+import { ArHead, ArTabs, Metric, Metrics } from '../components/ArPage';
+import { ModalDialog } from '../components/ModalDialog';
+import { CountTabs, Field, Notice, Pill } from '../components/WorkPage';
 import { consumeArTabIntent, navigateToArPage } from '../utils/navigationState';
 import {
   SmtBudgetReconcilePage,
@@ -619,128 +622,46 @@ export const ReceivableSettlementPage: React.FC = () => {
   );
 
   return (
-    <div className="settlement-container">
-      {/* Header */}
-      <div className="settlement-header">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <div>
-            <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#0284c7', marginBottom: 4 }}>
-              Unified Accounts Receivable · Step 2 of 3
-            </div>
-            <h1 className="settlement-title">
-              <span>💳</span> 2. รับชำระ &amp; ตัดลูกหนี้ (STM / กองทุน / SMT)
-            </h1>
-            <p className="settlement-subtitle">
-              ออกใบสำคัญรับเงินโอนตัดสมุดคุมลูกหนี้รายตัวชุดเดียวกับงบทดลอง (รองรับจับคู่ VN, AN, HN+วันที่ และ CID สำหรับยอดยกมาจาก Excel) พร้อมบันทึกส่วนสูง/ส่วนต่ำ และกดยกเลิก (Void) คืนยอดได้
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => navigateToArPage('arTrialBalance', 'reports', 'aging')}
-            title="เปิดดูรายงานวิเคราะห์อายุลูกหนี้และงบทดลองในหน้า 3"
-          >
-            📊 ดูอายุหนี้ &amp; งบทดลอง (หน้า 3) →
-          </button>
-        </div>
-      </div>
+    <div className="settlement-container page-container wp ar-page">
+      <ArHead
+        step={2}
+        title="รับชำระและตัดลูกหนี้"
+        subtitle="ออกใบสำคัญรับเงินโอนและตัดสมุดคุมรายตัวชุดเดียวกับงบทดลอง ยกเลิกเพื่อคืนยอดได้"
+      >
+        <button type="button" className="wp-button" onClick={() => navigateToArPage('arTrialBalance', 'reports', 'aging')}>ดูอายุหนี้</button>
+      </ArHead>
+      <ArTabs
+        label="งานในขั้นตอนรับชำระ"
+        value={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { key: 'settle', label: 'ตัดหนี้ สปสช. (STM / REP)' },
+          { key: 'non_nhso', label: 'กองทุนนอก สปสช.' },
+          { key: 'rvp_registry', label: 'ทะเบียนเคลม พ.ร.บ.' },
+          { key: 'smt', label: 'กระทบยอดเงินโอน SMT / e-Budget' },
+          { key: 'history', label: 'ประวัติใบสำคัญ' },
+        ]}
+      />
 
-      {/* Unified 3-Step AR Workflow Navigation Bar */}
-      <nav className="receivable-workflow-bar no-print" style={{ marginBottom: '1rem' }} aria-label="ขั้นตอนระบบทะเบียนลูกหนี้ค่ารักษา">
-        <button
-          type="button"
-          className="receivable-workflow-step"
-          onClick={() => navigateToArPage('receivable')}
-        >
-          <span>1. ตั้งลูกหนี้ประจำเดือน &amp; ปรับปรุงสิทธิ</span>
-        </button>
-        <span className="receivable-workflow-arrow" aria-hidden="true">→</span>
-        <span className="receivable-workflow-step is-active">
-          <span>2. รับชำระ &amp; ตัดลูกหนี้ (STM / กองทุน / SMT)</span>
-        </span>
-        <span className="receivable-workflow-arrow" aria-hidden="true">→</span>
-        <button
-          type="button"
-          className="receivable-workflow-step is-highlight"
-          onClick={() => navigateToArPage('arTrialBalance')}
-        >
-          <span>3. งบทดลอง &amp; ทะเบียนคุมลูกหนี้ (รายงาน / Aging / Excel 3 หมวด)</span>
-        </button>
-      </nav>
-
-      {/* Tabs (5 Unified Tabs per Blueprint 3.2) */}
-      <div className="settlement-tabs">
-        <button
-          className={`settlement-tab-btn ${activeTab === 'settle' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('settle')}
-        >
-          <span>📝</span> 1. ตัดหนี้ สปสช. (STM / REP)
-        </button>
-        <button
-          className={`settlement-tab-btn ${activeTab === 'non_nhso' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('non_nhso')}
-        >
-          <span>🏛️</span> 2. ตัดหนี้กองทุนนอก สปสช. (ขรก./อปท./ปกส./ชำระเงิน)
-        </button>
-        <button
-          className={`settlement-tab-btn ${activeTab === 'rvp_registry' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('rvp_registry')}
-        >
-          <span>🚑</span> 3. ทะเบียนเคลม พ.ร.บ.
-        </button>
-        <button
-          className={`settlement-tab-btn ${activeTab === 'smt' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('smt')}
-        >
-          <span>🏦</span> 4. กระทบยอดเงินโอนธนาคาร SMT / e-Budget
-        </button>
-        <button
-          className={`settlement-tab-btn ${activeTab === 'history' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('history')}
-        >
-          <span>📜</span> 5. ประวัติใบสำคัญรับชำระ &amp; ยกเลิก (Void)
-        </button>
-      </div>
-
-      {/* Alerts */}
-      {errorMsg && (
-        <div style={{ background: '#fee2e2', border: '1px solid #f87171', color: '#b91c1c', padding: '0.75rem 1rem', borderRadius: 8, marginBottom: '1rem' }}>
-          ⚠️ {errorMsg}
-        </div>
-      )}
-      {successMsg && (
-        <div style={{ background: '#dcfce7', border: '1px solid #4ade80', color: '#15803d', padding: '0.75rem 1rem', borderRadius: 8, marginBottom: '1rem' }}>
-          ✅ {successMsg}
-        </div>
-      )}
+      {errorMsg && <Notice tone="danger" title={errorMsg} />}
+      {successMsg && <Notice tone="success" title={successMsg} />}
 
       {activeTab === 'settle' ? (
-        <div>
-          {/* Step 1: Form Header */}
-          <div className="settlement-card">
-            <h2 className="settlement-card-title">
-              <span>📥</span> 1. ข้อมูลการรับเงินและเลือก Statement
-            </h2>
-            <div className="settlement-form-grid">
-              <div className="settlement-field">
-                <label className="settlement-label">แหล่งเงิน / กองทุน</label>
-                <select
-                  className="settlement-select"
-                  value={payerType}
-                  onChange={(e) => setPayerType(e.target.value)}
-                >
+        <>
+          <section className="wp-panel">
+            <div className="ar-panel-head"><h2>เลือก Statement และข้อมูลการรับเงิน</h2></div>
+            <div className="ar-fields">
+              <Field label="แหล่งเงิน / กองทุน">
+                <select value={payerType} onChange={(e) => setPayerType(e.target.value)}>
                   <option value="NHSO">สปสช. (e-Claim / NHSO)</option>
                   <option value="OFC">กรมบัญชีกลาง (เบิกจ่ายตรง CSCD / OFC)</option>
                   <option value="LGO">อปท. (เบิกจ่ายตรง อปท. / LGO)</option>
                   <option value="SSS">ประกันสังคม (SSS)</option>
                   <option value="ALL">ทั้งหมด</option>
                 </select>
-              </div>
-
-              <div className="settlement-field">
-                <label className="settlement-label">เลือกจาก Statement ที่นำเข้าแล้ว</label>
+              </Field>
+              <Field label="Statement ที่นำเข้าแล้ว">
                 <select
-                  className="settlement-select"
                   value={selectedStatementNo}
                   onChange={(e) => {
                     setSelectedStatementNo(e.target.value);
@@ -749,7 +670,7 @@ export const ReceivableSettlementPage: React.FC = () => {
                   disabled={loadingStatements || statements.length === 0}
                 >
                   {statements.length === 0 ? (
-                    <option value="">{loadingStatements ? 'กำลังโหลด...' : 'ไม่พบ Statement ในระบบ'}</option>
+                    <option value="">{loadingStatements ? 'กำลังโหลด…' : 'ไม่พบ Statement ในระบบ'}</option>
                   ) : (
                     statements.map((s) => (
                       <option key={s.statement_no} value={s.statement_no}>
@@ -758,296 +679,142 @@ export const ReceivableSettlementPage: React.FC = () => {
                     ))
                   )}
                 </select>
-              </div>
-
-              <div className="settlement-field">
-                <label className="settlement-label">หรือระบุ Statement No. เอง</label>
-                <input
-                  type="text"
-                  className="settlement-input"
-                  placeholder="เช่น STM67-001 หรือพิมพ์ระบุ"
-                  value={customStatementNo}
-                  onChange={(e) => setCustomStatementNo(e.target.value)}
-                />
-              </div>
-
-              <div className="settlement-field">
-                <label className="settlement-label">วันที่เงินโอนเข้าธนาคาร</label>
-                <input
-                  type="date"
-                  className="settlement-input"
-                  value={transferDate}
-                  onChange={(e) => setTransferDate(e.target.value)}
-                />
-              </div>
-
-              <div className="settlement-field">
-                <label className="settlement-label">บัญชีธนาคารรับเงิน</label>
-                <input
-                  type="text"
-                  className="settlement-input"
-                  value={bankAccount}
-                  onChange={(e) => setBankAccount(e.target.value)}
-                />
-              </div>
-
-              <div className="settlement-field">
-                <label className="settlement-label">หมายเหตุ / อ้างอิง</label>
-                <input
-                  type="text"
-                  className="settlement-input"
-                  placeholder="เช่น เงินโอนงวดที่ 1/2567"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                />
-              </div>
-
-              <div className="settlement-field" style={{ alignSelf: 'flex-end' }}>
-                <button
-                  className="btn-primary"
-                  onClick={handleLoadCandidates}
-                  disabled={loadingCandidates}
-                  style={{ width: '100%', justifyContent: 'center' }}
-                >
-                  <span>🔄</span> {loadingCandidates ? 'กำลังโหลด...' : 'โหลดข้อมูลและคำนวณกระทบยอด'}
-                </button>
-              </div>
+              </Field>
+              <Field label="หรือระบุ Statement No. เอง">
+                <input type="text" placeholder="เช่น STM67-001" value={customStatementNo} onChange={(e) => setCustomStatementNo(e.target.value)} />
+              </Field>
+              <Field label="วันที่เงินโอนเข้าธนาคาร">
+                <input type="date" value={transferDate} onChange={(e) => setTransferDate(e.target.value)} />
+              </Field>
+              <Field label="บัญชีธนาคารรับเงิน">
+                <input type="text" value={bankAccount} onChange={(e) => setBankAccount(e.target.value)} />
+              </Field>
+              <Field label="หมายเหตุ / อ้างอิง">
+                <input type="text" placeholder="เช่น เงินโอนงวดที่ 1/2567" value={notes} onChange={(e) => setNotes(e.target.value)} />
+              </Field>
+              <button type="button" className={`wp-button ${candidates ? '' : 'is-primary'}`} onClick={handleLoadCandidates} disabled={loadingCandidates}>
+                {loadingCandidates ? 'กำลังโหลด…' : 'โหลดรายการและกระทบยอด'}
+              </button>
             </div>
-          </div>
+          </section>
 
-          {/* Step 2: Summary Metrics */}
           {candidates && (
             <>
-              <div className="settlement-metrics-grid">
-                <div className="metric-card accent-blue">
-                  <div className="metric-label">ยอดตั้งลูกหนี้เดิม</div>
-                  <div className="metric-value">{formatMoney(activeSummary.claimable)} <span style={{ fontSize: '0.8rem' }}>บาท</span></div>
-                  <div className="metric-sub">{activeSummary.count} รายการที่เลือก</div>
-                </div>
-                <div className="metric-card accent-green">
-                  <div className="metric-label">ยอดเงินรับโอนจริง</div>
-                  <div className="metric-value">{formatMoney(activeSummary.received)} <span style={{ fontSize: '0.8rem' }}>บาท</span></div>
-                  <div className="metric-sub">โอนเข้าธนาคาร</div>
-                </div>
-                <div className="metric-card accent-red">
-                  <div className="metric-label">ยอดตัดจ่าย (ต่ำกว่าเกณฑ์)</div>
-                  <div className="metric-value">{formatMoney(activeSummary.disallowance)} <span style={{ fontSize: '0.8rem' }}>บาท</span></div>
-                  <div className="metric-sub">ผลต่างที่ถูกตัดจ่าย</div>
-                </div>
-                <div className="metric-card accent-purple">
-                  <div className="metric-label">ยอดชดเชยเกิน (สูงกว่าเกณฑ์)</div>
-                  <div className="metric-value">{formatMoney(activeSummary.overpay)} <span style={{ fontSize: '0.8rem' }}>บาท</span></div>
-                  <div className="metric-sub">รายได้เงินเพิ่มพิเศษ/On-top</div>
-                </div>
-              </div>
+              <Metrics>
+                <Metric label="ยอดตั้งลูกหนี้เดิม" value={formatMoney(activeSummary.claimable)} unit="บาท" note={`${activeSummary.count} รายการที่เลือก`} />
+                <Metric label="ยอดเงินรับโอนจริง" value={formatMoney(activeSummary.received)} unit="บาท" note="โอนเข้าธนาคาร" />
+                <Metric label="ยอดตัดจ่าย (ต่ำกว่าเกณฑ์)" value={formatMoney(activeSummary.disallowance)} unit="บาท" tone={activeSummary.disallowance > 0 ? 'danger' : 'neutral'} note="ผลต่างที่ถูกตัดจ่าย" />
+                <Metric label="ยอดชดเชยเกิน (สูงกว่าเกณฑ์)" value={formatMoney(activeSummary.overpay)} unit="บาท" note="รายได้เงินเพิ่มพิเศษ / On-top" />
+              </Metrics>
 
-              {/* Step 3: Journal Preview (ผังบัญชี GFMIS) */}
-              <div className="journal-preview-card">
-                <div className="journal-header">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b' }}>
-                      📊 พรีวิวการลงบัญชีแยกประเภท (GL Journal Entry - เกณฑ์คงค้าง สธ.)
-                    </span>
+              <section className="wp-panel">
+                <div className="ar-panel-head">
+                  <div>
+                    <h2>พรีวิวการลงบัญชีแยกประเภท</h2>
+                    <p>เกณฑ์คงค้าง สธ. คำนวณจากรายการที่เลือก</p>
+                  </div>
+                  <div className="wp-actions">
+                    <Pill tone={activeJournal.isBalanced ? 'success' : 'danger'}>
+                      {activeJournal.isBalanced ? 'เดบิตเท่ากับเครดิต' : 'เดบิตไม่เท่ากับเครดิต'}
+                    </Pill>
                     <button
                       type="button"
-                      className="btn-secondary"
-                      style={{ fontSize: '0.76rem', padding: '0.2rem 0.55rem', borderRadius: '6px' }}
+                      className="wp-button is-small"
                       onClick={() => {
                         window.sessionStorage.setItem('settings_target_tab', 'advanced');
                         window.dispatchEvent(new CustomEvent('fdh:navigate', { detail: { page: 'settings' } }));
                       }}
-                      title="เปิดหน้าจอตั้งค่าจับคู่รหัสสิทธิ (pttype) กับผังบัญชีลูกหนี้ของโรงพยาบาล"
+                      title="เปิดหน้าตั้งค่าจับคู่รหัสสิทธิ (pttype) กับผังบัญชีลูกหนี้"
                     >
-                      ⚙️ ตั้งค่าผังลูกหนี้สิทธิ
+                      ตั้งค่าผังลูกหนี้สิทธิ
                     </button>
                   </div>
-                  {activeJournal.isBalanced ? (
-                    <span className="badge-balanced">✓ ดุลบัญชีสมบูรณ์ (Debit = Credit)</span>
-                  ) : (
-                    <span className="badge-unbalanced">⚠ ดุลบัญชีไม่เท่ากัน</span>
-                  )}
                 </div>
-                <table className="journal-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: '12%' }}>ประเภท</th>
-                      <th style={{ width: '22%' }}>รหัสบัญชี</th>
-                      <th style={{ width: '46%' }}>ชื่อบัญชีตามผังมาตรฐาน สธ.</th>
-                      <th style={{ width: '20%', textAlign: 'right' }}>จำนวนเงิน (บาท)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeJournal.debit.map((d, i) => (
-                      <tr key={`dr-${i}`}>
-                        <td style={{ fontWeight: 700, color: '#0284c7' }}>เดบิต (Dr.)</td>
-                        <td style={{ fontFamily: 'monospace' }}>{d.code}</td>
-                        <td>{d.name}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatMoney(d.amount)}</td>
-                      </tr>
-                    ))}
-                    {activeJournal.credit.map((c, i) => (
-                      <tr key={`cr-${i}`}>
-                        <td style={{ fontWeight: 700, color: '#16a34a', paddingLeft: '1.5rem' }}>เครดิต (Cr.)</td>
-                        <td style={{ fontFamily: 'monospace' }}>{c.code}</td>
-                        <td style={{ paddingLeft: '1.5rem' }}>{c.name}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatMoney(c.amount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                <div className="wp-table-wrap">
+                  <table className="wp-table">
+                    <thead><tr><th>ประเภท</th><th>รหัสบัญชี</th><th>ชื่อบัญชีตามผังมาตรฐาน สธ.</th><th className="is-right">จำนวนเงิน (บาท)</th></tr></thead>
+                    <tbody>
+                      {activeJournal.debit.map((d, i) => (
+                        <tr key={`dr-${i}`}>
+                          <td data-label="ประเภท"><strong>เดบิต (Dr.)</strong></td>
+                          <td data-label="รหัสบัญชี"><span className="wp-code">{d.code}</span></td>
+                          <td data-label="ชื่อบัญชี">{d.name}</td>
+                          <td data-label="จำนวนเงิน" className="is-right"><strong>{formatMoney(d.amount)}</strong></td>
+                        </tr>
+                      ))}
+                      {activeJournal.credit.map((c, i) => (
+                        <tr key={`cr-${i}`}>
+                          <td data-label="ประเภท"><strong>เครดิต (Cr.)</strong></td>
+                          <td data-label="รหัสบัญชี"><span className="wp-code">{c.code}</span></td>
+                          <td data-label="ชื่อบัญชี">{c.name}</td>
+                          <td data-label="จำนวนเงิน" className="is-right"><strong>{formatMoney(c.amount)}</strong></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
 
-              {/* Step 4: Table Controls & Actions */}
-              <div className="settlement-card">
-                {/* 3-Way Match Summary Strip */}
+              <section className="wp-panel">
                 {matchStats && (
-                  <div className="match-summary-strip">
-                    <div
-                      className={`match-summary-chip ${statusFilter === 'ALL' ? 'is-selected' : ''}`}
-                      onClick={() => setStatusFilter('ALL')}
-                    >
-                      <div className="chip-title">
-                        <span>📋 ทั้งหมด</span>
-                        <span>{matchStats.total}</span>
-                      </div>
-                      <div className="chip-count">{candidates.items.length} รายการ</div>
-                      <div className="chip-amount">{formatMoney(candidates.total_received)} บ.</div>
-                    </div>
-
-                    <div
-                      className={`match-summary-chip ${statusFilter === 'EXACT' ? 'is-selected' : ''}`}
-                      onClick={() => setStatusFilter('EXACT')}
-                      style={{ borderLeft: '4px solid #16a34a' }}
-                    >
-                      <div className="chip-title">
-                        <span style={{ color: '#16a34a' }}>🟢 ตรงเป๊ะ (Exact)</span>
-                        <span style={{ fontWeight: 700 }}>{matchStats.exact.count}</span>
-                      </div>
-                      <div className="chip-count" style={{ color: '#16a34a' }}>{matchStats.exact.count} เคส</div>
-                      <div className="chip-amount">{formatMoney(matchStats.exact.amount)} บ. (HIS VN/AN เป๊ะ)</div>
-                    </div>
-
-                    <div
-                      className={`match-summary-chip ${statusFilter === 'STRONG' ? 'is-selected' : ''}`}
-                      onClick={() => setStatusFilter('STRONG')}
-                      style={{ borderLeft: '4px solid #d97706' }}
-                    >
-                      <div className="chip-title">
-                        <span style={{ color: '#d97706' }}>🟡 เชื่อถือได้ (Strong)</span>
-                        <span style={{ fontWeight: 700 }}>{matchStats.strong.count}</span>
-                      </div>
-                      <div className="chip-count" style={{ color: '#d97706' }}>{matchStats.strong.count} เคส</div>
-                      <div className="chip-amount">{formatMoney(matchStats.strong.amount)} บ. (HN/CID+วัน)</div>
-                    </div>
-
-                    <div
-                      className={`match-summary-chip ${statusFilter === 'WEAK_NONE' ? 'is-selected' : ''}`}
-                      onClick={() => setStatusFilter('WEAK_NONE')}
-                      style={{ borderLeft: '4px solid #ea580c' }}
-                    >
-                      <div className="chip-title">
-                        <span style={{ color: '#ea580c' }}>🟠 เฝ้าระวัง (Weak)</span>
-                        <span style={{ fontWeight: 700 }}>{matchStats.weak.count}</span>
-                      </div>
-                      <div className="chip-count" style={{ color: '#ea580c' }}>{matchStats.weak.count} เคส</div>
-                      <div className="chip-amount">{formatMoney(matchStats.weak.amount)} บ. (ยังไม่พบคู่ HIS)</div>
-                    </div>
-
-                    <div
-                      className={`match-summary-chip ${statusFilter === 'ERROR' ? 'is-selected' : ''}`}
-                      onClick={() => setStatusFilter('ERROR')}
-                      style={{ borderLeft: '4px solid #dc2626' }}
-                    >
-                      <div className="chip-title">
-                        <span style={{ color: '#dc2626' }}>🛑 C-Code/Error</span>
-                        <span style={{ fontWeight: 700 }}>{matchStats.error.count}</span>
-                      </div>
-                      <div className="chip-count" style={{ color: '#dc2626' }}>{matchStats.error.count} เคส</div>
-                      <div className="chip-amount">ควรพักรออุทธรณ์ 60 วัน</div>
-                    </div>
-
-                    <div
-                      className={`match-summary-chip ${statusFilter === 'SETTLED' ? 'is-selected' : ''}`}
-                      onClick={() => setStatusFilter('SETTLED')}
-                      style={{ borderLeft: '4px solid #64748b' }}
-                    >
-                      <div className="chip-title">
-                        <span style={{ color: '#475569' }}>⚠️ ตัดบัญชีแล้ว</span>
-                        <span style={{ fontWeight: 700 }}>{matchStats.settled.count}</span>
-                      </div>
-                      <div className="chip-count" style={{ color: '#475569' }}>{matchStats.settled.count} เคส</div>
-                      <div className="chip-amount">{formatMoney(matchStats.settled.amount)} บ. (กันตัดซ้ำ)</div>
-                    </div>
-                  </div>
+                  <CountTabs
+                    label="ระดับความเชื่อมั่นของการจับคู่"
+                    value={statusFilter}
+                    onChange={setStatusFilter}
+                    items={[
+                      { key: 'ALL', label: 'ทั้งหมด', count: matchStats.total, note: `${formatMoney(candidates.total_received)} บ.` },
+                      { key: 'EXACT', label: 'ตรงกัน', count: matchStats.exact.count, note: `${formatMoney(matchStats.exact.amount)} บ. · VN/AN ตรง` },
+                      { key: 'STRONG', label: 'เชื่อถือได้', count: matchStats.strong.count, note: `${formatMoney(matchStats.strong.amount)} บ. · HN/CID+วัน` },
+                      { key: 'WEAK_NONE', label: 'ยังไม่พบคู่', count: matchStats.weak.count, tone: 'warning', note: `${formatMoney(matchStats.weak.amount)} บ. · ควรตรวจก่อน` },
+                      { key: 'ERROR', label: 'ติด C-Code', count: matchStats.error.count, tone: 'danger', note: 'ควรพักรออุทธรณ์ 60 วัน' },
+                      { key: 'SETTLED', label: 'ตัดบัญชีแล้ว', count: matchStats.settled.count, note: `${formatMoney(matchStats.settled.amount)} บ. · กันตัดซ้ำ` },
+                    ]}
+                  />
                 )}
 
-                {/* Filter & Action Controls */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '0.75rem' }}>
-                  <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <input
-                      type="text"
-                      className="settlement-input"
-                      placeholder="ค้นหา HN / VN / AN / ชื่อ / Error..."
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      style={{ width: '240px' }}
-                    />
-                    <select
-                      className="settlement-select"
-                      value={statusFilter}
-                      onChange={(e) => setStatusFilter(e.target.value as any)}
-                    >
-                      <option value="ALL">📋 ทุกรายการ ({candidates.items.length})</option>
-                      <option value="EXACT">🟢 เฉพาะตรงเป๊ะ (Exact)</option>
-                      <option value="STRONG">🟡 เฉพาะเชื่อถือได้ (Strong)</option>
-                      <option value="WEAK_NONE">🟠 เฉพาะเฝ้าระวัง (Weak/None)</option>
-                      <option value="MATCHED">✓ เฉพาะยอดตรงกัน 100%</option>
-                      <option value="DIFF">⚠ เฉพาะมียอดผลต่าง (ขาด/เกิน)</option>
-                      <option value="ERROR">🛑 เฉพาะติด C-Code / Error</option>
-                      <option value="UNSETTLED">📄 ยังไม่เคยตัดบัญชี</option>
-                      <option value="SETTLED">⚠️ ตัดบัญชีไปแล้ว</option>
-                    </select>
-                    <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
-                      แสดง {filteredItems.length} จาก {candidates.items.length} รายการ
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '0.75rem' }}>
-                    <button className="btn-secondary" onClick={handleExportExcel}>
-                      <span>📊</span> ส่งออก Excel
-                    </button>
-                    <button
-                      className="btn-primary"
-                      onClick={handleExecuteSettlement}
-                      disabled={submitting || activeSummary.count === 0}
-                    >
-                      <span>💾</span> {submitting ? 'กำลังบันทึก...' : `ยืนยันบันทึกตัดลูกหนี้ (${activeSummary.count} รายการ)`}
-                    </button>
+                <div className="wp-toolbar">
+                  <input
+                    type="text"
+                    aria-label="ค้นหา HN, VN, AN, ชื่อ หรือ Error"
+                    placeholder="ค้นหา HN / VN / AN / ชื่อ / Error"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                  />
+                  <select aria-label="สถานะรายการ" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}>
+                    <option value="ALL">ทุกรายการ ({candidates.items.length})</option>
+                    <option value="EXACT">จับคู่ตรงกัน (Exact)</option>
+                    <option value="STRONG">จับคู่เชื่อถือได้ (Strong)</option>
+                    <option value="WEAK_NONE">ยังไม่พบคู่ (Weak/None)</option>
+                    <option value="MATCHED">ยอดตรงกันพอดี</option>
+                    <option value="DIFF">มียอดผลต่าง (ขาด/เกิน)</option>
+                    <option value="ERROR">ติด C-Code / Error</option>
+                    <option value="UNSETTLED">ยังไม่เคยตัดบัญชี</option>
+                    <option value="SETTLED">ตัดบัญชีไปแล้ว</option>
+                  </select>
+                  <div className="wp-actions">
+                    <button type="button" className="wp-button" onClick={handleExportExcel}>Excel</button>
                   </div>
                 </div>
 
-                {/* Quick Selection Helpers */}
-                <div className="selection-helpers">
-                  <span style={{ fontWeight: 600, color: '#475569' }}>ทางลัดการเลือก:</span>
-                  <button className="helper-btn" onClick={handleSelectExactOnly}>
-                    🟢 เลือกเฉพาะตรงเป๊ะ ({matchStats?.exact.count || 0})
-                  </button>
-                  <button className="helper-btn" onClick={handleSelectExactAndStrong}>
-                    🎯 เลือกตรงเป๊ะ + เชื่อถือได้ ({(matchStats?.exact.count || 0) + (matchStats?.strong.count || 0)})
-                  </button>
-                  <button className="helper-btn" onClick={handleDeselectAll}>
-                    ❌ ไม่เลือกทั้งหมด
-                  </button>
+                <div className="wp-listbar">
+                  <span>แสดง <strong>{filteredItems.length}</strong> จาก <strong>{candidates.items.length}</strong> รายการ</span>
+                  <span className="wp-actions">
+                    <button type="button" className="wp-button is-small" onClick={handleSelectExactOnly}>เลือกเฉพาะที่ตรงกัน ({matchStats?.exact.count || 0})</button>
+                    <button type="button" className="wp-button is-small" onClick={handleSelectExactAndStrong}>
+                      เลือกตรงกันและเชื่อถือได้ ({(matchStats?.exact.count || 0) + (matchStats?.strong.count || 0)})
+                    </button>
+                    <button type="button" className="wp-button is-small" onClick={handleDeselectAll}>ไม่เลือกทั้งหมด</button>
+                  </span>
                 </div>
 
-                {/* Table */}
-                <div className="settlement-table-wrapper">
-                  <table className="settlement-table">
+                <div className="wp-table-wrap">
+                  <table className="wp-table">
                     <thead>
                       <tr>
-                        <th style={{ width: '40px', textAlign: 'center' }}>
+                        <th>
                           <input
                             type="checkbox"
+                            aria-label="เลือกทุกรายการที่แสดงและยังไม่ตัดบัญชี"
                             checked={
                               filteredItems.filter((i) => !i.already_settled).length > 0 &&
                               filteredItems
@@ -1057,20 +824,15 @@ export const ReceivableSettlementPage: React.FC = () => {
                             onChange={(e) => handleToggleSelectAll(e.target.checked)}
                           />
                         </th>
-                        <th>ความเชื่อมั่น 3-Way</th>
-                        <th>ประเภท</th>
-                        <th>วันที่บริการ</th>
-                        <th>HN / CID</th>
+                        <th>การจับคู่</th>
+                        <th>ผู้ป่วย</th>
                         <th>VN / AN</th>
-                        <th>ชื่อผู้ป่วย</th>
-                        <th>สิทธิ</th>
-                        <th>รหัสลูกหนี้</th>
-                        <th style={{ textAlign: 'right' }}>ยอดตั้งหนี้</th>
-                        <th style={{ textAlign: 'right' }}>เงินชดเชย</th>
-                        <th style={{ textAlign: 'right' }}>ผลต่าง</th>
-                        <th>สาเหตุผลต่าง (Account/Stat)</th>
-                        <th>ข้อบ่งชี้ / Error</th>
-                        <th>การตัดหนี้ (Audit/Appeal)</th>
+                        <th>วันที่บริการ</th>
+                        <th>สิทธิ / บัญชี</th>
+                        <th className="is-right">ยอดตั้งหนี้</th>
+                        <th className="is-right">เงินชดเชย</th>
+                        <th className="is-right">ผลต่าง</th>
+                        <th>การตัดหนี้</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1078,118 +840,69 @@ export const ReceivableSettlementPage: React.FC = () => {
                         const isSelected = Boolean(selectedIds[item.id]);
                         const isSettled = Boolean(item.already_settled);
 
+                        const who = `HN ${item.hn || '-'} ${item.vn || item.an || ''}`.trim();
+
                         return (
-                          <tr
-                            key={item.id}
-                            style={{
-                              opacity: isSettled ? 0.6 : isSelected ? 1 : 0.45,
-                              background: isSettled ? '#f8fafc' : undefined,
-                            }}
-                          >
-                            <td style={{ textAlign: 'center' }}>
+                          <tr key={item.id} className={isSettled ? 'is-muted' : isSelected ? 'is-selected' : ''}>
+                            <td data-label="เลือก">
                               <input
                                 type="checkbox"
+                                aria-label={`เลือก ${who}`}
                                 disabled={isSettled}
                                 checked={isSelected}
-                                onChange={(e) =>
-                                  setSelectedIds({ ...selectedIds, [item.id]: e.target.checked })
-                                }
+                                onChange={(e) => setSelectedIds({ ...selectedIds, [item.id]: e.target.checked })}
                                 title={isSettled ? `ตัดบัญชีแล้วในใบสำคัญ ${item.settled_no || ''}` : ''}
                               />
                             </td>
-                            <td>
+                            <td data-label="การจับคู่" className="is-status">
                               {isSettled ? (
-                                <span className="badge-match-settled" title={`ตัดบัญชีแล้ว เลขที่ ${item.settled_no || '-'}`}>
-                                  ⚠️ ตัดแล้ว ({item.settled_no || 'STL'})
-                                </span>
+                                <><Pill>ตัดบัญชีแล้ว</Pill><small>{item.settled_no || 'STL'}</small></>
                               ) : item.match_level === 'exact' ? (
-                                <span className="badge-match-exact" title="จับคู่สมบูรณ์ด้วย VN/AN, วันที่ และสิทธิ">
-                                  🟢 ตรงเป๊ะ
-                                </span>
+                                <><Pill tone="success">ตรงกัน</Pill><small>VN/AN วันที่ และสิทธิ</small></>
                               ) : item.match_level === 'strong' ? (
-                                <span className="badge-match-strong" title="จับคู่ด้วย HN/CID + วันที่บริการ">
-                                  🟡 เชื่อถือได้
-                                </span>
+                                <><Pill tone="info">เชื่อถือได้</Pill><small>HN/CID และวันที่</small></>
                               ) : (
-                                <span className="badge-match-weak" title="ไม่พบประวัติรับบริการที่ตรงกันใน HIS">
-                                  🟠 เฝ้าระวัง
-                                </span>
+                                <><Pill tone="warning">ยังไม่พบคู่</Pill><small>ไม่พบการรับบริการที่ตรงใน HIS</small></>
                               )}
+                              {item.errorcode && <small className="is-danger" title={item.verifycode || ''}>Error {item.errorcode}</small>}
                             </td>
-                            <td>
-                              <span style={{
-                                padding: '2px 6px',
-                                borderRadius: 4,
-                                fontSize: '0.75rem',
-                                fontWeight: 700,
-                                background: item.patient_type === 'IPD' ? '#ede9fe' : '#e0f2fe',
-                                color: item.patient_type === 'IPD' ? '#6d28d9' : '#0369a1',
-                              }}>
-                                {item.patient_type}
-                              </span>
+                            <td data-label="ผู้ป่วย" className="is-name">
+                              <span>{item.patient_name || '-'}</span>
+                              <small>HN {item.hn || '-'}{item.cid && ` · ${item.cid}`}</small>
                             </td>
-                            <td>{item.service_date || '-'}</td>
-                            <td style={{ fontFamily: 'monospace' }}>
-                              {item.hn || '-'}
-                              {item.cid && <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{item.cid}</div>}
+                            <td data-label="VN / AN"><span className="wp-code">{item.vn || item.an || '-'}</span><small>{item.patient_type}</small></td>
+                            <td data-label="วันที่บริการ" className="is-nowrap">{item.service_date || '-'}</td>
+                            <td data-label="สิทธิ / บัญชี"><span>{item.maininscl || '-'}</span><small>{item.debtor_code}</small></td>
+                            <td data-label="ยอดตั้งหนี้" className="is-right">{formatMoney(item.claimable_amount)}</td>
+                            <td data-label="เงินชดเชย" className="is-right"><strong>{formatMoney(item.paid_amount)}</strong></td>
+                            <td data-label="ผลต่าง" className="is-right">
+                              <span className={item.diff_amount < 0 ? 'wp-no' : undefined}>{item.diff_amount > 0 ? '+' : ''}{formatMoney(item.diff_amount)}</span>
                             </td>
-                            <td style={{ fontFamily: 'monospace' }}>{item.vn || item.an || '-'}</td>
-                            <td>{item.patient_name || '-'}</td>
-                            <td>{item.maininscl || '-'}</td>
-                            <td style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{item.debtor_code}</td>
-                            <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatMoney(item.claimable_amount)}</td>
-                            <td style={{ textAlign: 'right', fontWeight: 600, color: '#16a34a' }}>{formatMoney(item.paid_amount)}</td>
-                            <td style={{ textAlign: 'right' }}>
-                              {item.diff_amount === 0 ? (
-                                <span className="badge-diff-zero">0.00</span>
-                              ) : item.diff_amount < 0 ? (
-                                <span className="badge-diff-neg">{formatMoney(item.diff_amount)}</span>
-                              ) : (
-                                <span className="badge-diff-pos">+{formatMoney(item.diff_amount)}</span>
-                              )}
-                            </td>
-                            <td>
-                              {item.diff_amount !== 0 ? (
+                            <td data-label="การตัดหนี้">
+                              <div className="ar-stack">
                                 <select
-                                  className="settlement-select"
-                                  style={{ padding: '0.2rem 0.35rem', fontSize: '0.75rem', maxWidth: '170px' }}
-                                  value={itemReasons[item.id] || (item.errorcode ? 'DENY' : 'RATE')}
-                                  onChange={(e) => setItemReasons({ ...itemReasons, [item.id]: e.target.value })}
+                                  aria-label={`วิธีตัดหนี้ของ ${who}`}
+                                  value={itemActions[item.id] || item.settle_action}
+                                  onChange={(e) => setItemActions({ ...itemActions, [item.id]: e.target.value })}
                                   disabled={isSettled}
                                 >
-                                  {Object.entries(VARIANCE_REASONS).map(([key, info]) => (
-                                    <option key={key} value={key} title={info.desc}>
-                                      {info.label}
-                                    </option>
-                                  ))}
+                                  <option value="full">ตัดรับชำระครบ</option>
+                                  <option value="writeoff_diff">ตัดผลต่าง/หนี้สูญ</option>
+                                  <option value="hold_appeal">พักรออุทธรณ์</option>
                                 </select>
-                              ) : (
-                                <span style={{ color: '#94a3b8', fontSize: '0.75rem' }}>-</span>
-                              )}
-                            </td>
-                            <td>
-                              {item.errorcode ? (
-                                <span style={{ color: '#dc2626', fontSize: '0.78rem', fontWeight: 600 }} title={item.verifycode || ''}>
-                                  {item.errorcode}
-                                </span>
-                              ) : (
-                                <span style={{ color: '#94a3b8' }}>-</span>
-                              )}
-                            </td>
-                            <td>
-                              <select
-                                className="settlement-select"
-                                style={{ padding: '0.2rem 0.4rem', fontSize: '0.8rem' }}
-                                value={itemActions[item.id] || item.settle_action}
-                                onChange={(e) =>
-                                  setItemActions({ ...itemActions, [item.id]: e.target.value })
-                                }
-                                disabled={isSettled}
-                              >
-                                <option value="full">ตัดรับชำระครบ</option>
-                                <option value="writeoff_diff">ตัดผลต่าง/หนี้สูญ</option>
-                                <option value="hold_appeal">พักรออุทธรณ์</option>
-                              </select>
+                                {item.diff_amount !== 0 && (
+                                  <select
+                                    aria-label={`สาเหตุผลต่างของ ${who}`}
+                                    value={itemReasons[item.id] || (item.errorcode ? 'DENY' : 'RATE')}
+                                    onChange={(e) => setItemReasons({ ...itemReasons, [item.id]: e.target.value })}
+                                    disabled={isSettled}
+                                  >
+                                    {Object.entries(VARIANCE_REASONS).map(([key, info]) => (
+                                      <option key={key} value={key} title={info.desc}>{info.label}</option>
+                                    ))}
+                                  </select>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1197,10 +910,21 @@ export const ReceivableSettlementPage: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
+                {filteredItems.length === 0 && <div className="wp-empty">ไม่พบรายการตามตัวกรองที่เลือก</div>}
+              </section>
+
+              <div className="wp-submit no-print">
+                <strong>
+                  เลือกไว้ {activeSummary.count.toLocaleString('th-TH')} รายการ · รับจริง {formatMoney(activeSummary.received)} บาท
+                  <small>บันทึกแล้วจะออกใบสำคัญและตัดยอดในสมุดคุมรายตัว</small>
+                </strong>
+                <button type="button" className="wp-button is-primary" onClick={handleExecuteSettlement} disabled={submitting || activeSummary.count === 0}>
+                  {submitting ? 'กำลังบันทึก…' : 'บันทึกตัดลูกหนี้'}
+                </button>
               </div>
             </>
           )}
-        </div>
+        </>
       ) : activeTab === 'non_nhso' ? (
         <NonNhsoSettlementPanel
           funds={nonNhsoFunds}
@@ -1236,31 +960,31 @@ export const ReceivableSettlementPage: React.FC = () => {
           onUseForSettlement={handleUseSmtForSettlement}
         />
       ) : (
-        /* History Tab */
-        <div className="settlement-card">
-          <h2 className="settlement-card-title">
-            <span>📜</span> ประวัติชุดใบสำคัญตัดรับรู้ลูกหนี้
-          </h2>
+        <section className="wp-panel">
+          <div className="ar-panel-head">
+            <div>
+              <h2>ใบสำคัญตัดลูกหนี้</h2>
+              <p>แสดง 50 ใบล่าสุด</p>
+            </div>
+          </div>
           {loadingHistory ? (
-            <p>กำลังโหลดประวัติ...</p>
+            <div className="wp-empty" role="status">กำลังโหลดประวัติ…</div>
           ) : history.length === 0 ? (
-            <p style={{ color: '#64748b' }}>ยังไม่มีประวัติการตัดลูกหนี้</p>
+            <div className="wp-empty">{errorMsg ? 'ยังไม่มีข้อมูลให้แสดง' : 'ยังไม่มีประวัติการตัดลูกหนี้'}</div>
           ) : (
-            <div className="settlement-table-wrapper">
-              <table className="settlement-table">
+            <div className="wp-table-wrap">
+              <table className="wp-table">
                 <thead>
                   <tr>
-                    <th>เลขที่ใบสำคัญ</th>
-                    <th>สถานะ</th>
+                    <th>ใบสำคัญ</th>
                     <th>วันที่โอน</th>
-                    <th>กองทุน/สิทธิ</th>
-                    <th>Statement No.</th>
-                    <th style={{ textAlign: 'right' }}>จำนวนรายการ</th>
-                    <th style={{ textAlign: 'right' }}>ยอดตั้งหนี้เดิม</th>
-                    <th style={{ textAlign: 'right' }}>ยอดเงินรับจริง</th>
-                    <th style={{ textAlign: 'right' }}>ยอดตัดจ่าย (ผลต่าง)</th>
-                    <th>วันที่บันทึก</th>
-                    <th style={{ textAlign: 'center' }}>การกระทำ</th>
+                    <th>กองทุน / Statement</th>
+                    <th className="is-right">รายการ</th>
+                    <th className="is-right">ยอดตั้งหนี้เดิม</th>
+                    <th className="is-right">รับจริง</th>
+                    <th className="is-right">ตัดจ่าย</th>
+                    <th>บันทึกเมื่อ</th>
+                    <th>จัดการ</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1268,51 +992,25 @@ export const ReceivableSettlementPage: React.FC = () => {
                     const payerBadge = getPayerBadgeInfo(h.payer_type);
                     const isVoided = String(h.status || 'ACTIVE').toUpperCase() === 'VOIDED';
                     return (
-                      <tr key={h.id} style={{ opacity: isVoided ? 0.65 : 1, background: isVoided ? '#fef2f2' : undefined }}>
-                        <td style={{ fontWeight: 700, color: isVoided ? '#b91c1c' : '#0284c7', textDecoration: isVoided ? 'line-through' : undefined }}>
-                          {h.settlement_no}
+                      <tr key={h.id} className={isVoided ? 'is-muted' : ''}>
+                        <td data-label="ใบสำคัญ">
+                          <span className="wp-code">{h.settlement_no}</span>
+                          <small><Pill tone={isVoided ? 'danger' : 'success'}>{isVoided ? 'ยกเลิกแล้ว' : 'ปกติ'}</Pill></small>
+                          {isVoided && <small>{h.void_reason || '-'} · {h.voided_by || '-'} {h.voided_at || ''}</small>}
                         </td>
-                        <td>
-                          {isVoided ? (
-                            <span
-                              className="badge-status-voided"
-                              title={`ยกเลิกโดย ${h.voided_by || '-'} เมื่อ ${h.voided_at || '-'}\nเหตุผล: ${h.void_reason || '-'}`}
-                            >
-                              🚫 ยกเลิกแล้ว
-                            </span>
-                          ) : (
-                            <span className="badge-status-active">✓ ปกติ</span>
-                          )}
-                        </td>
-                        <td>{h.transfer_date}</td>
-                        <td>
-                          <span
-                            className="payer-pill"
-                            style={{ background: payerBadge.bg, color: payerBadge.color }}
-                            title={h.payer_type}
-                          >
-                            <span>{payerBadge.icon}</span>
-                            <span>{payerBadge.label}</span>
-                          </span>
-                        </td>
-                        <td>{h.statement_no || '-'}</td>
-                        <td style={{ textAlign: 'right' }}>{h.item_count}</td>
-                        <td style={{ textAlign: 'right' }}>{formatMoney(h.total_claimable)}</td>
-                        <td style={{ textAlign: 'right', color: '#16a34a', fontWeight: 600 }}>{formatMoney(h.total_received)}</td>
-                        <td style={{ textAlign: 'right', color: '#dc2626' }}>{formatMoney(h.total_disallowance)}</td>
-                        <td>{h.created_at}</td>
-                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
-                            <button
-                              className="btn-secondary"
-                              style={{ padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}
-                              onClick={() => handleViewVoucher(h.id)}
-                            >
-                              <span>📄</span> ใบสำคัญ (A4)
-                            </button>
+                        <td data-label="วันที่โอน" className="is-nowrap">{h.transfer_date}</td>
+                        <td data-label="กองทุน"><span title={h.payer_type}>{payerBadge.label}</span><small>{h.statement_no || '-'}</small></td>
+                        <td data-label="รายการ" className="is-right">{h.item_count}</td>
+                        <td data-label="ยอดตั้งหนี้เดิม" className="is-right">{formatMoney(h.total_claimable)}</td>
+                        <td data-label="รับจริง" className="is-right"><strong>{formatMoney(h.total_received)}</strong></td>
+                        <td data-label="ตัดจ่าย" className="is-right">{formatMoney(h.total_disallowance)}</td>
+                        <td data-label="บันทึกเมื่อ">{h.created_at}</td>
+                        <td data-label="จัดการ">
+                          <div className="wp-actions">
+                            <button type="button" className="wp-button is-small" aria-label={`ใบสำคัญ ${h.settlement_no} แบบ A4`} onClick={() => handleViewVoucher(h.id)}>ใบสำคัญ A4</button>
                             <button
                               type="button"
-                              className={`doc-trigger-btn ${Number(h.attachment_count || 0) > 0 ? 'is-complete' : ''}`}
+                              className="wp-button is-small"
                               onClick={() => {
                                 setBatchDocBatchId(h.id);
                                 setBatchDocTarget({
@@ -1325,18 +1023,18 @@ export const ReceivableSettlementPage: React.FC = () => {
                               }}
                               title="ดูหรือแนบไฟล์หลักฐานการโอนเงิน"
                             >
-                              <span>📎</span>
-                              <span>หลักฐาน ({Number(h.attachment_count || 0)})</span>
+                              หลักฐาน ({Number(h.attachment_count || 0)})
                             </button>
                             {!isVoided && (
                               <button
-                                className="btn-danger-outline"
-                                style={{ padding: '0.3rem 0.65rem', fontSize: '0.8rem' }}
+                                type="button"
+                                className="wp-button is-small is-quiet-danger"
+                                aria-label={`ยกเลิกใบสำคัญ ${h.settlement_no}`}
                                 disabled={voidingId === h.id}
                                 onClick={() => handleVoidBatch(h)}
                                 title="ยกเลิกใบสำคัญและคืนสถานะลูกหนี้ค้างรับ"
                               >
-                                <span>🚫</span> {voidingId === h.id ? 'กำลังยกเลิก...' : 'ยกเลิก'}
+                                {voidingId === h.id ? 'กำลังยกเลิก…' : 'ยกเลิก'}
                               </button>
                             )}
                           </div>
@@ -1348,24 +1046,18 @@ export const ReceivableSettlementPage: React.FC = () => {
               </table>
             </div>
           )}
-        </div>
+        </section>
       )}
 
       {/* Official Voucher Modal (A4 Print Preview) */}
       {voucherModalOpen && (
-        <div className="voucher-modal-overlay" onClick={() => setVoucherModalOpen(false)}>
-          <div className="voucher-modal-container" onClick={(e) => e.stopPropagation()}>
+        <ModalDialog className="voucher-modal-overlay" labelledBy="voucher-dialog-title" onClose={() => setVoucherModalOpen(false)}>
+          <div className="voucher-modal-container">
             <div className="voucher-modal-header">
-              <span style={{ fontWeight: 700, fontSize: '1.05rem', color: '#0f172a' }}>
-                📄 ใบสำคัญสรุปการตัดรับรู้ลูกหนี้ค่ารักษาพยาบาล (Settlement Voucher)
-              </span>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button className="btn-primary" onClick={() => window.print()}>
-                  <span>🖨️</span> พิมพ์เอกสาร (A4)
-                </button>
-                <button className="btn-secondary" onClick={() => setVoucherModalOpen(false)}>
-                  ปิดหน้าต่าง
-                </button>
+              <h2 id="voucher-dialog-title">ใบสำคัญตัดลูกหนี้ค่ารักษา</h2>
+              <div className="wp-actions">
+                <button type="button" className="wp-button is-primary" onClick={() => window.print()}>พิมพ์ A4</button>
+                <button type="button" className="wp-button" onClick={() => setVoucherModalOpen(false)}>ปิด</button>
               </div>
             </div>
 
@@ -1377,7 +1069,7 @@ export const ReceivableSettlementPage: React.FC = () => {
                   <div className="voucher-title-section">
                     <div className="voucher-hospital-title">{voucherData.hospital.hospital_name}</div>
                     <div className="voucher-doc-title">ใบสำคัญสรุปการรับเงินและตัดรับรู้ลูกหนี้ค่ารักษาพยาบาล</div>
-                    <div style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                    <div style={{ fontSize: '0.85rem', color: '#475569' }}>
                       ตามมาตรฐานระบบบัญชีเกณฑ์คงค้างภาครัฐ กระทรวงสาธารณสุข
                     </div>
                   </div>
@@ -1400,7 +1092,7 @@ export const ReceivableSettlementPage: React.FC = () => {
                       <strong>แหล่งเงิน/กองทุน:</strong>{' '}
                       {(() => {
                         const info = getPayerBadgeInfo(voucherData.batch.payer_type);
-                        return `${info.icon} ${info.label} (${voucherData.batch.payer_type})`;
+                        return `${info.label} (${voucherData.batch.payer_type})`;
                       })()}
                     </div>
                     <div><strong>เอกสารอ้างอิง / Statement:</strong> {voucherData.batch.statement_no || '-'}</div>
@@ -1428,12 +1120,12 @@ export const ReceivableSettlementPage: React.FC = () => {
                       </tr>
                       <tr>
                         <td>ยอดเงินที่ได้รับโอนชดเชยจริง (Actual Cash Received)</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700, color: '#16a34a' }}>{formatMoney(voucherData.batch.total_received)}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700, color: '#15803d' }}>{formatMoney(voucherData.batch.total_received)}</td>
                         <td>เข้าบัญชีเงินบำรุงโรงพยาบาล</td>
                       </tr>
                       <tr>
                         <td>ยอดผลต่างตัดจ่าย/ต่ำกว่าเกณฑ์ (Disallowance / Deductions)</td>
-                        <td style={{ textAlign: 'right', color: '#dc2626' }}>{formatMoney(voucherData.batch.total_disallowance)}</td>
+                        <td style={{ textAlign: 'right', color: '#b91c1c' }}>{formatMoney(voucherData.batch.total_disallowance)}</td>
                         <td>ตัดเป็นค่ารักษาต่ำกว่าเกณฑ์/ส่วนลดจ่าย</td>
                       </tr>
                       {Number(voucherData.batch.total_overpay) > 0 && (
@@ -1462,7 +1154,7 @@ export const ReceivableSettlementPage: React.FC = () => {
                     <tbody>
                       {voucherData.batch.journal_entries?.map((j, idx) => (
                         <tr key={idx}>
-                          <td style={{ fontWeight: 700, color: j.type === 'DEBIT' ? '#0284c7' : '#16a34a', paddingLeft: j.type === 'CREDIT' ? '1rem' : '0.5rem' }}>
+                          <td style={{ fontWeight: 700, color: j.type === 'DEBIT' ? '#0369a1' : '#15803d', paddingLeft: j.type === 'CREDIT' ? '1rem' : '0.5rem' }}>
                             {j.type === 'DEBIT' ? 'เดบิต (Dr.)' : 'เครดิต (Cr.)'}
                           </td>
                           <td style={{ fontFamily: 'monospace' }}>{j.account_code}</td>
@@ -1521,24 +1213,24 @@ export const ReceivableSettlementPage: React.FC = () => {
                     <div className="voucher-signature-box">
                       <div>ลงชื่อ ......................................................</div>
                       <div style={{ marginTop: '0.5rem', fontWeight: 600 }}>({voucherData.batch.created_by || '......................................................'})</div>
-                      <div style={{ color: '#64748b' }}>ผู้จัดทำ (เจ้าหน้าที่การเงิน)</div>
+                      <div style={{ color: '#475569' }}>ผู้จัดทำ (เจ้าหน้าที่การเงิน)</div>
                     </div>
                     <div className="voucher-signature-box">
                       <div>ลงชื่อ ......................................................</div>
                       <div style={{ marginTop: '0.5rem', fontWeight: 600 }}>(......................................................)</div>
-                      <div style={{ color: '#64748b' }}>ผู้ตรวจสอบ (หัวหน้ากลุ่มงานประกันฯ)</div>
+                      <div style={{ color: '#475569' }}>ผู้ตรวจสอบ (หัวหน้ากลุ่มงานประกันฯ)</div>
                     </div>
                     <div className="voucher-signature-box">
                       <div>ลงชื่อ ......................................................</div>
                       <div style={{ marginTop: '0.5rem', fontWeight: 600 }}>(......................................................)</div>
-                      <div style={{ color: '#64748b' }}>ผู้อนุมัติ (ผู้อำนวยการโรงพยาบาล)</div>
+                      <div style={{ color: '#475569' }}>ผู้อนุมัติ (ผู้อำนวยการโรงพยาบาล)</div>
                     </div>
                   </div>
                 </>
               )}
             </div>
           </div>
-        </div>
+        </ModalDialog>
       )}
 
       <ClaimDocumentsModal

@@ -1,3 +1,4 @@
+import { ModalDialog } from './ModalDialog';
 import { bangkokDate } from '../utils/dateUtils';
 import React, { useEffect, useState } from 'react';
 import {
@@ -284,19 +285,18 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
   const missingRequiredDocs = requiredDocs.filter((d) => !attachedDocTypes.has(d.code));
 
   return (
-    <div className="voucher-modal-overlay" onClick={onClose}>
+    <ModalDialog className="voucher-modal-overlay" labelledBy="rvp-form-title" onClose={onClose}>
       <div
         className="voucher-modal-container"
         style={{ maxWidth: '1040px', width: '96vw' }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="voucher-modal-header no-print">
           <div>
-            <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <span>🚑 แบบฟอร์มคำขอเบิกค่ารักษาพยาบาล พ.ร.บ. (รายบุคคล)</span>
+            <h3 id="rvp-form-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span>แบบฟอร์มคำขอเบิกค่ารักษาพยาบาล พ.ร.บ. (รายบุคคล)</span>
               <span className={`rvp-status-pill ${statusMeta.badgeClass}`}>{statusMeta.label}</span>
             </h3>
-            <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: '#475569' }}>
+            <p style={{ margin: '4px 0 0', fontSize: 13, color: '#475569' }}>
               HN {visit.hn} • {visit.patient_name} ({visit.patient_type}{' '}
               {visit.patient_type === 'IPD' ? `AN ${visit.an}` : `VN ${visit.vn}`}) • เลขเอกสาร:{' '}
               <strong>{displayDocNo}</strong>
@@ -305,42 +305,44 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              className={`btn-secondary ${activeTab === 'form' ? 'is-active' : ''}`}
+              className={`wp-button ${activeTab === 'form' ? 'is-active' : ''}`}
+              aria-pressed={activeTab === 'form'}
               onClick={() => setActiveTab('form')}
             >
-              ✏️ กรอกข้อมูลคำขอเบิก
+              กรอกข้อมูลคำขอเบิก
             </button>
             <button
               type="button"
-              className={`btn-secondary ${activeTab === 'print' ? 'is-active' : ''}`}
+              className={`wp-button ${activeTab === 'print' ? 'is-active' : ''}`}
+              aria-pressed={activeTab === 'print'}
               onClick={() => setActiveTab('print')}
             >
-              📄 ตัวอย่างเอกสาร A4
+              ตัวอย่างเอกสาร A4
             </button>
-            <button type="button" className="btn-secondary" onClick={handlePrint} disabled={loading || !context}>
-              🖨️ พิมพ์ A4
+            <button type="button" className="wp-button" onClick={handlePrint} disabled={loading || !context}>
+              พิมพ์ A4
             </button>
-            <button type="button" className="btn-secondary" onClick={onClose}>
-              ✕ ปิด
+            <button type="button" className="wp-button" onClick={onClose}>
+              ปิด
             </button>
           </div>
         </div>
 
         {error && (
           <div className="settlement-alert is-error no-print" style={{ margin: '12px 20px 0' }}>
-            ❌ {error}
+            {error}
           </div>
         )}
         {successMsg && (
           <div className="settlement-alert is-success no-print" style={{ margin: '12px 20px 0' }}>
-            ✅ {successMsg}
+            {successMsg}
           </div>
         )}
 
         <div className="voucher-modal-body">
           {loading && (
-            <div style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
-              ⏳ กำลังดึงข้อมูลค่ารักษาและวินิจฉัยจาก HOSxP...
+            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              กำลังดึงข้อมูลค่ารักษาและวินิจฉัยจาก HOSxP...
             </div>
           )}
 
@@ -452,8 +454,7 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
                       />
                       <button
                         type="button"
-                        className="btn-secondary"
-                        style={{ whiteSpace: 'nowrap', fontSize: '0.75rem', padding: '4px 8px' }}
+                        className="wp-button is-small"
                         onClick={() =>
                           setRequestedAmount(String(Math.min(30000, context.visit.net_debt)))
                         }
@@ -463,8 +464,7 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
                       </button>
                       <button
                         type="button"
-                        className="btn-secondary"
-                        style={{ whiteSpace: 'nowrap', fontSize: '0.75rem', padding: '4px 8px' }}
+                        className="wp-button is-small"
                         onClick={() => setRequestedAmount(String(context.visit.net_debt))}
                         title="ใช้ยอดตั้งหนี้สุทธิทั้งหมด"
                       >
@@ -546,8 +546,7 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
                   </h4>
                   <button
                     type="button"
-                    className="btn-secondary"
-                    style={{ fontSize: '0.78rem', padding: '4px 10px' }}
+                    className="wp-button is-small"
                     onClick={() => setShowItemDetail((v) => !v)}
                   >
                     {showItemDetail ? 'ซ่อนรายการย่อย' : 'ดูรายการย่อยทั้งหมด'}
@@ -566,7 +565,7 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
                   <tbody>
                     {context.income_groups.length === 0 ? (
                       <tr>
-                        <td colSpan={5} style={{ textAlign: 'center', color: '#64748b' }}>
+                        <td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
                           ไม่พบรายการค่ารักษาใน HOSxP
                         </td>
                       </tr>
@@ -621,17 +620,15 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
                   {onOpenClaimDocs && (
                     <button
                       type="button"
-                      className="btn-secondary"
-                      style={{ fontSize: '0.8rem', padding: '5px 10px' }}
+                      className="wp-button"
                       onClick={() => onOpenClaimDocs(visit)}
                     >
-                      📎 จัดการ/แนบเอกสาร พ.ร.บ.
+                      จัดการ/แนบเอกสาร พ.ร.บ.
                     </button>
                   )}
                 </div>
                 {requiredDocs.length > 0 && missingRequiredDocs.length > 0 && (
                   <div className="rvp-warning-banner">
-                    <span>⚠️</span>
                     <div>
                       <strong>แจ้งเตือนเอกสารประกอบการส่งเบิก พ.ร.บ. ยังไม่ครบ ({requiredDocs.length - missingRequiredDocs.length}/{requiredDocs.length} หมวดบังคับ):</strong>{' '}
                       ยังขาด {missingRequiredDocs.map((d) => d.label).join(', ')} (ยังสามารถบันทึกส่งเบิกได้ แต่ควรแนบให้ครบก่อนยื่น e-Claim)
@@ -640,11 +637,11 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
                 )}
                 {requiredDocs.length > 0 && missingRequiredDocs.length === 0 && (
                   <div className="rvp-doc-complete-banner">
-                    ✅ แนบเอกสารบังคับครบทั้ง {requiredDocs.length}/{requiredDocs.length} หมวดแล้ว พร้อมยื่นส่งเบิก e-Claim พ.ร.บ.
+                    แนบเอกสารบังคับครบทั้ง {requiredDocs.length}/{requiredDocs.length} หมวดแล้ว พร้อมยื่นส่งเบิก e-Claim พ.ร.บ.
                   </div>
                 )}
                 {context.attachments.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: '0.84rem', color: '#64748b' }}>
+                  <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
                     ยังไม่มีไฟล์แนบในรายนี้ (สามารถกดปุ่ม &ldquo;จัดการ/แนบเอกสาร พ.ร.บ.&rdquo; เพื่ออัปโหลดใบเสร็จ สำเนาบัตร สำเนา พ.ร.บ. หรือรายงาน ตร. ได้)
                   </p>
                 ) : (
@@ -653,11 +650,10 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
                       <button
                         key={att.id}
                         type="button"
-                        className="btn-secondary"
-                        style={{ fontSize: '0.8rem', padding: '5px 10px' }}
+                        className="wp-button"
                         onClick={() => openAttachmentWithAuth(att.id, att.original_filename)}
                       >
-                        📄 {att.doc_label || att.doc_type}: {att.original_filename}
+                        {att.doc_label || att.doc_type}: {att.original_filename}
                       </button>
                     ))}
                   </div>
@@ -670,7 +666,7 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
           {!loading && context && activeTab === 'print' && (
             <>
               <div className="rvp-print-toolbar no-print">
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600 }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
                   <input
                     type="checkbox"
                     checked={includePowerOfAttorney}
@@ -686,11 +682,11 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
                   <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
                     {context.hospital.hospital_name || 'โรงพยาบาล'}
                   </h2>
-                  <p style={{ margin: '2px 0 0', fontSize: '0.85rem', color: '#334155' }}>
+                  <p style={{ margin: '2px 0 0', fontSize: 13, color: '#334155' }}>
                     รหัสสถานพยาบาล: {context.hospital.hospital_code || '-'}
                   </p>
                 </div>
-                <div style={{ textAlign: 'right', fontSize: '0.85rem' }}>
+                <div style={{ textAlign: 'right', fontSize: 13 }}>
                   <div>
                     เลขที่คำขอเบิก: <strong>{displayDocNo}</strong>
                   </div>
@@ -813,7 +809,7 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
                 </tbody>
               </table>
 
-              <div style={{ fontSize: '0.84rem', marginBottom: '16px' }}>
+              <div style={{ fontSize: 13, marginBottom: '16px' }}>
                 <strong>รหัสบัญชีลูกหนี้:</strong> {context.visit.debtor_account_code || '-'}{' '}
                 {context.visit.debtor_account_name || ''}
                 {note ? ` • หมายเหตุ: ${note}` : ''}
@@ -845,11 +841,11 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
                       <h2 style={{ margin: 0, fontSize: '1.1rem' }}>
                         {context.hospital.hospital_name || 'โรงพยาบาล'}
                       </h2>
-                      <p style={{ margin: '2px 0 0', fontSize: '0.84rem', color: '#334155' }}>
+                      <p style={{ margin: '2px 0 0', fontSize: 13, color: '#334155' }}>
                         เอกสารแนบคำขอเบิกเลขที่: {displayDocNo} • HN {context.visit.hn}
                       </p>
                     </div>
-                    <div style={{ textAlign: 'right', fontSize: '0.84rem' }}>
+                    <div style={{ textAlign: 'right', fontSize: 13 }}>
                       <div>เขียนที่ {context.hospital.hospital_name || 'โรงพยาบาล'}</div>
                       <div>วันที่ {formatThaiDate(bangkokDate())}</div>
                     </div>
@@ -918,46 +914,46 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
         </div>
 
         <div className="voucher-modal-footer no-print">
-          <div style={{ fontSize: '0.8rem', color: '#475569' }}>
+          <div style={{ fontSize: 13, color: '#475569' }}>
             {savedRecord?.settlement_no ? (
               <span>
-                🔗 เชื่อมโยงใบสำคัญตัดลูกหนี้แล้ว: <strong>{savedRecord.settlement_no}</strong> (ยอดตัด{' '}
+                เชื่อมโยงใบสำคัญตัดลูกหนี้แล้ว: <strong>{savedRecord.settlement_no}</strong> (ยอดตัด{' '}
                 {formatCurrency(savedRecord.settled_amount)} ฿)
               </span>
             ) : (
-              <span>💡 บันทึกเอกสารขอเบิก แล้วกด &ldquo;นำไปตัดบัญชีลูกหนี้&rdquo; เพื่อเติมยอดและเลขอ้างอิงเข้าตาราง</span>
+              <span>บันทึกเอกสารขอเบิก แล้วกด &ldquo;นำไปตัดบัญชีลูกหนี้&rdquo; เพื่อเติมยอดและเลขอ้างอิงเข้าตาราง</span>
             )}
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="btn-secondary"
+              className="wp-button"
               onClick={() => handleSave('DRAFT')}
               disabled={loading || saving || !context}
             >
-              💾 บันทึกร่าง
+              บันทึกร่าง
             </button>
             <button
               type="button"
-              className="btn-primary"
+              className="wp-button is-primary"
               onClick={() => handleSave('SUBMITTED')}
               disabled={loading || saving || !context}
             >
-              📨 บันทึกส่งเบิก พ.ร.บ.
+              บันทึกส่งเบิก พ.ร.บ.
             </button>
             {onApplyToSettlement && (
               <button
                 type="button"
-                className="btn-success"
+                className="wp-button"
                 onClick={handleApplySettlementClick}
                 disabled={loading || saving || !context}
               >
-                💳 นำไปตัดบัญชีลูกหนี้
+                นำไปตัดบัญชีลูกหนี้
               </button>
             )}
           </div>
         </div>
       </div>
-    </div>
+    </ModalDialog>
   );
 };

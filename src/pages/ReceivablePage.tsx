@@ -9,8 +9,13 @@ import {
 } from '../services/arTrialBalanceApi';
 import { fetchAppSettings } from '../services/hosxpService';
 import { ReceivableMappingSettings } from '../components/ReceivableMappingSettings';
-import { consumeArTabIntent, navigateToArPage } from '../utils/navigationState';
-import '../styles/receivableReport.css';
+import { ArHead, ArTabs, Metric, Metrics } from '../components/ArPage';
+import { Field, Filters, Notice, Pill } from '../components/WorkPage';
+import { consumeArTabIntent } from '../utils/navigationState';
+
+/** จำนวนแถวที่วาดบนจอ รายการที่เหลือดูได้จากตัวกรองหรือ Excel */
+const SHOWN_CANDIDATES = 500;
+const SHOWN_CHANGES = 300;
 
 type Page1Tab = 'posting' | 'adjustment' | 'mapping';
 
@@ -437,579 +442,421 @@ export const ReceivablePage: React.FC = () => {
   const activeRightChip = overview?.rights.find((r) => r.pttype === selectedPttype);
 
   return (
-    <div className="receivable-page">
-      <section className="receivable-hero">
-        <div>
-          <div className="eyebrow">Unified Accounts Receivable · Step 1 of 3</div>
-          <h1>💼 1. ตั้งลูกหนี้ประจำเดือน &amp; ปรับปรุงสิทธิ</h1>
-          <p>
-            ตั้งลูกหนี้รายเดือนเข้าสมุดคุมรายตัวมาตรฐานเดียว (OPD: ค่ารักษาหักชำระเองและส่วนลด · IPD: เฉพาะผู้ป่วยที่จำหน่ายในเดือน) พร้อมตรวจเคสแก้สิทธิย้อนหลัง
-          </p>
-        </div>
-        <div className="receivable-hero-note">
-          <strong>{settings?.hospital_name || 'หน่วยบริการ'}</strong>
-          <span>ข้อมูลที่ตั้งหนี้ในหน้านี้จะเชื่อมเข้าหน้า 2 (ตัดรับชำระ) และหน้า 3 (งบทดลอง &amp; รายงานมาตรฐาน) โดยตรง</span>
-          <div className="receivable-hero-actions">
-            <button
-              type="button"
-              className="receivable-hero-btn"
-              onClick={() => navigateToArPage('arTrialBalance')}
-            >
-              📒 เปิดงบทดลอง &amp; ทะเบียนคุมลูกหนี้ →
-            </button>
-          </div>
-        </div>
-      </section>
+    <div className="page-container wp ar-page">
+      <ArHead
+        step={1}
+        title="ตั้งลูกหนี้ประจำเดือน"
+        subtitle={`${settings?.hospital_name ? `${settings.hospital_name} · ` : ''}OPD หักส่วนที่ชำระเองและส่วนลด · IPD เฉพาะผู้ป่วยที่จำหน่ายในเดือน`}
+      />
+      <ArTabs
+        label="งานในขั้นตอนตั้งลูกหนี้"
+        value={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { key: 'posting', label: 'ตั้งลูกหนี้ประจำเดือน' },
+          { key: 'adjustment', label: 'ตรวจแก้สิทธิย้อนหลัง (งวดที่ปิดแล้ว)' },
+          { key: 'mapping', label: 'ผังบัญชีจับคู่สิทธิ HOSxP' },
+        ]}
+      />
 
-      <nav className="receivable-workflow-bar no-print" aria-label="ขั้นตอนระบบทะเบียนลูกหนี้ค่ารักษา">
-        <span className="receivable-workflow-step is-active">
-          <span>1. ตั้งลูกหนี้ประจำเดือน &amp; ปรับปรุงสิทธิ</span>
-        </span>
-        <span className="receivable-workflow-arrow" aria-hidden="true">→</span>
-        <button
-          type="button"
-          className="receivable-workflow-step"
-          onClick={() => navigateToArPage('receivableSettlement')}
-        >
-          <span>2. รับชำระ &amp; ตัดลูกหนี้ (STM / กองทุน / SMT)</span>
-        </button>
-        <span className="receivable-workflow-arrow" aria-hidden="true">→</span>
-        <button
-          type="button"
-          className="receivable-workflow-step is-highlight"
-          onClick={() => navigateToArPage('arTrialBalance')}
-        >
-          <span>3. งบทดลอง &amp; ทะเบียนคุมลูกหนี้ (รายงาน / Aging / Excel 3 หมวด)</span>
-        </button>
-      </nav>
-
-      {/* Sub-Tabs inside Page 1 */}
-      <div className="receivable-workflow-bar no-print" style={{ marginTop: 10, background: '#f8fafc' }}>
-        <button
-          type="button"
-          className={`receivable-workflow-step${activeTab === 'posting' ? ' is-active' : ''}`}
-          onClick={() => setActiveTab('posting')}
-        >
-          📅 แท็บ 1: ตั้งลูกหนี้ประจำเดือน (ตามสิทธิที่มีข้อมูล)
-        </button>
-        <button
-          type="button"
-          className={`receivable-workflow-step${activeTab === 'adjustment' ? ' is-active' : ''}`}
-          onClick={() => setActiveTab('adjustment')}
-        >
-          📑 แท็บ 2: ตรวจแก้สิทธิย้อนหลัง &amp; ออกหนังสือเปลี่ยนสิทธิ (งวดที่ปิดแล้ว)
-        </button>
-        <button
-          type="button"
-          className={`receivable-workflow-step${activeTab === 'mapping' ? ' is-active' : ''}`}
-          onClick={() => setActiveTab('mapping')}
-        >
-          ⚙️ แท็บ 3: ตั้งค่าผังบัญชีจับคู่สิทธิ HOSxP
-        </button>
-      </div>
-
-      {message && <div className="success-message no-print" style={{ marginTop: 10 }}>✅ {message}</div>}
-      {error && <div className="error-message no-print" style={{ marginTop: 10 }}>⚠️ {error}</div>}
+      {message && <Notice tone="success" title={message} />}
+      {error && <Notice tone="danger" title={error} />}
 
       {activeTab === 'posting' && (
         <>
-          <section className="receivable-filter-panel no-print">
-            <div className="receivable-filter-section">
-              <div className="receivable-filter-section__header">
-                <div className="receivable-filter-section__title">
-                  <span className="receivable-section-icon">📅</span>
-                  <span>เลือกงวดเดือนที่ต้องการตั้งลูกหนี้</span>
-                  {overview && (
-                    <span className="receivable-thai-range">
-                      ({formatThaiShortDate(overview.start_date)} – {formatThaiShortDate(overview.end_date)}) ·{' '}
-                      {isLocked ? '🔒 ล็อกปิดงวดส่งบัญชีแล้ว' : '🟢 เปิดงวด (ซิงก์อัปเดตได้)'}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="receivable-filter-grid receivable-filter-grid--query">
-                <div className="form-group">
-                  <label>งวดเดือนบัญชี (YYYY-MM)</label>
-                  <input
-                    type="month"
-                    value={periodYm}
-                    onChange={(e) => {
-                      setPeriodYm(e.target.value);
-                      setSelectedPttype('ALL');
-                    }}
-                  />
-                </div>
-                <div className="form-group">
-                  <label>ประเภทผู้ป่วย</label>
-                  <select
-                    value={patientScope}
-                    onChange={(e) => setPatientScope(e.target.value as 'ALL' | 'OPD' | 'IPD')}
-                  >
-                    <option value="ALL">ทั้งหมด (OPD + IPD จำหน่ายแล้ว)</option>
-                    <option value="OPD">เฉพาะ OPD</option>
-                    <option value="IPD">เฉพาะ IPD (จำหน่ายในเดือน)</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>กรองตามสิทธิที่มีข้อมูลในเดือนนี้</label>
-                  <select
-                    value={selectedPttype}
-                    onChange={(e) => setSelectedPttype(e.target.value)}
-                  >
-                    <option value="ALL">
-                      ทุกสิทธิที่มีข้อมูล ({overview?.rights.length || 0} สิทธิ)
-                    </option>
-                    {(overview?.rights || []).map((r) => (
-                      <option key={r.pttype} value={r.pttype}>
-                        {r.pttype}: {r.pttype_name} ({r.posted_count}/{r.hosxp_total_count} ราย · {formatMoney(r.hosxp_net_debt)} บ.)
-                        {!r.is_mapped ? ' ⚠️' : r.is_fully_posted ? ' ✅' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>สถานะการตั้งหนี้</label>
-                  <select
-                    value={stateFilter}
-                    onChange={(e) => setStateFilter(e.target.value as 'ALL' | 'NEW' | 'POSTED' | 'CHANGED')}
-                  >
-                    <option value="ALL">ทั้งหมด</option>
-                    <option value="NEW">⏳ รอตั้งหนี้ใหม่</option>
-                    <option value="CHANGED">🔄 HOSxP มีแก้ไขรอซิงก์</option>
-                    <option value="POSTED">✅ ตั้งหนี้แล้ว</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="receivable-rights-chips">
-                <div className="receivable-rights-chips__header">
-                  <span>
-                    🎯 <strong>สิทธิที่มีข้อมูลในเดือน {formatPeriodLabel(periodYm)}</strong>{' '}
-                    {loadingOverview
-                      ? '(กำลังสแกน HOSxP...)'
-                      : `(${overview?.rights.length || 0} สิทธิ · คลิกเพื่อเลือกตั้งทีละสิทธิ หรือกดตั้งรวดเดียวทุกสิทธิ)`}
-                  </span>
-                  {selectedPttype !== 'ALL' && (
-                    <button
-                      type="button"
-                      className="receivable-rights-clear"
-                      onClick={() => setSelectedPttype('ALL')}
-                    >
-                      × แสดงทุกสิทธิ
-                    </button>
-                  )}
-                </div>
-
-                {!loadingOverview && (!overview || overview.rights.length === 0) ? (
-                  <div className="receivable-rights-empty">ไม่พบข้อมูลค่ารักษาที่มียอดค้างสิทธิในเดือนที่เลือก</div>
-                ) : (
-                  <div className="receivable-rights-chips__list">
-                    {(overview?.rights || []).map((rs) => {
-                      const active = selectedPttype === rs.pttype;
-                      return (
-                        <button
-                          key={rs.pttype}
-                          type="button"
-                          className={`receivable-right-chip${active ? ' is-active' : ''}${!rs.is_mapped ? ' is-unmapped' : ''}`}
-                          onClick={() => setSelectedPttype(active ? 'ALL' : rs.pttype)}
-                          title={`${rs.pttype}: ${rs.pttype_name} | บัญชี ${rs.debtor_opd || rs.debtor_ipd} | ตั้งแล้ว ${rs.posted_count}/${rs.hosxp_total_count} ราย | ยอดค้างสุทธิ ${formatMoney(rs.hosxp_net_debt)} บาท`}
-                        >
-                          <span className="chip-code">{rs.pttype}</span>
-                          <span className="chip-name">{rs.pttype_name}</span>
-                          <span className="chip-count">
-                            {rs.posted_count}/{rs.hosxp_total_count}
-                          </span>
-                          {!rs.is_mapped ? (
-                            <span title="ยังไม่ผูกผังบัญชี">⚠️</span>
-                          ) : rs.is_fully_posted ? (
-                            <span title="ตั้งหนี้ครบแล้ว">✅</span>
-                          ) : rs.changed_count > 0 ? (
-                            <span title="มีแก้ไขรอซิงก์">🔄</span>
-                          ) : (
-                            <span title="รอตั้งหนี้">⏳</span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="receivable-actions-toolbar">
-              <div className="receivable-action-group">
-                <span className="receivable-action-group__title">1. บันทึกตั้งลูกหนี้เข้าทะเบียนรายตัว &amp; งบทดลอง</span>
-                <div className="receivable-action-group__items">
-                  <button
-                    type="button"
-                    className={`receivable-tool-btn receivable-tool-btn--save${postingBusy ? ' is-loading' : ''}`}
-                    disabled={postingBusy || isLocked || !overview || overview.totals.hosxp_total_count === 0}
-                    onClick={() => handleCommitPosting('ALL_RIGHTS')}
-                    title="ตั้งลูกหนี้ทุกสิทธิที่มีข้อมูลในเดือนนี้เข้าทะเบียนรายตัวและงบทดลองในคลิกเดียว"
-                  >
-                    🚀 ตั้งลูกหนี้รวดเดียวทุกสิทธิ ({overview?.totals.pending_total_count.toLocaleString('th-TH') || 0} รายใหม่)
-                  </button>
-
-                  {selectedPttype !== 'ALL' && activeRightChip && (
-                    <button
-                      type="button"
-                      className="receivable-tool-btn receivable-tool-btn--primary"
-                      disabled={postingBusy || isLocked}
-                      onClick={() => handleCommitPosting('SELECTED_RIGHT', selectedPttype)}
-                    >
-                      💾 ตั้งเฉพาะสิทธิ {selectedPttype} ({activeRightChip.pending_count + activeRightChip.changed_count} ราย)
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    className="receivable-tool-btn receivable-tool-btn--soft"
-                    disabled={postingBusy || isLocked}
-                    onClick={() => handleCommitPosting('SYNC_UPDATES')}
-                    title="อัปเดตสิทธิและยอดเงินที่ห้องบัตร/เวชสถิติแก้ใน HOSxP ระหว่างที่งวดเดือนนี้ยังเปิดอยู่"
-                  >
-                    🔄 ซิงก์อัปเดตยอดจาก HOSxP ล่าสุด ({overview?.totals.changed_total_count || 0})
-                  </button>
-                </div>
-              </div>
-
-              <div className="receivable-action-group">
-                <span className="receivable-action-group__title">2. ตรวจสอบ &amp; ส่งออก</span>
-                <div className="receivable-action-group__items">
-                  <button
-                    type="button"
-                    className="receivable-tool-btn receivable-tool-btn--soft"
-                    disabled={loadingOverview || loadingCandidates}
-                    onClick={() => {
-                      void loadOverview(periodYm, patientScope);
-                      void loadCandidates(periodYm, patientScope, selectedPttype, stateFilter);
-                    }}
-                  >
-                    ↻ รีเฟรชข้อมูล
-                  </button>
-                  <button
-                    type="button"
-                    className="receivable-tool-btn receivable-tool-btn--soft"
-                    disabled={visibleCandidates.length === 0}
-                    onClick={exportCandidatesExcel}
-                  >
-                    📊 ส่งออก Excel
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {isLocked && (
-              <div className="receivable-stale-warning" style={{ marginTop: 10 }}>
-                🔒 งวดเดือน {formatPeriodLabel(periodYm)} ถูกล็อกปิดงบส่งบัญชีแล้ว — หากพบการแก้สิทธิย้อนหลังใน HOSxP กรุณาไปที่{' '}
+          {isLocked && (
+            <Notice
+              tone="warning"
+              title={`งวด ${formatPeriodLabel(periodYm)} ปิดส่งบัญชีแล้ว ตั้งลูกหนี้เพิ่มไม่ได้`}
+              detail="หากมีการแก้สิทธิย้อนหลังใน HOSxP ให้ออกหนังสือปรับปรุงแทน"
+              actions={(
                 <button
                   type="button"
-                  style={{ textDecoration: 'underline', fontWeight: 700, background: 'none', border: 'none', cursor: 'pointer', color: 'inherit' }}
+                  className="wp-button"
                   onClick={() => {
                     setAuditYm(periodYm);
                     setActiveTab('adjustment');
                   }}
                 >
-                  แท็บ 2: ตรวจแก้สิทธิย้อนหลัง &amp; ออกหนังสือเปลี่ยนสิทธิ
+                  ตรวจแก้สิทธิย้อนหลัง
+                </button>
+              )}
+            />
+          )}
+
+          <section className="wp-panel no-print">
+            <div className="wp-toolbar">
+              <input
+                type="month"
+                aria-label="งวดเดือนบัญชี"
+                value={periodYm}
+                onChange={(e) => {
+                  setPeriodYm(e.target.value);
+                  setSelectedPttype('ALL');
+                }}
+              />
+              {overview && (
+                <span className="wp-facts">
+                  <span>{formatThaiShortDate(overview.start_date)} – {formatThaiShortDate(overview.end_date)}</span>
+                  <Pill tone={isLocked ? 'neutral' : 'success'}>{isLocked ? 'ปิดงวดแล้ว' : 'เปิดงวด'}</Pill>
+                </span>
+              )}
+              <div className="wp-actions">
+                <button
+                  type="button"
+                  className="wp-button"
+                  disabled={loadingOverview || loadingCandidates}
+                  onClick={() => {
+                    void loadOverview(periodYm, patientScope);
+                    void loadCandidates(periodYm, patientScope, selectedPttype, stateFilter);
+                  }}
+                >
+                  รีเฟรชข้อมูล
+                </button>
+                <button
+                  type="button"
+                  className="wp-button"
+                  disabled={postingBusy || isLocked}
+                  onClick={() => handleCommitPosting('SYNC_UPDATES')}
+                  title="อัปเดตสิทธิและยอดเงินที่แก้ใน HOSxP ระหว่างที่งวดนี้ยังเปิดอยู่"
+                >
+                  ซิงก์ยอดที่แก้ใน HOSxP ({overview?.totals.changed_total_count || 0})
+                </button>
+                {selectedPttype !== 'ALL' && activeRightChip && (
+                  <button
+                    type="button"
+                    className="wp-button"
+                    disabled={postingBusy || isLocked}
+                    onClick={() => handleCommitPosting('SELECTED_RIGHT', selectedPttype)}
+                  >
+                    ตั้งเฉพาะสิทธิ {selectedPttype} ({activeRightChip.pending_count + activeRightChip.changed_count})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="wp-button is-primary"
+                  disabled={postingBusy || isLocked || !overview || overview.totals.hosxp_total_count === 0}
+                  onClick={() => handleCommitPosting('ALL_RIGHTS')}
+                  title="ตั้งลูกหนี้ทุกสิทธิที่มีข้อมูลในเดือนนี้เข้าทะเบียนรายตัวและงบทดลอง"
+                >
+                  {postingBusy ? 'กำลังบันทึก…' : `ตั้งลูกหนี้ทุกสิทธิ (${overview?.totals.pending_total_count.toLocaleString('th-TH') || 0} รายใหม่)`}
                 </button>
               </div>
-            )}
+            </div>
+
+            <Filters activeCount={[patientScope, selectedPttype, stateFilter].filter((value) => value !== 'ALL').length}>
+              <Field label="ค้นหา VN / AN / HN / ชื่อ / รหัสบัญชี">
+                <input value={search} onChange={(e) => setSearch(e.target.value)} />
+              </Field>
+              <Field label="ประเภทผู้ป่วย">
+                <select value={patientScope} onChange={(e) => setPatientScope(e.target.value as 'ALL' | 'OPD' | 'IPD')}>
+                  <option value="ALL">OPD และ IPD ที่จำหน่ายแล้ว</option>
+                  <option value="OPD">เฉพาะ OPD</option>
+                  <option value="IPD">เฉพาะ IPD ที่จำหน่ายในเดือน</option>
+                </select>
+              </Field>
+              <Field label="สิทธิที่มีข้อมูลในเดือนนี้">
+                <select value={selectedPttype} onChange={(e) => setSelectedPttype(e.target.value)}>
+                  <option value="ALL">ทุกสิทธิ ({overview?.rights.length || 0})</option>
+                  {(overview?.rights || []).map((r) => (
+                    <option key={r.pttype} value={r.pttype}>
+                      {r.pttype}: {r.pttype_name} ({r.posted_count}/{r.hosxp_total_count} ราย · {formatMoney(r.hosxp_net_debt)} บ.)
+                      {!r.is_mapped ? ' · ยังไม่ผูกบัญชี' : r.is_fully_posted ? ' · ครบแล้ว' : ''}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="สถานะการตั้งหนี้">
+                <select value={stateFilter} onChange={(e) => setStateFilter(e.target.value as 'ALL' | 'NEW' | 'POSTED' | 'CHANGED')}>
+                  <option value="ALL">ทั้งหมด</option>
+                  <option value="NEW">รอตั้งหนี้ใหม่</option>
+                  <option value="CHANGED">มีแก้ไขใน HOSxP รอซิงก์</option>
+                  <option value="POSTED">ตั้งหนี้แล้ว</option>
+                </select>
+              </Field>
+            </Filters>
           </section>
 
-          <section className="receivable-summary-grid">
-            <div className="summary-card summary-card--opening">
-              <span>
-                <span>🏥 ยอดค้างสิทธิ HOSxP ทั้งเดือน</span>
-                <small>{overview?.totals.hosxp_total_count.toLocaleString('th-TH') || 0} Visit</small>
-              </span>
-              <strong>{formatMoney(overview?.totals.hosxp_net_debt || 0)} บาท</strong>
-              <small>OPD หักชำระเอง/ส่วนลด · IPD เฉพาะจำหน่ายแล้ว</small>
-            </div>
-            <div className="summary-card summary-card--claimable">
-              <span>
-                <span>✅ ตั้งเข้าทะเบียนรายตัวแล้ว</span>
-                <small>{overview?.totals.posted_total_count.toLocaleString('th-TH') || 0} Visit</small>
-              </span>
-              <strong>{formatMoney(overview?.totals.posted_net_debt || 0)} บาท</strong>
-              <small>เชื่อมเข้าหน้างบทดลองลูกหนี้โดยตรง</small>
-            </div>
-            <div className="summary-card summary-card--collected">
-              <span>
-                <span>⏳ คงค้างรอตั้งหนี้</span>
-                <small>{overview?.totals. rights_with_data || 0} สิทธิที่มีข้อมูล</small>
-              </span>
-              <strong>{(overview?.totals.pending_total_count || 0).toLocaleString('th-TH')} รายการ</strong>
-              <small>กดตั้งรวดเดียวหรือทยอยเลือกตั้งรายสิทธิได้</small>
-            </div>
-            <div className="summary-card summary-card--closing">
-              <span>
-                <span>🔄 แก้ไขใน HOSxP รอซิงก์</span>
-                <small>ไม่ผูกบัญชี {overview?.totals.unmapped_rights || 0} สิทธิ</small>
-              </span>
-              <strong>{(overview?.totals.changed_total_count || 0).toLocaleString('th-TH')} รายการ</strong>
-              <small>ระหว่างยังไม่ปิดงวด กดซิงก์อัปเดตได้ทันที</small>
-            </div>
-          </section>
+          <Metrics>
+            <Metric
+              label="ยอดค้างสิทธิ HOSxP ทั้งเดือน"
+              value={formatMoney(overview?.totals.hosxp_net_debt || 0)}
+              unit="บาท"
+              note={`${overview?.totals.hosxp_total_count.toLocaleString('th-TH') || 0} Visit`}
+            />
+            <Metric
+              label="ตั้งเข้าทะเบียนรายตัวแล้ว"
+              value={formatMoney(overview?.totals.posted_net_debt || 0)}
+              unit="บาท"
+              note={`${overview?.totals.posted_total_count.toLocaleString('th-TH') || 0} Visit`}
+            />
+            <Metric
+              label="รอตั้งหนี้"
+              tone={overview?.totals.pending_total_count ? 'warning' : 'neutral'}
+              value={(overview?.totals.pending_total_count || 0).toLocaleString('th-TH')}
+              unit="รายการ"
+              note={`จาก ${overview?.totals.rights_with_data || 0} สิทธิที่มีข้อมูล`}
+            />
+            <Metric
+              label="แก้ไขใน HOSxP รอซิงก์"
+              tone={overview?.totals.changed_total_count ? 'warning' : 'neutral'}
+              value={(overview?.totals.changed_total_count || 0).toLocaleString('th-TH')}
+              unit="รายการ"
+              note={`ยังไม่ผูกบัญชี ${overview?.totals.unmapped_rights || 0} สิทธิ`}
+            />
+          </Metrics>
 
-          <section className="receivable-table-card">
-            <div className="section-header">
+          <section className="wp-panel">
+            <div className="ar-panel-head">
               <div>
                 <h2>
-                  รายการผู้ป่วยประจำเดือน {formatPeriodLabel(periodYm)}
-                  {selectedPttype !== 'ALL' ? ` · เฉพาะสิทธิ ${selectedPttype}` : ''}
+                  รายการผู้ป่วยเดือน {formatPeriodLabel(periodYm)}
+                  {selectedPttype !== 'ALL' ? ` · สิทธิ ${selectedPttype}` : ''}
                 </h2>
-                <p>แสดงสูงสุด 3,000 รายการแรกตามตัวกรอง (เวลากดตั้งลูกหนี้จะประมวลผลครบทุกรายการทั้งเดือน)</p>
+                <p>ดึงมาแสดงไม่เกิน 3,000 รายการตามตัวกรอง แต่ปุ่มตั้งลูกหนี้ทำครบทุกรายการทั้งเดือน</p>
               </div>
-              <div className="receivable-table-toolbar no-print">
-                <div className="receivable-search-input-wrap">
-                  <span className="receivable-search-icon">🔍</span>
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="ค้นหา VN / AN / HN / ชื่อ / รหัสบัญชี"
-                  />
-                </div>
-                <span className="badge badge-info">
-                  แสดง {visibleCandidates.length.toLocaleString('th-TH')} รายการ
-                </span>
+              <div className="wp-actions no-print">
+                <button type="button" className="wp-button" disabled={visibleCandidates.length === 0} onClick={exportCandidatesExcel}>Excel</button>
               </div>
             </div>
 
-            <div className="receivable-table-wrap">
-              <table className="receivable-table">
-                <thead>
-                  <tr>
-                    <th>สถานะ</th>
-                    <th>ประเภท</th>
-                    <th>VN / AN</th>
-                    <th>HN</th>
-                    <th>ชื่อ-สกุลผู้ป่วย</th>
-                    <th>วันที่รับบริการ/จำหน่าย</th>
-                    <th>สิทธิ HOSxP</th>
-                    <th>รหัสบัญชีลูกหนี้</th>
-                    <th>ชื่อบัญชีลูกหนี้</th>
-                    <th className="text-right">ค่ารักษารวม</th>
-                    <th className="text-right">ชำระเอง/ส่วนลด</th>
-                    <th className="text-right">ตั้งลูกหนี้สุทธิ</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loadingCandidates ? (
-                    <tr>
-                      <td colSpan={12} className="empty-cell">กำลังโหลดรายการผู้ป่วยจาก HOSxP...</td>
-                    </tr>
-                  ) : visibleCandidates.length === 0 ? (
-                    <tr>
-                      <td colSpan={12} className="empty-cell">ไม่พบรายการผู้ป่วยตามเงื่อนไขตัวกรองที่เลือก</td>
-                    </tr>
-                  ) : (
-                    visibleCandidates.slice(0, 500).map((row) => (
-                      <tr key={row.visit_key}>
-                        <td>
-                          <span
-                            className={`receivable-status ${
-                              row.posting_state === 'POSTED'
-                                ? 'receivable-status--ready'
-                                : 'receivable-status--review'
-                            }`}
-                          >
-                            {row.posting_state === 'POSTED'
-                              ? 'ตั้งหนี้แล้ว'
-                              : row.posting_state === 'CHANGED'
-                                ? 'มีแก้ไขรอซิงก์'
-                                : 'รอตั้งหนี้'}
-                          </span>
-                        </td>
-                        <td><span className="type-pill">{row.patient_type}</span></td>
-                        <td className="mono">{row.patient_type === 'IPD' ? row.an || '-' : row.vn || '-'}</td>
-                        <td className="mono">{row.hn}</td>
-                        <td>{row.patient_name || '-'}</td>
-                        <td>{formatThaiShortDate(row.service_date)}</td>
-                        <td>{row.pttype}: {row.pttype_name}</td>
-                        <td className="mono">
-                          {row.debtor_code}
-                          {!row.is_mapped && <span title="ใช้บัญชีสำรอง กรุณาตั้งค่าผังบัญชี"> ⚠️</span>}
-                        </td>
-                        <td>{row.debtor_name}</td>
-                        <td className="mono text-right">{formatMoney(row.total_income)}</td>
-                        <td className="mono text-right">{formatMoney(row.paid_amount)}</td>
-                        <td className="mono text-right"><strong>{formatMoney(row.net_debt)}</strong></td>
+            {(overview?.rights.length || 0) > 0 && (
+              <div className="ar-chips no-print" role="group" aria-label="เลือกดูทีละสิทธิ">
+                {(overview?.rights || []).map((rs) => {
+                  const active = selectedPttype === rs.pttype;
+                  return (
+                    <button
+                      key={rs.pttype}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setSelectedPttype(active ? 'ALL' : rs.pttype)}
+                      title={`${rs.pttype}: ${rs.pttype_name} | บัญชี ${rs.debtor_opd || rs.debtor_ipd} | ตั้งแล้ว ${rs.posted_count}/${rs.hosxp_total_count} ราย | ยอดค้างสุทธิ ${formatMoney(rs.hosxp_net_debt)} บาท`}
+                    >
+                      <span>{rs.pttype} {rs.pttype_name}</span>
+                      <strong>{rs.posted_count}/{rs.hosxp_total_count}</strong>
+                      {!rs.is_mapped ? (
+                        <span className="is-wait">ยังไม่ผูกบัญชี</span>
+                      ) : rs.is_fully_posted ? (
+                        <span className="is-ok">ครบ</span>
+                      ) : rs.changed_count > 0 ? (
+                        <span className="is-wait">รอซิงก์</span>
+                      ) : (
+                        <span className="is-wait">รอตั้ง</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {loadingCandidates || loadingOverview ? (
+              <div className="wp-empty" role="status">กำลังโหลดรายการผู้ป่วยจาก HOSxP…</div>
+            ) : visibleCandidates.length === 0 ? (
+              <div className="wp-empty">{error ? 'ยังไม่มีข้อมูลให้แสดง เพราะโหลดไม่สำเร็จ' : 'ไม่พบรายการผู้ป่วยตามตัวกรองที่เลือก'}</div>
+            ) : (
+              <>
+                <div className="wp-table-wrap">
+                  <table className="wp-table">
+                    <thead>
+                      <tr>
+                        <th>สถานะ</th>
+                        <th>VN / AN</th>
+                        <th>ผู้ป่วย</th>
+                        <th>วันที่</th>
+                        <th>สิทธิ HOSxP</th>
+                        <th>บัญชีลูกหนี้</th>
+                        <th className="is-right">ค่ารักษารวม</th>
+                        <th className="is-right">ชำระเอง/ส่วนลด</th>
+                        <th className="is-right">ลูกหนี้สุทธิ</th>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    </thead>
+                    <tbody>
+                      {visibleCandidates.slice(0, SHOWN_CANDIDATES).map((row) => (
+                        <tr key={row.visit_key}>
+                          <td data-label="สถานะ">
+                            <Pill tone={row.posting_state === 'POSTED' ? 'success' : 'warning'}>
+                              {row.posting_state === 'POSTED' ? 'ตั้งหนี้แล้ว' : row.posting_state === 'CHANGED' ? 'รอซิงก์' : 'รอตั้งหนี้'}
+                            </Pill>
+                          </td>
+                          <td data-label="VN / AN">
+                            <span className="wp-code">{row.patient_type === 'IPD' ? row.an || '-' : row.vn || '-'}</span>
+                            <small>{row.patient_type}</small>
+                          </td>
+                          <td data-label="ผู้ป่วย" className="is-name">
+                            <span>{row.patient_name || '-'}</span>
+                            <small>HN {row.hn}</small>
+                          </td>
+                          <td data-label="วันที่" className="is-nowrap">{formatThaiShortDate(row.service_date)}</td>
+                          <td data-label="สิทธิ">{row.pttype}: {row.pttype_name}</td>
+                          <td data-label="บัญชี" className="is-wide">
+                            <span className="wp-code">{row.debtor_code}</span>
+                            <small>{row.debtor_name}</small>
+                            {!row.is_mapped && <small className="is-warning">ใช้บัญชีสำรอง ยังไม่ผูกผังบัญชี</small>}
+                          </td>
+                          <td data-label="ค่ารักษารวม" className="is-right">{formatMoney(row.total_income)}</td>
+                          <td data-label="ชำระ/ส่วนลด" className="is-right">{formatMoney(row.paid_amount)}</td>
+                          <td data-label="ลูกหนี้สุทธิ" className="is-right"><strong>{formatMoney(row.net_debt)}</strong></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="wp-listbar">
+                  <span>
+                    แสดง <strong>{Math.min(visibleCandidates.length, SHOWN_CANDIDATES).toLocaleString('th-TH')}</strong> จาก{' '}
+                    <strong>{visibleCandidates.length.toLocaleString('th-TH')}</strong> รายการ
+                    {visibleCandidates.length > SHOWN_CANDIDATES && ' · ใช้ตัวกรองหรือ Excel เพื่อดูรายการที่เหลือ'}
+                  </span>
+                </div>
+              </>
+            )}
           </section>
         </>
       )}
 
       {activeTab === 'adjustment' && (
         <>
-          <section className="receivable-filter-panel no-print">
-            <div className="receivable-filter-section">
-              <div className="receivable-filter-section__title">
-                <span className="receivable-section-icon">📑</span>
-                <span>ตรวจหาเคสแก้สิทธิ/แก้ยอดเงินย้อนหลังจาก HOSxP (สำหรับงวดที่ปิดส่งบัญชีแล้ว)</span>
-              </div>
-              <div className="receivable-filter-grid receivable-filter-grid--ledger-compact" style={{ marginTop: 10 }}>
-                <div className="form-group">
-                  <label>เลือกงวดเดือนที่ต้องการตรวจเทียบกับ HOSxP ปัจจุบัน</label>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input
-                      type="month"
-                      value={auditYm || periodYm}
-                      onChange={(e) => setAuditYm(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="receivable-tool-btn receivable-tool-btn--primary"
-                      disabled={diffLoading}
-                      onClick={handleRunRetroactiveDiff}
-                    >
-                      🔎 {diffLoading ? 'กำลังตรวจเทียบ...' : 'ตรวจเทียบ HOSxP ปัจจุบัน'}
-                    </button>
-                  </div>
-                  {periods.filter((p) => p.status === 'LOCKED').length > 0 && (
-                    <small style={{ color: '#475569' }}>
-                      งวดที่ล็อกส่งบัญชีแล้ว:{' '}
-                      {periods
-                        .filter((p) => p.status === 'LOCKED')
-                        .slice(0, 6)
-                        .map((p) => p.period_ym)
-                        .join(', ')}
-                    </small>
-                  )}
-                </div>
-
-                <div className="form-group">
-                  <label>วันที่ออกบันทึกข้อความปรับปรุง (จะมีผลในงบทดลองของเดือนที่ระบุนี้)</label>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input type="date" value={memoDate} onChange={(e) => setMemoDate(e.target.value)} />
-                    <input
-                      type="text"
-                      placeholder="เลขที่หนังสือ เช่น สน 0033.301/..."
-                      value={docBookNo}
-                      onChange={(e) => setDocBookNo(e.target.value)}
-                    />
-                  </div>
-                </div>
+          <section className="wp-panel no-print">
+            <div className="ar-panel-head">
+              <div>
+                <h2>ตรวจหาเคสที่แก้สิทธิหรือยอดเงินย้อนหลัง</h2>
+                <p>
+                  ใช้กับงวดที่ปิดส่งบัญชีแล้ว
+                  {periods.some((p) => p.status === 'LOCKED') && ` · งวดที่ปิดแล้ว: ${periods.filter((p) => p.status === 'LOCKED').slice(0, 6).map((p) => p.period_ym).join(', ')}`}
+                </p>
               </div>
             </div>
+            <div className="ar-fields">
+              <Field label="งวดที่ต้องการเทียบกับ HOSxP">
+                <input type="month" value={auditYm || periodYm} onChange={(e) => setAuditYm(e.target.value)} />
+              </Field>
+              <Field label="วันที่ออกหนังสือ (มีผลในงบทดลองเดือนนั้น)">
+                <input type="date" value={memoDate} onChange={(e) => setMemoDate(e.target.value)} />
+              </Field>
+              <Field label="เลขที่หนังสือ">
+                <input type="text" placeholder="เช่น สน 0033.301/..." value={docBookNo} onChange={(e) => setDocBookNo(e.target.value)} />
+              </Field>
+              <button
+                type="button"
+                className={`wp-button ${diffResult?.changes.length ? '' : 'is-primary'}`}
+                disabled={diffLoading}
+                onClick={handleRunRetroactiveDiff}
+              >
+                {diffLoading ? 'กำลังตรวจเทียบ…' : 'ตรวจเทียบกับ HOSxP'}
+              </button>
+            </div>
+          </section>
 
-            {diffResult && diffResult.changes.length > 0 && (
-              <div style={{ marginTop: 14, borderTop: '1px solid #e2e8f0', paddingTop: 14 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
-                  <div>
-                    <strong>
-                      พบความเปลี่ยนแปลงใน HOSxP จำนวน {diffResult.changes.length.toLocaleString('th-TH')} รายการ
-                    </strong>{' '}
-                    (เลือกออกหนังสือ {selectedDiffItems.length} รายการ · ปรับลด {formatMoney(diffResult.totals.total_decrease)} บ. · ปรับเพิ่ม {formatMoney(diffResult.totals.total_increase)} บ.)
-                  </div>
+          {diffResult && diffResult.changes.length > 0 && (
+            <section className="wp-panel no-print">
+              <div className="ar-panel-head">
+                <div>
+                  <h2>พบการเปลี่ยนแปลง {diffResult.changes.length.toLocaleString('th-TH')} รายการ</h2>
+                  <p>
+                    เลือกออกหนังสือ {selectedDiffItems.length.toLocaleString('th-TH')} รายการ · ปรับลด {formatMoney(diffResult.totals.total_decrease)} บ. · ปรับเพิ่ม {formatMoney(diffResult.totals.total_increase)} บ.
+                  </p>
+                </div>
+                <div className="wp-actions">
                   <button
                     type="button"
-                    className="receivable-tool-btn receivable-tool-btn--save"
+                    className="wp-button is-primary"
                     disabled={savingMemo || selectedDiffItems.length === 0}
                     onClick={handleIssueAdjustmentMemo}
                   >
-                    📝 {savingMemo ? 'กำลังออกเลขหนังสือ...' : `ออกบันทึกข้อความปรับปรุง (${selectedDiffItems.length} รายการ)`}
+                    {savingMemo ? 'กำลังออกเลขหนังสือ…' : `ออกบันทึกข้อความ (${selectedDiffItems.length} รายการ)`}
                   </button>
-                </div>
-
-                <div className="receivable-filter-grid receivable-filter-grid--ledger-compact" style={{ marginBottom: 10 }}>
-                  <div className="form-group">
-                    <label>เรื่อง</label>
-                    <input value={memoSubject} onChange={(e) => setMemoSubject(e.target.value)} />
-                  </div>
-                  <div className="form-group">
-                    <label>เหตุผลสรุปในบันทึกข้อความ</label>
-                    <input value={memoReasonSummary} onChange={(e) => setMemoReasonSummary(e.target.value)} />
-                  </div>
-                </div>
-
-                <div className="receivable-table-wrap">
-                  <table className="receivable-table">
-                    <thead>
-                      <tr>
-                        <th>เลือก</th>
-                        <th>ประเภทการแก้</th>
-                        <th>HN / VN-AN</th>
-                        <th>ชื่อ-สกุล</th>
-                        <th>วันรับบริการ</th>
-                        <th>บัญชีเดิม (ยอดเดิม)</th>
-                        <th>บัญชีใหม่ (ยอดใหม่)</th>
-                        <th className="text-right">ผลต่างสุทธิ</th>
-                        <th>สาเหตุรายเคส</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {diffResult.changes.slice(0, 300).map((c) => (
-                        <tr key={c.visit_key}>
-                          <td>
-                            <input
-                              type="checkbox"
-                              checked={Boolean(diffSelected[c.visit_key])}
-                              onChange={(e) =>
-                                setDiffSelected((prev) => ({ ...prev, [c.visit_key]: e.target.checked }))
-                              }
-                            />
-                          </td>
-                          <td><span className="type-pill">{CHANGE_TYPE_LABELS[c.change_type] || c.change_type}</span></td>
-                          <td className="mono">{c.hn} / {c.vn || c.an || '-'}</td>
-                          <td>{c.patient_name}</td>
-                          <td>{formatThaiShortDate(c.service_date)}</td>
-                          <td className="mono">{c.old_debtor_code || '-'} ({formatMoney(c.old_net_debt)})</td>
-                          <td className="mono">{c.new_debtor_code || '-'} ({formatMoney(c.new_net_debt)})</td>
-                          <td className="mono text-right"><strong>{formatMoney(c.diff_amount)}</strong></td>
-                          <td>
-                            <input
-                              value={diffReasons[c.visit_key] || ''}
-                              onChange={(e) =>
-                                setDiffReasons((prev) => ({ ...prev, [c.visit_key]: e.target.value }))
-                              }
-                              style={{ width: 170, padding: '4px 6px', fontSize: 12 }}
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
                 </div>
               </div>
-            )}
-          </section>
-
-          <section className="receivable-history">
-            <div className="receivable-history-header">
-              <h2>ประวัติบันทึกข้อความปรับปรุง/เปลี่ยนสิทธิที่ออกแล้ว</h2>
-            </div>
-            <div className="history-list">
-              {memos.length === 0 && <span className="muted-text">ยังไม่มีประวัติบันทึกข้อความปรับปรุงสิทธิ</span>}
-              {memos.map((m) => (
-                <div key={m.id} className="history-item">
-                  <strong>{m.memo_no} {m.doc_book_no ? `(${m.doc_book_no})` : ''}</strong>
-                  <span>วันที่ออก: {formatThaiShortDate(m.memo_date)} · {m.period_label || '-'}</span>
-                  <span>{m.total_cases} รายการ · ผลต่างสุทธิ {formatMoney(m.net_diff_amount)} บ.</span>
-                  <button
-                    type="button"
-                    className="receivable-tool-btn receivable-tool-btn--soft"
-                    onClick={() => handlePrintMemo(m.id)}
-                  >
-                    🖨️ พิมพ์บันทึกข้อความ A4
-                  </button>
+              <div className="ar-fields">
+                <Field label="เรื่อง">
+                  <input value={memoSubject} onChange={(e) => setMemoSubject(e.target.value)} />
+                </Field>
+                <Field label="เหตุผลสรุปในบันทึกข้อความ">
+                  <input value={memoReasonSummary} onChange={(e) => setMemoReasonSummary(e.target.value)} />
+                </Field>
+              </div>
+              <div className="wp-table-wrap">
+                <table className="wp-table">
+                  <thead>
+                    <tr>
+                      <th>เลือก</th>
+                      <th>การแก้ไข</th>
+                      <th>ผู้ป่วย</th>
+                      <th>วันรับบริการ</th>
+                      <th>บัญชีเดิม</th>
+                      <th>บัญชีใหม่</th>
+                      <th className="is-right">ผลต่างสุทธิ</th>
+                      <th>สาเหตุ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {diffResult.changes.slice(0, SHOWN_CHANGES).map((c) => (
+                      <tr key={c.visit_key}>
+                        <td data-label="เลือก">
+                          <input
+                            type="checkbox"
+                            aria-label={`เลือก HN ${c.hn} วันที่ ${formatThaiShortDate(c.service_date)}`}
+                            checked={Boolean(diffSelected[c.visit_key])}
+                            onChange={(e) => setDiffSelected((prev) => ({ ...prev, [c.visit_key]: e.target.checked }))}
+                          />
+                        </td>
+                        <td data-label="การแก้ไข"><Pill tone="info">{CHANGE_TYPE_LABELS[c.change_type] || c.change_type}</Pill></td>
+                        <td data-label="ผู้ป่วย" className="is-name">
+                          <span>{c.patient_name}</span>
+                          <small>HN {c.hn} · {c.vn || c.an || '-'}</small>
+                        </td>
+                        <td data-label="วันรับบริการ" className="is-nowrap">{formatThaiShortDate(c.service_date)}</td>
+                        <td data-label="บัญชีเดิม"><span className="wp-code">{c.old_debtor_code || '-'}</span><small>{formatMoney(c.old_net_debt)} บ.</small></td>
+                        <td data-label="บัญชีใหม่"><span className="wp-code">{c.new_debtor_code || '-'}</span><small>{formatMoney(c.new_net_debt)} บ.</small></td>
+                        <td data-label="ผลต่าง" className="is-right"><strong>{formatMoney(c.diff_amount)}</strong></td>
+                        <td data-label="สาเหตุ">
+                          <input
+                            aria-label={`สาเหตุของ HN ${c.hn} วันที่ ${formatThaiShortDate(c.service_date)}`}
+                            value={diffReasons[c.visit_key] || ''}
+                            onChange={(e) => setDiffReasons((prev) => ({ ...prev, [c.visit_key]: e.target.value }))}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {diffResult.changes.length > SHOWN_CHANGES && (
+                <div className="wp-listbar">
+                  แสดง {SHOWN_CHANGES.toLocaleString('th-TH')} รายการแรก รายการที่เหลือถูกเลือกไว้ด้วยและจะอยู่ในหนังสือ
                 </div>
-              ))}
-            </div>
+              )}
+            </section>
+          )}
+
+          <section className="wp-panel">
+            <div className="ar-panel-head"><h2>บันทึกข้อความที่ออกแล้ว</h2></div>
+            {memos.length === 0 ? (
+              <div className="wp-empty">ยังไม่มีบันทึกข้อความปรับปรุงสิทธิ</div>
+            ) : (
+              <div className="wp-table-wrap">
+                <table className="wp-table">
+                  <thead><tr><th>เลขที่</th><th>วันที่ออก</th><th>งวด</th><th className="is-right">รายการ</th><th className="is-right">ผลต่างสุทธิ</th><th>เอกสาร</th></tr></thead>
+                  <tbody>
+                    {memos.map((m) => (
+                      <tr key={m.id}>
+                        <td data-label="เลขที่"><span className="wp-code">{m.memo_no}</span>{m.doc_book_no && <small>{m.doc_book_no}</small>}</td>
+                        <td data-label="วันที่ออก" className="is-nowrap">{formatThaiShortDate(m.memo_date)}</td>
+                        <td data-label="งวด">{m.period_label || '-'}</td>
+                        <td data-label="รายการ" className="is-right">{m.total_cases}</td>
+                        <td data-label="ผลต่างสุทธิ" className="is-right">{formatMoney(m.net_diff_amount)}</td>
+                        <td data-label="เอกสาร"><button type="button" className="wp-button is-small" aria-label={`พิมพ์บันทึกข้อความ ${m.memo_no}`} onClick={() => handlePrintMemo(m.id)}>พิมพ์ A4</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         </>
       )}
 
-      {activeTab === 'mapping' && (
-        <section className="receivable-table-card">
-          <ReceivableMappingSettings />
-        </section>
-      )}
+      {activeTab === 'mapping' && <ReceivableMappingSettings />}
     </div>
   );
 };

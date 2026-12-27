@@ -9,6 +9,8 @@ interface ModalDialogProps {
   label?: string;
   labelledBy?: string;
   style?: React.CSSProperties;
+  /** ปิดค่านี้เมื่อการปิดกล่องจะหยุดงานที่กำลังทำ คลิกพลาดนอกกล่องจะได้ไม่หลุด */
+  closeOnBackdrop?: boolean;
   children: React.ReactNode;
 }
 
@@ -16,7 +18,7 @@ interface ModalDialogProps {
  * กล่องที่เปิดซ้อนหน้า ใช้ <dialog> ของเบราว์เซอร์ จึงอยู่บนสุดเสมอ โฟกัสไม่หลุดออกไปหลังกล่อง
  * และปิดด้วย Esc ได้ เมื่อปิดแล้วโฟกัสกลับไปที่ปุ่มที่เปิด
  */
-export const ModalDialog: React.FC<ModalDialogProps> = ({ className, onClose, label, labelledBy, style, children }) => {
+export const ModalDialog: React.FC<ModalDialogProps> = ({ className, onClose, label, labelledBy, style, closeOnBackdrop = true, children }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pressStartedOnBackdrop = useRef(false);
 
@@ -56,7 +58,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({ className, onClose, la
       onClick={(event) => {
         event.stopPropagation();
         // ลากเลือกข้อความแล้วปล่อยนอกกล่องต้องไม่ปิดกล่อง
-        if (pressStartedOnBackdrop.current && event.target === event.currentTarget) onClose();
+        if (closeOnBackdrop && pressStartedOnBackdrop.current && event.target === event.currentTarget) onClose();
       }}
     >
       {children}

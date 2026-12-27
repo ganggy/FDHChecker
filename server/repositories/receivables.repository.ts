@@ -1,5 +1,6 @@
 import { isEclaimResponseFileName } from '../../src/utils/repstmImportClassification.js';
 import { mergeDenyCodes } from '../../src/utils/repstmDenyCodes.js';
+import { bangkokDate } from '../../src/utils/dateUtils.js';
 import businessRules from '../config/business_rules.json';
 import {
   normalizeImportCellValue,
@@ -25,6 +26,7 @@ import {
 import { RECEIVABLE_RIGHT_MAPPINGS, type ReceivableRightMapping } from '../receivableMapping.js';
 import { resolveStatementVisitKeys } from '../repstmVisitKeys.js';
 import { mergeFdhClaimDetails } from '../fdhClaimDetailMerge.js';
+import { assertImportBatchPaymentsUnused } from '../paymentUsage.js';
 import { activeHospitalDatabaseConfig, rethrowHospitalDatabaseError, type HospitalConnection } from '../hospitalDatabase.js';
 import { isKidneyStmFileName, isSmtDmisStmFileName } from '../../src/utils/repstmImportClassification.js';
 import { pickImportColumn } from '../utils/importColumnLookup.js';
@@ -2936,7 +2938,7 @@ export const getVisitRepStmComparison = async (params: ReconciliationQueryParams
   };
 }> => {
   await ensureRepstmTables();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = bangkokDate();
   const startDate = String(params.startDate || today).slice(0, 10);
   const rawEndDate = String(params.endDate || startDate).slice(0, 10);
   const endDate = rawEndDate > today ? today : rawEndDate;
@@ -3867,7 +3869,7 @@ export const getRepDailyClaimSummary = async (params: RepDailySummaryQueryParams
   };
   recommended_reports: Array<{ key: string; title: string; description: string }>;
 }> => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = bangkokDate();
   const startDate = String(params.startDate || today.slice(0, 8) + '01').slice(0, 10);
   const endDate = String(params.endDate || today).slice(0, 10);
   const patientType = String(params.patientType || 'ALL').toUpperCase();
@@ -4517,7 +4519,7 @@ export const getUuc1RepStmTracking = async (params: Uuc1TrackingQueryParams): Pr
     last_stm_import_at: string | null;
   };
 }> => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = bangkokDate();
   const startDate = String(params.startDate || today.slice(0, 8) + '01').slice(0, 10);
   const endDate = String(params.endDate || today).slice(0, 10);
   const patientType = String(params.patientType || 'OPD').toUpperCase();
@@ -4838,7 +4840,7 @@ export const getInsuranceOverview = async (options: {
   accountCode?: string;
   valeTargetFilename?: string;
 }): Promise<Record<string, unknown>> => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = bangkokDate();
   const startDate = String(options.startDate || today.slice(0, 8) + '01').slice(0, 10);
   const endDate = String(options.endDate || today).slice(0, 10);
   const accountCode = String(options.accountCode || '').trim();
@@ -5949,7 +5951,7 @@ export const saveReceivableBatch = async (payload: ReceivableBatchPayload) => {
       }
     }
 
-    const batchNo = `AR-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const batchNo = `AR-${bangkokDate().replace(/-/g, '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const totalReceivable = items.reduce((sum, item) => sum + toReceivableNumber(item.claimable_amount), 0);
     const openingBalance = toReceivableNumber(payload.openingBalance);
     const collectedAmount = toReceivableNumber(payload.collectedAmount);
@@ -6319,6 +6321,7 @@ const deleteRepstmBatchWithinTransaction = async (
   );
   if (!Array.isArray(batchRows) || batchRows.length === 0) return null;
   const batch = batchRows[0] as Record<string, unknown>;
+  await assertImportBatchPaymentsUnused(connection, batchId);
   const previousBatchId = Number(batch.replaces_batch_id || 0);
   const [replacementRows] = await connection.query(
     `SELECT id FROM repstm_import_batch WHERE replaces_batch_id = ? FOR UPDATE`,

@@ -1,3 +1,4 @@
+import { sqlDateText } from '../src/utils/dateUtils.js';
 import {
   AlignmentType,
   BorderStyle,
@@ -42,7 +43,7 @@ export type ReportAttachment = {
 
 const printableValue = (value: unknown) => {
   if (value === null || value === undefined) return '';
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (value instanceof Date) return sqlDateText(value);
   return String(value);
 };
 

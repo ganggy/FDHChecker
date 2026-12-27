@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  countItemsAwaitingPayment,
   matchSubledgerWithPayments,
   normalizeHnKey,
+  resolveRepPaidAmount,
+  resolveStatementPaidAmount,
   type AutoMatchSubledgerInput,
   type PaymentMatchCandidate,
 } from './arSubledgerAutoMatch.js';
@@ -154,4 +157,44 @@ test('matchSubledgerWithPayments prioritizes AN, STM over REP, and computes over
   assert.equal(p3.match_rule, 'CID_DATE');
   assert.equal(p3.confidence, 'MEDIUM');
   assert.equal(p3.date_diff_days, 1);
+});
+
+test('auto-match uses only known payments and never the billed amount', () => {
+  const billedOnly = { paid_amount: null, amount: 1000 };
+  assert.equal(resolveStatementPaidAmount(billedOnly), null);
+  assert.equal(resolveStatementPaidAmount({ ...billedOnly, paid_amount: 0 }), 0);
+  assert.equal(resolveStatementPaidAmount({ ...billedOnly, paid_amount: '0.01' }), 0.01);
+  assert.equal(resolveRepPaidAmount({ compensated: null, nhso: null }), null);
+  assert.equal(resolveRepPaidAmount({ compensated: null, nhso: '500.00' }), 500);
+  assert.equal(resolveRepPaidAmount({ compensated: '0.00', nhso: '500.00' }), 0);
+  assert.equal(resolveRepPaidAmount({ compensated: '450.50', nhso: '500.00' }), 450.5);
+});
+
+test('countItemsAwaitingPayment reports open items whose document has no payment', () => {
+  const item = (id: number, an: string): AutoMatchSubledgerInput => ({
+    id, visit_key: `IPD:${an}`, account_code: '1102050101.202', account_name: 'DEMO', patient_type: 'IPD',
+    hn: `DEMO-${id}`, an, vn: null, cid: null, patient_name: 'DEMO', service_date: '2026-10-05', rep_no: null,
+    initial_debt: 1000, settled_amount: 0, adjusted_amount: 0, remaining_balance: 1000,
+  });
+  const doc = (source_id: number, an: string, paid_amount: number): PaymentMatchCandidate => ({
+    source: 'STM', source_id, ref_no: 'DEMO', hn: null, an, vn: null, cid: null, service_date: '2026-10-05',
+    paid_amount, transfer_date: '2026-10-20', filename: 'demo.xls',
+  });
+  const items = [item(1, 'AN1'), item(2, 'AN2'), item(3, 'AN3')];
+  const summary = matchSubledgerWithPayments(items, [doc(1, 'AN1', 800)]);
+  // AN1 already has a real payment, AN2 has an unpaid document, AN3 has none
+  assert.equal(countItemsAwaitingPayment(items, summary.proposals, [doc(2, 'AN1', 0), doc(3, 'AN2', 0)]), 1);
+});
+
+test('one payment shown by two documents is proposed for only one debt', () => {
+  const item = (id: number) => ({
+    id, visit_key: `OPD:V${id}`, account_code: 'DEMO', account_name: 'DEMO', patient_type: 'OPD' as const, hn: '1', an: null, vn: null,
+    cid: null, patient_name: 'DEMO', service_date: '2026-10-05', rep_no: null, initial_debt: 500, settled_amount: 0, adjusted_amount: 0, remaining_balance: 500,
+  });
+  const candidate = (source_id: number, payment_key: string) => ({
+    source: 'STM' as const, source_id, payment_key, ref_no: `DOC-${source_id}`, hn: '1', an: null, vn: null, cid: null,
+    service_date: '2026-10-05', paid_amount: 500, transfer_date: '2026-10-20', filename: 'demo',
+  });
+  assert.equal(matchSubledgerWithPayments([item(1), item(2)], [candidate(1, 'STM:T1'), candidate(2, 'STM:T1')]).matched_count, 1);
+  assert.equal(matchSubledgerWithPayments([item(1), item(2)], [candidate(1, 'STM:T1'), candidate(2, 'STM:T2')]).matched_count, 2);
 });

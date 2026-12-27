@@ -709,7 +709,15 @@ export const ArTrialBalancePage: React.FC = () => {
       });
       setAutoMatchSelected(nextSel);
       setNotice(
-        `ค้นหาคู่ตัดหนี้เสร็จสิ้น: จับคู่ได้ ${summary.matched_count.toLocaleString()} / ${summary.total_open_items.toLocaleString()} รายการ (ความมั่นใจสูง ${summary.high_confidence_count.toLocaleString()} รายการ)`
+        `ค้นหาคู่ตัดหนี้เสร็จสิ้น: จับคู่ได้ ${summary.matched_count.toLocaleString()} / ${summary.total_open_items.toLocaleString()} รายการ (ความมั่นใจสูง ${summary.high_confidence_count.toLocaleString()} รายการ)${
+          Number(summary.awaiting_payment_count || 0) > 0
+            ? ` | รอตรวจ ${Number(summary.awaiting_payment_count).toLocaleString()} รายการ: พบเอกสารแต่ยอดจ่ายว่างหรือเป็นศูนย์ จึงไม่เสนอตัด`
+            : ''
+        }${
+          Number(summary.used_payment_count || 0) > 0
+            ? ` | ไม่เสนอตัด ${Number(summary.used_payment_count).toLocaleString()} รายการ: พบเฉพาะเงินที่ใช้ตัดหนี้ไปแล้ว`
+            : ''
+        }`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'ค้นหาคู่ตัดหนี้อัตโนมัติไม่สำเร็จ');
@@ -739,6 +747,7 @@ export const ArTrialBalancePage: React.FC = () => {
           ref_no: p.ref_no,
           transfer_date: p.transfer_date,
           source: p.source,
+          source_id: p.source_id,
         })),
         closeUnderAsAdjustment: autoMatchCloseUnder,
       });

@@ -1,3 +1,4 @@
+import { bangkokDate } from '../src/utils/dateUtils.js';
 import type { PoolConnection } from 'mysql2/promise';
 import { getRepstmConnection, getUTFConnection } from './db/connection.js';
 import { ensureRepstmTables } from './db/schema.js';
@@ -379,7 +380,7 @@ const generateRvpClaimDocNo = async (
   connection: PoolConnection,
   refDateStr?: string | null
 ): Promise<string> => {
-  const cleanDate = refDateStr && /^\d{4}-\d{2}/.test(refDateStr) ? refDateStr : new Date().toISOString().slice(0, 10);
+  const cleanDate = refDateStr && /^\d{4}-\d{2}/.test(refDateStr) ? refDateStr : bangkokDate();
   const ym = cleanDate.slice(0, 7).replace('-', '');
   const prefix = `RVP-${ym}-`;
   const [rows] = await connection.query<any[]>(

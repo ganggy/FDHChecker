@@ -1,3 +1,4 @@
+import { sqlDateText } from '../src/utils/dateUtils.js';
 import { getUTFConnection } from './db.js';
 import { AI_ALLOWED_HOSXP_TABLES } from './aiHosxpCatalog.js';
 
@@ -68,7 +69,11 @@ export const validateReadOnlySql = (input: string): ValidatedReadOnlyQuery => {
 
 const serializable = (value: unknown): string | number | boolean | null => {
   if (value === null || value === undefined) return null;
-  if (value instanceof Date) return value.toISOString();
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return null;
+    const isDateOnly = value.getHours() + value.getMinutes() + value.getSeconds() + value.getMilliseconds() === 0;
+    return isDateOnly ? sqlDateText(value) : `${sqlDateText(value)} ${value.toTimeString().slice(0, 8)}`;
+  }
   if (Buffer.isBuffer(value)) return value.toString('utf8');
   if (typeof value === 'number' || typeof value === 'boolean') return value;
   return String(value);

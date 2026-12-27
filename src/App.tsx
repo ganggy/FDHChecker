@@ -1,3 +1,4 @@
+import { bangkokDate } from './utils/dateUtils';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { LoginPage } from './pages/LoginPage';
 import { adminOnlyPages, menuLabelByPage, primaryNavItems, toolNavGroups, toolNavItems } from './config/menuDefinitions';
@@ -151,7 +152,7 @@ function App() {
         if (result.available && authSession.user.is_admin && !autoPromptedUpdateRef.current) {
           autoPromptedUpdateRef.current = true;
           try {
-            const today = new Date().toISOString().slice(0, 10);
+            const today = bangkokDate();
             const snoozedDate = window.localStorage.getItem('fdh_update_snooze_date');
             if (snoozedDate !== today) {
               setUpdateModalOpen(true);
@@ -175,7 +176,7 @@ function App() {
 
   const handleSnoozeUpdateToday = () => {
     try {
-      window.localStorage.setItem('fdh_update_snooze_date', new Date().toISOString().slice(0, 10));
+      window.localStorage.setItem('fdh_update_snooze_date', bangkokDate());
     } catch {
       // ignore
     }

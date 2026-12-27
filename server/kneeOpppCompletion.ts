@@ -1,3 +1,4 @@
+import { sqlDateText } from '../src/utils/dateUtils.js';
 import type { HospitalConnection } from './hospitalDatabase.js';
 import type { RowDataPacket } from 'mysql2/promise';
 import { getUTFConnection } from './db.js';
@@ -44,10 +45,6 @@ type KneeCompletionActor = {
 };
 
 const normalizeCode = (value: unknown) => String(value || '').trim().toUpperCase().replace(/[.\-\s]/g, '');
-const sqlDate = (value: unknown) => {
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  return String(value || '').slice(0, 10);
-};
 
 export const assessKneeCompletion = (snapshot: KneeCompletionSnapshot): KneeCompletionAssessment => {
   const existing = new Set(snapshot.existingCodes.map((code) => normalizeCode(code) as KneeCode));
@@ -208,7 +205,7 @@ const loadSnapshot = async (connection: HospitalConnection, vn: string, lock = f
   }
   const existingCodes = KNEE_OPPP_CODES.filter((code) => Number(operationCounts[code] || 0) > 0);
 
-  const serviceDate = sqlDate(visit.vstdate);
+  const serviceDate = sqlDateText(visit.vstdate);
   const [poulticeRows] = await connection.query<RowDataPacket[]>(`
     SELECT DISTINCT s.vn, DATE_FORMAT(s.service_date, '%Y-%m-%d') AS service_date
     FROM health_med_service s
@@ -219,7 +216,7 @@ const loadSnapshot = async (connection: HospitalConnection, vn: string, lock = f
       AND REPLACE(i.icd10tm, '-', '') = '8737835'
     ORDER BY s.service_date
   `, [visit.hn, serviceDate, serviceDate]);
-  const dates = poulticeRows.map((row) => sqlDate(row.service_date)).filter(Boolean);
+  const dates = poulticeRows.map((row) => sqlDateText(row.service_date)).filter(Boolean);
   const dayCount = dates.filter((date) => date === serviceDate).length;
   const candidateDates = existingCodes.includes('8737835') ? dates : [...dates, serviceDate].sort();
   let max14DayCount = 0;

@@ -1,3 +1,4 @@
+import { bangkokDate } from '../src/utils/dateUtils.js';
 import {
   TRIAL_BALANCE_ACCOUNTS,
   normalizeAccountCode,
@@ -260,7 +261,7 @@ export function normalizeThaiExcelDate(
 ): NormalizedThaiDateResult {
   const safeFallback = /^\d{4}-\d{2}-\d{2}$/.test(fallbackDate)
     ? fallbackDate
-    : new Date().toISOString().slice(0, 10);
+    : bangkokDate();
 
   if (raw === null || raw === undefined || raw === '') {
     return { date: safeFallback, anomaly: 'NEEDS_REVIEW', rawText: '' };
@@ -431,7 +432,7 @@ export function parseArWorkbookSheets(input: {
   const defaultDate =
     input.defaultDate && /^\d{4}-\d{2}-\d{2}$/.test(input.defaultDate)
       ? input.defaultDate
-      : new Date().toISOString().slice(0, 10);
+      : bangkokDate();
 
   const sheetSummaries: WorkbookSheetSummary[] = [];
   const items: ParsedWorkbookSubledgerItem[] = [];

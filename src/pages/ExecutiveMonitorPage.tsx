@@ -1,3 +1,4 @@
+import { bangkokDate } from '../utils/dateUtils';
 import React, { useEffect, useState, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import './ExecutiveMonitorPage.css';
@@ -570,7 +571,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
       XLSX.utils.book_append_sheet(wb, wsCases, 'รายการเคสปัญหา');
     }
 
-    XLSX.writeFile(wb, `Executive_Monitor_FY${data.period.budgetYear}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `Executive_Monitor_FY${data.period.budgetYear}_${bangkokDate()}.xlsx`);
   };
 
   const handleExportZeroCExcel = () => {
@@ -628,7 +629,7 @@ export const ExecutiveMonitorPage: React.FC = () => {
     const wsCases = XLSX.utils.json_to_sheet(caseRows);
     XLSX.utils.book_append_sheet(wb, wsCases, 'รายการเคสเจาะลึก');
 
-    XLSX.writeFile(wb, `Zero_C_Department_Audit_FY${data.period.budgetYear}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `Zero_C_Department_Audit_FY${data.period.budgetYear}_${bangkokDate()}.xlsx`);
   };
 
   // Helper for matrix rendering

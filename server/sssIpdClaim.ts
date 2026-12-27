@@ -1,3 +1,4 @@
+import { bangkokDateTime } from '../src/utils/dateUtils.js';
 import AdmZip from 'adm-zip';
 import crypto from 'crypto';
 import iconv from 'iconv-lite';
@@ -144,7 +145,7 @@ const upayPlan = (row: Record<string, unknown>) => {
 
 export const buildAipnDocument = (options: { admission: Record<string, unknown>; diagnoses: Record<string, unknown>[]; operations: Record<string, unknown>[]; items: Record<string, unknown>[]; hcode: string; hospitalName: string; generatedAt?: Date }) => {
   const row = options.admission;
-  const now = (options.generatedAt || new Date()).toISOString().replace(/\.\d{3}Z$/, '');
+  const now = bangkokDateTime(options.generatedAt || new Date()).replace(' ', 'T');
   const authCode = text(row.auth_code);
   const authDate = authCode ? isoDateTime(row.admit_date, row.admit_time) : '0000-00-00T00:00:00';
   const ipadt = pipeRow([row.an,row.hn,0,row.cid,row.title,row.namepat,row.dob,row.sex,row.marry,row.changwat,row.ampur,row.nation,'O','O',isoDateTime(row.admit_date,row.admit_time),isoDateTime(row.discharge_date,row.discharge_time),row.leave_day||0,row.dischs,row.discht,number(row.birth_weight).toFixed(3),row.ward,row.clinic||'01']);
@@ -188,7 +189,7 @@ export const buildSssIpdExportZip = async (options: SssIpdExportOptions) => {
       return {...item,bill_group:billGroup,cs_code:billGroup==='01'?item.adp_code:['03','04'].includes(billGroup)?'':item.adp_code,code_system:['03','04'].includes(billGroup)?'TMT':['06','07'].includes(billGroup)?'TMLT':'',standard_code:standardCode,claim_cat:claimCat,revision_date:dateOnly(catalog?.rev_date)||'0000-00-00',claim_unit_price:claimUnit,claim_amount:number(item.qty)*claimUnit};
     });
     const byAn=(rows:Record<string,unknown>[])=>rows.reduce<Map<string,Record<string,unknown>[]>>((map,item)=>{const key=text(item.an);map.set(key,[...(map.get(key)||[]),item]);return map;},new Map());
-    const diagMap=byAn(diagnoses),opMap=byAn(operations),itemMap=byAn(normalizedItems); const generatedAt=new Date(); const stamp=generatedAt.toISOString().replace(/[-:.TZ]/g,'').slice(0,14); const zip=new AdmZip();
+    const diagMap=byAn(diagnoses),opMap=byAn(operations),itemMap=byAn(normalizedItems); const generatedAt=new Date(); const stamp=bangkokDateTime(generatedAt).replace(/\D/g,''); const zip=new AdmZip();
     selected.forEach((admission)=>{const document=buildAipnDocument({admission,diagnoses:diagMap.get(admission.an)||[],operations:opMap.get(admission.an)||[],items:itemMap.get(admission.an)||[],hcode:options.hcode,hospitalName:options.hospitalName,generatedAt});zip.addFile(`${options.hcode}-AIPN-${admission.an.replace(/\//g,'=')}-${stamp}.XML`,iconv.encode(document,'cp874'));});
     const batchConfig = await getSssBatchSettings();
     const rawBatch = options.batchNo != null && String(options.batchNo).trim() !== ''

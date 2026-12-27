@@ -3,7 +3,6 @@ import { getRepstmConnection } from './db/connection.js';
 import { ensureRepstmTables } from './db/schema.js';
 import {
   OFFICIAL_CHART_OF_ACCOUNTS_54,
-  THAI_MONTH_NAMES,
   TRIAL_BALANCE_ACCOUNTS,
   normalizeAccountCode,
 } from './officialReceivableConstants.js';
@@ -17,14 +16,16 @@ import {
 import { RECEIVABLE_RIGHT_MAPPINGS } from './receivableMapping.js';
 import { resolveDebtorForPttype } from './receivableReportService.js';
 import {
-  computePeriodBounds,
-  computeDueDateForPeriod,
+  ensurePeriodRow,
   getTrialBalancePeriodDetail,
   recalculateTrialBalancePeriod,
   validatePeriodYm,
   type TrialBalancePeriodDetail,
 } from './arTrialBalanceService.js';
 import { normalizeHnKey, normalizeIdentifier } from './arSubledgerAutoMatch.js';
+import { REVERSAL_REF_PREFIX, withLedgerWriteLock } from './arPeriodLock.js';
+import { reopenCapitationItems, reverseAutoMatchOnSubledger } from './subledgerReversal.js';
+import { releasePaymentUsage } from './paymentUsage.js';
 
 const roundMoney = (val: unknown): number => {
   const num = Number(val);
@@ -153,42 +154,8 @@ export interface MonthlyPostingCandidateRow extends ReceivableSnapshotItem {
 
 const getAnyConnection = async (): Promise<any> => getRepstmConnection();
 
-async function ensurePeriodRecord(connection: any, rawYm: string, actor: string) {
-  const ym = validatePeriodYm(rawYm);
-  const [rows] = await connection.query(
-    `SELECT id, period_ym, period_label,
-            DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date,
-            DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date,
-            status
-     FROM ar_trial_balance_period
-     WHERE period_ym = ? LIMIT 1`,
-    [ym]
-  );
-  if (Array.isArray(rows) && rows.length > 0) {
-    return rows[0];
-  }
-  const bounds = computePeriodBounds(ym);
-  const dueDate = computeDueDateForPeriod(ym);
-  const [yStr, mStr] = ym.split('-');
-  const label = `ประจำเดือน ${THAI_MONTH_NAMES[Number(mStr) - 1]} พ.ศ. ${Number(yStr) + 543}`;
-  await connection.query(
-    `INSERT INTO ar_trial_balance_period
-       (period_ym, period_label, start_date, end_date, due_date, status, created_by)
-     VALUES (?, ?, ?, ?, ?, 'OPEN', ?)
-     ON DUPLICATE KEY UPDATE updated_at = CURRENT_TIMESTAMP`,
-    [ym, label, bounds.startDate, bounds.endDate, dueDate, actor || 'system']
-  );
-  const [created] = await connection.query(
-    `SELECT id, period_ym, period_label,
-            DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date,
-            DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date,
-            status
-     FROM ar_trial_balance_period
-     WHERE period_ym = ? LIMIT 1`,
-    [ym]
-  );
-  return created[0];
-}
+/** สถานะ WRITTEN_OFF ใช้เฉพาะรายการต้นทางที่ถูกโอนย้ายไปบัญชีอื่น (reclassifySubledgerItems) */
+const isTransferredOut = (row: { status?: unknown }): boolean => String(row.status || '') === 'WRITTEN_OFF';
 
 const isPttypeExplicitlyMapped = (pttype: string, isIpd: boolean): boolean => {
   const m = RECEIVABLE_RIGHT_MAPPINGS.find((x) => x.hosxp_code === String(pttype || '').trim());
@@ -206,7 +173,7 @@ export async function getMonthlyPostingOverview(
   const ym = validatePeriodYm(periodYm);
   const repConn = await getAnyConnection();
   try {
-    const period = await ensurePeriodRecord(repConn, ym, actor);
+    const period = await ensurePeriodRow(repConn, ym, actor);
     const hosxpItems = await fetchCurrentHosxpReceivableItems(
       period.start_date,
       period.end_date,
@@ -214,16 +181,15 @@ export async function getMonthlyPostingOverview(
     );
 
     const [postedRows] = await repConn.query(
-      `SELECT visit_key, account_code, patient_type, pttype, initial_debt, settled_amount
+      `SELECT visit_key, account_code, patient_type, pttype, initial_debt, settled_amount, status
        FROM ar_subledger_item
        WHERE origin_type = 'MONTHLY_POSTING'
-         AND origin_period_ym = ?
-         AND status <> 'WRITTEN_OFF'`,
+         AND origin_period_ym = ?`,
       [ym]
     );
     const postedByVisit = new Map<
       string,
-      { account_code: string; pttype: string; initial_debt: number; settled_amount: number }
+      { account_code: string; pttype: string; initial_debt: number; settled_amount: number; transferred: boolean }
     >();
     for (const r of postedRows || []) {
       if (patientScope !== 'ALL' && String(r.patient_type || 'OPD') !== patientScope) continue;
@@ -232,6 +198,7 @@ export async function getMonthlyPostingOverview(
         pttype: String(r.pttype || ''),
         initial_debt: roundMoney(r.initial_debt),
         settled_amount: roundMoney(r.settled_amount),
+        transferred: isTransferredOut(r),
       });
     }
 
@@ -281,8 +248,9 @@ export async function getMonthlyPostingOverview(
         chip.posted_count += 1;
         chip.posted_net_debt = roundMoney(chip.posted_net_debt + posted.initial_debt);
         if (
-          posted.account_code !== normalizeAccountCode(it.debtor_code) ||
-          Math.abs(posted.initial_debt - it.net_debt) >= 0.01
+          !posted.transferred &&
+          (posted.account_code !== normalizeAccountCode(it.debtor_code) ||
+            Math.abs(posted.initial_debt - it.net_debt) >= 0.01)
         ) {
           chip.changed_count += 1;
         }
@@ -354,7 +322,7 @@ export async function getMonthlyPostingCandidates(
 
   const repConn = await getAnyConnection();
   try {
-    const period = await ensurePeriodRecord(repConn, ym, 'system');
+    const period = await ensurePeriodRow(repConn, ym, 'system');
     const hosxpItems = await fetchCurrentHosxpReceivableItems(
       period.start_date,
       period.end_date,
@@ -363,22 +331,22 @@ export async function getMonthlyPostingCandidates(
     );
 
     const [postedRows] = await repConn.query(
-      `SELECT visit_key, account_code, initial_debt, settled_amount
+      `SELECT visit_key, account_code, initial_debt, settled_amount, status
        FROM ar_subledger_item
        WHERE origin_type = 'MONTHLY_POSTING'
-         AND origin_period_ym = ?
-         AND status <> 'WRITTEN_OFF'`,
+         AND origin_period_ym = ?`,
       [ym]
     );
     const postedByVisit = new Map<
       string,
-      { account_code: string; initial_debt: number; settled_amount: number }
+      { account_code: string; initial_debt: number; settled_amount: number; transferred: boolean }
     >();
     for (const r of postedRows || []) {
       postedByVisit.set(String(r.visit_key), {
         account_code: String(r.account_code || ''),
         initial_debt: roundMoney(r.initial_debt),
         settled_amount: roundMoney(r.settled_amount),
+        transferred: isTransferredOut(r),
       });
     }
 
@@ -390,7 +358,8 @@ export async function getMonthlyPostingCandidates(
       let state: 'NEW' | 'POSTED' | 'CHANGED' = 'NEW';
       if (posted) {
         state =
-          posted.account_code !== normCode || Math.abs(posted.initial_debt - it.net_debt) >= 0.01
+          !posted.transferred &&
+          (posted.account_code !== normCode || Math.abs(posted.initial_debt - it.net_debt) >= 0.01)
             ? 'CHANGED'
             : 'POSTED';
       }
@@ -441,7 +410,7 @@ export async function commitMonthlyReceivablePosting(
 
   const repConn = await getAnyConnection();
   try {
-    const period = await ensurePeriodRecord(repConn, ym, actor);
+    const period = await ensurePeriodRow(repConn, ym, actor);
     if (String(period.status) === 'LOCKED') {
       throw new Error(
         'งวดเดือนนี้ถูกล็อกปิดงบส่งบัญชีแล้ว ไม่สามารถตั้งหนี้หรือแก้ทับย้อนหลังได้ กรุณาใช้แท็บ "ตรวจแก้สิทธิย้อนหลัง & ออกหนังสือปรับปรุง" แทน'
@@ -461,18 +430,22 @@ export async function commitMonthlyReceivablePosting(
         : null;
 
     const [existingRows] = await repConn.query(
-      `SELECT id, visit_key, account_code, initial_debt, settled_amount, adjusted_amount
+      `SELECT id, visit_key, account_code, initial_debt, settled_amount, adjusted_amount, status
        FROM ar_subledger_item
        WHERE origin_type = 'MONTHLY_POSTING'
-         AND origin_period_ym = ?
-         AND status <> 'WRITTEN_OFF'`,
+         AND origin_period_ym = ?`,
       [ym]
     );
     const existingByVisit = new Map<
       string,
       { id: number; account_code: string; initial_debt: number; settled_amount: number; adjusted_amount: number }
     >();
+    const transferredVisits = new Set<string>();
     for (const r of existingRows || []) {
+      if (isTransferredOut(r)) {
+        transferredVisits.add(String(r.visit_key));
+        continue;
+      }
       existingByVisit.set(String(r.visit_key), {
         id: Number(r.id),
         account_code: String(r.account_code || ''),
@@ -492,6 +465,8 @@ export async function commitMonthlyReceivablePosting(
       for (const it of hosxpItems) {
         if (it.net_debt <= 0.005) continue;
         if (selectedKeySet && !selectedKeySet.has(it.visit_key)) continue;
+        // หนี้นี้โอนย้ายไปบัญชีอื่นแล้ว ตั้งซ้ำจะกลายเป็นหนี้สองก้อน
+        if (transferredVisits.has(it.visit_key)) continue;
 
         const targetCode = normalizeAccountCode(it.debtor_code);
         if (!targetCode) continue;
@@ -620,19 +595,23 @@ export async function compareLockedMonthlyPeriodWithHosxp(periodYm: string): Pro
   const ym = validatePeriodYm(periodYm);
   const repConn = await getAnyConnection();
   try {
-    const period = await ensurePeriodRecord(repConn, ym, 'system');
+    const period = await ensurePeriodRow(repConn, ym, 'system');
     const [snapRows] = await repConn.query(
       `SELECT visit_key, patient_type, vn, an, hn, cid, patient_name,
               DATE_FORMAT(service_date, '%Y-%m-%d') AS service_date,
-              pttype, pttype_name, account_code, account_name, initial_debt
+              pttype, pttype_name, account_code, account_name, initial_debt, status
        FROM ar_subledger_item
        WHERE origin_type = 'MONTHLY_POSTING'
-         AND origin_period_ym = ?
-         AND status <> 'WRITTEN_OFF'`,
+         AND origin_period_ym = ?`,
       [ym]
     );
 
-    const snapshotItems: ReceivableSnapshotItem[] = (snapRows || []).map((r: any) => ({
+    // รายการที่โอนย้ายแล้วไม่นำมาเทียบ มิฉะนั้นจะถูกเสนอเป็นหนี้เพิ่มใหม่
+    const transferredVisits = new Set<string>(
+      (snapRows || []).filter(isTransferredOut).map((r: any) => String(r.visit_key))
+    );
+    const postedRows = (snapRows || []).filter((r: any) => !isTransferredOut(r));
+    const snapshotItems: ReceivableSnapshotItem[] = postedRows.map((r: any) => ({
       visit_key: String(r.visit_key),
       patient_type: String(r.patient_type || 'OPD') === 'IPD' ? 'IPD' : 'OPD',
       vn: r.vn ? String(r.vn) : null,
@@ -655,7 +634,8 @@ export async function compareLockedMonthlyPeriodWithHosxp(periodYm: string): Pro
       period.end_date,
       'ALL'
     );
-    const normalizedCurrent: ReceivableSnapshotItem[] = currentItems.map((it) => ({
+    const comparableItems = currentItems.filter((it) => !transferredVisits.has(it.visit_key));
+    const normalizedCurrent: ReceivableSnapshotItem[] = comparableItems.map((it) => ({
       ...it,
       total_income: it.net_debt,
       paid_amount: 0,
@@ -752,8 +732,7 @@ export async function voidAutoMatchBatch(
   if (!cleanRef) throw new Error('ไม่พบรหัสชุดตัดหนี้ Auto-Match');
   if (cleanReason.length < 3) throw new Error('กรุณาระบุเหตุผลการยกเลิกอย่างน้อย 3 ตัวอักษร');
 
-  const conn = await getAnyConnection();
-  try {
+  const restored = await withLedgerWriteLock(async (conn: any) => {
     const [pRows] = await conn.query(
       `SELECT id, status FROM ar_trial_balance_period WHERE id = ? LIMIT 1`,
       [periodId]
@@ -775,27 +754,19 @@ export async function voidAutoMatchBatch(
           [actor || 'system', cleanReason.slice(0, 255), legacyId, periodId]
         );
       } else {
-        await conn.query(
+        const [voidRes] = await conn.query(
           `UPDATE ar_trial_balance_manual_entry
            SET status = 'VOIDED', voided_by = ?, voided_at = NOW(), void_reason = ?
-           WHERE period_id = ? AND auto_match_batch_id = ?`,
+           WHERE period_id = ? AND auto_match_batch_id = ? AND COALESCE(status, 'ACTIVE') = 'ACTIVE'`,
           [actor || 'system', cleanReason.slice(0, 255), periodId, cleanRef]
         );
 
-        const [updRes] = await conn.query(
-          `UPDATE ar_subledger_item
-           SET settled_amount = 0,
-               adjusted_amount = GREATEST(0, adjusted_amount - writeoff_amount),
-               writeoff_amount = 0,
-               over_amount = 0,
-               remaining_balance = initial_debt,
-               status = 'OPEN',
-               auto_match_batch_id = NULL,
-               notes = LEFT(CONCAT_WS(' | ', notes, ?), 500)
-           WHERE auto_match_batch_id = ?`,
-          [`[VOID ${cleanRef}: ${cleanReason}]`, cleanRef]
-        );
-        restoredItems = Number((updRes as any)?.affectedRows || 0);
+        if (Number((voidRes as any)?.affectedRows || 0) === 0) {
+          throw new Error('ไม่พบชุดตัดหนี้นี้ในงวด หรือชุดนี้ถูกยกเลิกไปแล้ว');
+        }
+
+        restoredItems = await reverseAutoMatchOnSubledger(conn, cleanRef, cleanReason);
+        await releasePaymentUsage(conn, { type: 'AUTO_MATCH', ref: cleanRef }, actor);
       }
       await conn.commit();
     } catch (err) {
@@ -803,11 +774,10 @@ export async function voidAutoMatchBatch(
       throw err;
     }
 
-    const detail = await recalculateTrialBalancePeriod(periodId, actor);
-    return { restored_items: restoredItems, detail };
-  } finally {
-    conn.release();
-  }
+    return restoredItems;
+  });
+  const detail = await recalculateTrialBalancePeriod(periodId, actor);
+  return { restored_items: restored, detail };
 }
 
 export async function resetTrialBalancePeriodData(
@@ -828,7 +798,8 @@ export async function resetTrialBalancePeriodData(
   const conn = await getAnyConnection();
   try {
     const [pRows] = await conn.query(
-      `SELECT id, period_ym, status, audit_log_json FROM ar_trial_balance_period WHERE id = ? LIMIT 1`,
+      `SELECT id, period_ym, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date, status, audit_log_json
+       FROM ar_trial_balance_period WHERE id = ? LIMIT 1`,
       [periodId]
     );
     if (!Array.isArray(pRows) || pRows.length === 0) throw new Error('ไม่พบข้อมูลงวดงบทดลอง');
@@ -844,9 +815,30 @@ export async function resetTrialBalancePeriodData(
     let deletedManual = 0;
     await conn.beginTransaction();
     try {
-      const [mRes] = await conn.query(
-        `DELETE FROM ar_trial_balance_manual_entry WHERE period_id = ?`,
+      // คืนยอดลูกหนี้งวดอื่นที่ถูกตัดในงวดนี้ก่อนลบรายการคุม มิฉะนั้นรายตัวจะค้างปิดอยู่
+      const [autoMatchRows] = await conn.query(
+        `SELECT DISTINCT auto_match_batch_id AS ref FROM ar_trial_balance_manual_entry
+         WHERE period_id = ? AND auto_match_batch_id IS NOT NULL AND COALESCE(status, 'ACTIVE') = 'ACTIVE'`,
         [periodId]
+      );
+      const autoMatchRefs = (Array.isArray(autoMatchRows) ? autoMatchRows : []).map((r: any) => String(r.ref));
+      for (const ref of autoMatchRefs) {
+        await reverseAutoMatchOnSubledger(conn, ref, cleanReason, { alsoVoiding: autoMatchRefs });
+        await releasePaymentUsage(conn, { type: 'AUTO_MATCH', ref }, actor);
+      }
+      const [capitationRows] = await conn.query(
+        `SELECT DISTINCT account_code FROM ar_trial_balance_manual_entry
+         WHERE period_id = ? AND entry_type = 'CAPITATION_CLEAR' AND ref_no = ?`,
+        [periodId, `CAP-${String(p.period_ym)}`]
+      );
+      for (const row of (Array.isArray(capitationRows) ? capitationRows : []) as any[]) {
+        await reopenCapitationItems(conn, String(row.account_code), String(p.end_date));
+      }
+      const [mRes] = await conn.query(
+        // คงรายการกลับของเอกสารในงวดที่ล็อกแล้วไว้ มิฉะนั้นยอดที่ยกเลิกจะหายจากทุกงวด
+        `DELETE FROM ar_trial_balance_manual_entry
+         WHERE period_id = ? AND COALESCE(ref_no, '') NOT LIKE ?`,
+        [periodId, `${REVERSAL_REF_PREFIX}%`]
       );
       deletedManual = Number((mRes as any)?.affectedRows || 0);
 

@@ -1,3 +1,4 @@
+import { bangkokDate, bangkokMonthRange } from '../utils/dateUtils';
 import { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
@@ -11,11 +12,10 @@ import {
   type RepDailyVisitRow,
 } from '../services/hosxpService';
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => bangkokDate();
 
 const firstOfMonth = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+  return bangkokMonthRange().start;
 };
 
 const toNumber = (value: unknown) => {

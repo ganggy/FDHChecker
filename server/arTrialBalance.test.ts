@@ -10,8 +10,11 @@ import {
   computeDueDateForPeriod,
   computePeriodBounds,
   computeTrialBalanceLineMetrics,
+  ensurePeriodRow,
   parseOpeningControlImportRows,
   parseOpeningSubledgerImportRows,
+  SETTLEMENT_DEBTOR_CREDIT_SQL,
+  syncSubledgerSettlements,
   type TrialBalanceLineRecord,
 } from './arTrialBalanceService.js';
 
@@ -230,4 +233,175 @@ test('upgradeLegacySubAccountMappings upgrades only legacy 3-digit codes and pre
 
   const second = upgradeLegacySubAccountMappings(first.rows);
   assert.equal(second.changed, false);
+});
+
+test('syncSubledgerSettlements closes the whole debt for every action except partial', async () => {
+  const run = async (action: string, paid: number) => {
+    let update: unknown[] = [];
+    const connection = {
+      async query(sql: string, values: unknown[] = []) {
+        if (sql.includes('FROM receivable_settlement_item i')) {
+          return [[{
+            id: 1, patient_type: 'OPD', vn: 'DEMO-VN', an: null, hn: 'DEMO-HN', cid: null, service_date: '2026-10-05',
+            debtor_code: '1102050102.602', claimable_amount: 1000, paid_amount: paid, settle_action: action, transfer_date: '2026-10-20',
+          }]];
+        }
+        if (sql.includes('FROM ar_subledger_item')) {
+          return [[{
+            id: 7, visit_key: 'OPD:DEMO-VN', account_code: '1102050102.602', origin_type: 'MONTHLY_POSTING', patient_type: 'OPD',
+            vn: 'DEMO-VN', an: null, hn: 'DEMO-HN', cid: null, service_date: '2026-10-05', initial_debt: 1000, settled_amount: 0,
+            adjusted_amount: 0, writeoff_amount: 0, over_amount: 0, status: 'OPEN', auto_match_batch_id: null, notes: null,
+          }]];
+        }
+        if (sql.includes('UPDATE ar_subledger_item')) { update = values; return [{}]; }
+        throw new Error('unexpected fixture query');
+      },
+    };
+    await syncSubledgerSettlements(connection, '2099-12-31');
+    // settled, over, writeoff, adjusted, remaining, status
+    return update.slice(0, 6);
+  };
+
+  assert.deepEqual(await run('full', 1000), [1000, 0, 0, 0, 0, 'SETTLED']);
+  assert.deepEqual(await run('writeoff_diff', 800), [800, 0, 200, 200, 0, 'SETTLED']);
+  assert.deepEqual(await run('bad_debt', 0), [0, 0, 1000, 1000, 0, 'SETTLED']);
+  assert.deepEqual(await run('bad_debt', 300), [300, 0, 700, 700, 0, 'SETTLED']);
+  assert.deepEqual(await run('partial', 400), [400, 0, 0, 0, 600, 'PARTIAL']);
+});
+
+test('syncSubledgerSettlements posts every installment of a visit to the same opening debt without VN', async () => {
+  const run = async (
+    payments: Array<[vn: string, paid: number, transferDate: string]>,
+    options: { by?: 'hn' | 'cid'; debts?: number; upToDate?: string } = {}
+  ) => {
+    const updates = new Map<number, unknown[]>();
+    const person = options.by === 'cid' ? { hn: null, cid: 'DEMO-CID' } : { hn: 'DEMO-HN', cid: null };
+    const connection = {
+      async query(sql: string, values: unknown[] = []) {
+        if (sql.includes('FROM receivable_settlement_item i')) {
+          return [payments.map(([vn, paid, transferDate], index) => ({
+            id: index + 1, patient_type: 'OPD', vn, ...person, service_date: '2026-09-05', debtor_code: '1102050102.602',
+            claimable_amount: 1000, paid_amount: paid, settle_action: 'partial', transfer_date: transferDate,
+          }))];
+        }
+        if (sql.includes('FROM ar_subledger_item')) {
+          return [Array.from({ length: options.debts || 1 }, (_, index) => ({
+            id: index + 1, visit_key: `OPENING:${index + 1}`, account_code: '1102050102.602', origin_type: 'OPENING_IMPORT',
+            patient_type: 'OPD', vn: null, an: null, ...person, service_date: '2026-09-05', initial_debt: 1000, settled_amount: 0,
+            adjusted_amount: 0, writeoff_amount: 0, over_amount: 0, status: 'OPEN', auto_match_batch_id: null, notes: '',
+          }))];
+        }
+        if (sql.includes('UPDATE ar_subledger_item')) { updates.set(Number(values[7]), values); return [{}]; }
+        throw new Error('unexpected fixture query');
+      },
+    };
+    await syncSubledgerSettlements(connection, options.upToDate || '2099-12-31');
+    return [...updates].sort(([a], [b]) => a - b).map(([id, v]) => [id, v[0], v[4], v[5]]);
+  };
+  const two: Array<[string, number, string]> = [['VN-A', 400, '2026-10-10'], ['VN-A', 600, '2026-11-10']];
+  assert.deepEqual(await run(two), [[1, 1000, 0, 'SETTLED']]);
+  assert.deepEqual(await run(two, { by: 'cid' }), [[1, 1000, 0, 'SETTLED']]);
+  assert.deepEqual(await run(two, { upToDate: '2026-10-31' }), [[1, 400, 600, 'PARTIAL']]);
+  // Another visit of the same patient on that day must keep its own debt
+  assert.deepEqual(await run([['VN-A', 400, '2026-10-10'], ['VN-B', 300, '2026-10-20'], ['VN-A', 600, '2026-11-10']], { debts: 2 }),
+    [[1, 1000, 0, 'SETTLED'], [2, 300, 700, 'PARTIAL']]);
+  assert.deepEqual(await run([['VN-A', 400, '2026-10-10'], ['VN-B', 300, '2026-10-20']]), [[1, 400, 600, 'PARTIAL']]);
+});
+
+test('syncSubledgerSettlements combines vouchers with recorded auto-matches and reopens the debt when the voucher is void', async () => {
+  const run = async (paid: number | null, options: { recorded?: boolean; upToDate?: string } = {}) => {
+    let update: unknown[] | null = null;
+    const connection = {
+      async query(sql: string, values: unknown[] = []) {
+        if (sql.includes('FROM receivable_settlement_item i')) {
+          return [paid === null ? [] : [{
+            id: 1, patient_type: 'OPD', vn: 'DEMO-VN', debtor_code: '1102050102.602', claimable_amount: 1000,
+            paid_amount: paid, settle_action: 'partial', transfer_date: '2026-10-20',
+          }]];
+        }
+        if (sql.includes('FROM receivable_payment_usage')) {
+          return [[{ subledger_id: 7, used_by_ref: 'AM-1', active_key: 'STM:T1', settled_amount: options.recorded === false ? null : 600, writeoff_amount: 0, over_amount: 0 }]];
+        }
+        if (sql.includes('FROM ar_subledger_item')) {
+          return [[{
+            id: 7, visit_key: 'OPD:DEMO-VN', account_code: '1102050102.602', patient_type: 'OPD', vn: 'DEMO-VN', hn: 'DEMO-HN',
+            service_date: '2026-10-05', initial_debt: 1000, settled_amount: 1000, adjusted_amount: 0, writeoff_amount: 0,
+            over_amount: 0, status: 'SETTLED', auto_match_batch_id: 'AM-1', notes: '[AutoMatch AM-1 STM D1]', last_settled_date: '2026-10-25',
+          }]];
+        }
+        if (sql.includes('UPDATE ar_subledger_item')) { update = values; return [{}]; }
+        throw new Error('unexpected fixture query');
+      },
+    };
+    await syncSubledgerSettlements(connection, options.upToDate || '2099-12-31');
+    return update as unknown[] | null;
+  };
+  assert.equal(await run(400), null, 'an active voucher changes nothing');
+  assert.equal(await run(400, { upToDate: '2026-09-30' }), null, 'recalculating an older month changes nothing');
+  assert.deepEqual((await run(null))?.slice(0, 7), [600, 0, 0, 0, 400, 'PARTIAL', '2026-10-25']);
+  assert.equal(await run(null, { recorded: false }), null, 'older auto-matches without amounts are left alone');
+});
+
+test('trial balance credits only partial settlements by the paid amount', () => {
+  const sql = SETTLEMENT_DEBTOR_CREDIT_SQL.replace(/\s+/g, ' ');
+  assert.match(sql, /= 'partial' THEN COALESCE\(i\.paid_amount, 0\) ELSE COALESCE\(i\.claimable_amount, 0\)/);
+});
+
+test('ensurePeriodRow carries the prior closing balance into new and header-only periods', async () => {
+  const ACCOUNT = '1102050101.401';
+  type Period = { id: number; period_ym: string; status: string; lines: Map<string, number> };
+  const harness = (periods: Period[]) => {
+    const trace: string[] = [];
+    const byId = (id: unknown) => periods.find((p) => p.id === Number(id))!;
+    const connection = {
+      async beginTransaction() { trace.push('begin'); },
+      async commit() { trace.push('commit'); },
+      async rollback() { trace.push('rollback'); },
+      async query(sql: string, values: unknown[] = []) {
+        if (sql.includes('INSERT INTO ar_trial_balance_period')) {
+          let p = periods.find((x) => x.period_ym === values[0]);
+          if (!p) periods.push((p = { id: periods.length + 1, period_ym: String(values[0]), status: 'OPEN', lines: new Map() }));
+          return [{ insertId: p.id }];
+        }
+        if (sql.includes('INSERT INTO ar_trial_balance_line')) {
+          byId(values[0]).lines.set(String(values[1]), Number(values[3]));
+          return [{}];
+        }
+        if (sql.includes('SELECT 1 AS found')) return [byId(values[0]).lines.size ? [{ found: 1 }] : []];
+        if (sql.includes('period_ym < ?')) {
+          const prior = periods.filter((p) => p.period_ym < String(values[0]) && p.lines.size).sort((a, b) => b.period_ym.localeCompare(a.period_ym));
+          return [prior.slice(0, 1)];
+        }
+        if (sql.includes('SELECT account_code, closing_balance')) {
+          return [[...byId(values[0]).lines].map(([account_code, closing_balance]) => ({ account_code, closing_balance }))];
+        }
+        if (sql.includes('WHERE period_ym = ?')) return [periods.filter((p) => p.period_ym === values[0])];
+        if (sql.includes('WHERE id = ?')) return [[byId(values[0])]];
+        throw new Error('unexpected fixture query');
+      },
+    };
+    return { connection, trace };
+  };
+  const october = (): Period => ({ id: 1, period_ym: '2026-10', status: 'LOCKED', lines: new Map([[ACCOUNT, 1000]]) });
+
+  const fresh = [october()];
+  const a = harness(fresh);
+  await ensurePeriodRow(a.connection, '2026-11', 'demo');
+  assert.equal(fresh[1].lines.get(ACCOUNT), 1000);
+  assert.deepEqual(a.trace, ['begin', 'commit']);
+  await ensurePeriodRow(a.connection, '2026-11', 'demo');
+  assert.equal(a.trace.length, 2, 'an existing period with balances is left alone');
+
+  // A header-only month created earlier is filled, and is skipped as a source for later months
+  const headerOnly = [october(), { id: 2, period_ym: '2026-11', status: 'OPEN', lines: new Map<string, number>() }];
+  const b = harness(headerOnly);
+  await ensurePeriodRow(b.connection, '2026-12', 'demo');
+  assert.equal(headerOnly[2].lines.get(ACCOUNT), 1000);
+  await ensurePeriodRow(b.connection, '2026-11', 'demo');
+  assert.equal(headerOnly[1].lines.get(ACCOUNT), 1000);
+
+  const locked = [october(), { id: 2, period_ym: '2026-11', status: 'LOCKED', lines: new Map<string, number>() }];
+  const c = harness(locked);
+  await ensurePeriodRow(c.connection, '2026-11', 'demo');
+  assert.equal(locked[1].lines.size, 0, 'a locked period is never changed');
 });

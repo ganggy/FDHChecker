@@ -1,3 +1,4 @@
+import { bangkokDate } from '../../src/utils/dateUtils.js';
 import { Router } from 'express';
 import {
   applyVisitQuickFix,
@@ -12,7 +13,7 @@ export const dailyClaimMonitorRouter = Router();
 // GET /api/daily-claim-monitor/overview
 dailyClaimMonitorRouter.get('/overview', async (req, res) => {
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = bangkokDate();
     const startDate = String(req.query.startDate || req.query.date || today).trim();
     const endDate = String(req.query.endDate || req.query.date || startDate).trim();
 

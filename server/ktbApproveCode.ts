@@ -1,3 +1,4 @@
+import { bangkokDateTime } from '../src/utils/dateUtils.js';
 import AdmZip from 'adm-zip';
 import iconv from 'iconv-lite';
 import type { HospitalConnection } from './hospitalDatabase.js';
@@ -373,7 +374,7 @@ export async function applyKtbApproveCodes(
       const vn = (entry.vn || '').trim();
       const approveCode = (entry.approveCode || '').trim();
       const cid = (entry.cid || '').trim();
-      const authDateTime = entry.transactionDateTime || new Date().toISOString().slice(0, 19).replace('T', ' ');
+      const authDateTime = entry.transactionDateTime || bangkokDateTime();
       const terminalId = (entry.terminalId || '').trim();
 
       if (!vn || !approveCode) {

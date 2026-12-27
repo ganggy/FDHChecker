@@ -539,11 +539,69 @@ export const RECEIVABLE_SETTLEMENT_ITEM_TABLE_SQL = `
     INDEX idx_vn (vn),
     INDEX idx_an (an),
     INDEX idx_hn (hn),
+    INDEX idx_statement_record_id (statement_record_id),
     CONSTRAINT fk_settlement_item_batch
       FOREIGN KEY (settlement_batch_id) REFERENCES receivable_settlement_batch(id)
       ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 `;
+
+const ensureSettlementItemPaymentIndex = async (connection: any): Promise<void> => {
+  const [rows] = await connection.query(
+    `SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'receivable_settlement_item'
+       AND INDEX_NAME = 'idx_statement_record_id' LIMIT 1`
+  );
+  if (Array.isArray(rows) && rows.length > 0) return;
+  try {
+    await connection.query(
+      'ALTER TABLE receivable_settlement_item ADD INDEX idx_statement_record_id (statement_record_id)'
+    );
+  } catch (err) {
+    console.warn('[Schema] Unable to add idx_statement_record_id to receivable_settlement_item:', err);
+  }
+};
+
+/** เงินหนึ่งก้อนมี active_key ได้แถวเดียว เมื่อยกเลิกการตัดหนี้จะเป็น NULL และเก็บแถวไว้เป็นประวัติ */
+export const RECEIVABLE_PAYMENT_USAGE_TABLE_SQL = `
+  CREATE TABLE IF NOT EXISTS receivable_payment_usage (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    active_key VARCHAR(200) NULL,
+    payment_source VARCHAR(8) NOT NULL,
+    record_uid VARCHAR(191) NOT NULL,
+    paid_amount DECIMAL(15,2) NOT NULL DEFAULT 0,
+    used_by_type VARCHAR(16) NOT NULL,
+    used_by_ref VARCHAR(64) NOT NULL,
+    subledger_id BIGINT NULL,
+    settled_amount DECIMAL(15,2) NULL,
+    writeoff_amount DECIMAL(15,2) NULL,
+    over_amount DECIMAL(15,2) NULL,
+    created_by VARCHAR(128) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    released_by VARCHAR(128) NULL,
+    released_at DATETIME NULL,
+    UNIQUE KEY uk_payment_active (active_key),
+    INDEX idx_payment_used_by (used_by_type, used_by_ref),
+    INDEX idx_payment_subledger (subledger_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+`;
+
+/** ฐานข้อมูลที่สร้างตารางนี้ก่อนมียอดแยกรายชุด */
+const ensurePaymentUsageAmountColumns = async (connection: any): Promise<void> => {
+  const [rows] = await connection.query(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'receivable_payment_usage'
+       AND COLUMN_NAME IN ('settled_amount', 'writeoff_amount', 'over_amount')`
+  );
+  if (Array.isArray(rows) && rows.length === 3) return;
+  await connection.query(
+    `ALTER TABLE receivable_payment_usage
+     ADD COLUMN settled_amount DECIMAL(15,2) NULL AFTER subledger_id,
+     ADD COLUMN writeoff_amount DECIMAL(15,2) NULL AFTER settled_amount,
+     ADD COLUMN over_amount DECIMAL(15,2) NULL AFTER writeoff_amount,
+     ADD INDEX idx_payment_subledger (subledger_id)`
+  );
+};
 
 export const RECEIVABLE_SETTLEMENT_ATTACHMENT_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS receivable_settlement_attachment (
@@ -695,12 +753,41 @@ export const RECEIVABLE_ADJUSTMENT_MEMO_TABLE_SQL = `
     approver_name VARCHAR(255) NULL,
     approver_position VARCHAR(255) NULL,
     status ENUM('ISSUED', 'CANCELLED') NOT NULL DEFAULT 'ISSUED',
+    cancelled_by VARCHAR(64) NULL,
+    cancelled_at DATETIME NULL,
+    cancel_reason VARCHAR(255) NULL,
     created_by VARCHAR(64) NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_adj_memo_period (period_id),
     INDEX idx_adj_memo_date (memo_date)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 `;
+
+export const ensureAdjustmentMemoCancelColumns = async (connection: any): Promise<void> => {
+  const [columnRows] = await connection.query(
+    `SELECT COLUMN_NAME
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME = 'receivable_adjustment_memo'`
+  );
+  const existingColumns = new Set(
+    (Array.isArray(columnRows) ? columnRows : []).map((row: any) => String(row.COLUMN_NAME || '').toLowerCase())
+  );
+  const columns: Array<[string, string]> = [
+    ['cancelled_by', 'ADD COLUMN cancelled_by VARCHAR(64) NULL AFTER status'],
+    ['cancelled_at', 'ADD COLUMN cancelled_at DATETIME NULL AFTER cancelled_by'],
+    ['cancel_reason', 'ADD COLUMN cancel_reason VARCHAR(255) NULL AFTER cancelled_at'],
+  ];
+  for (const [colName, alterSql] of columns) {
+    if (existingColumns.has(colName)) continue;
+    try {
+      await connection.query(`ALTER TABLE receivable_adjustment_memo ${alterSql}`);
+      console.log(`[Schema] Added missing column '${colName}' to receivable_adjustment_memo`);
+    } catch (err) {
+      console.warn(`[Schema] Unable to add column '${colName}' to receivable_adjustment_memo:`, err);
+    }
+  }
+};
 
 export const AR_TRIAL_BALANCE_PERIOD_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS ar_trial_balance_period (
@@ -803,6 +890,7 @@ export const AR_SUBLEDGER_ITEM_TABLE_SQL = `
     auto_match_batch_id VARCHAR(64) NULL,
     source_sheet VARCHAR(100) NULL,
     date_anomaly VARCHAR(32) NULL,
+    capitation_amount DECIMAL(15,2) NULL,
     created_by VARCHAR(64) NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -1132,6 +1220,7 @@ const ensureArSubledgerExtendedColumns = async (connection: any) => {
     ['auto_match_batch_id', 'ADD COLUMN auto_match_batch_id VARCHAR(64) NULL AFTER over_amount'],
     ['source_sheet', 'ADD COLUMN source_sheet VARCHAR(100) NULL AFTER auto_match_batch_id'],
     ['date_anomaly', 'ADD COLUMN date_anomaly VARCHAR(32) NULL AFTER source_sheet'],
+    ['capitation_amount', 'ADD COLUMN capitation_amount DECIMAL(15,2) NULL AFTER date_anomaly'],
   ];
   for (const [colName, alterSql] of additions) {
     if (!existing.has(colName)) {
@@ -1181,11 +1270,15 @@ const ensureRepstmTablesUncached = async () => {
     await connection.query(RECEIVABLE_SETTLEMENT_BATCH_TABLE_SQL);
     await ensureSettlementBatchVoidColumns(connection);
     await connection.query(RECEIVABLE_SETTLEMENT_ITEM_TABLE_SQL);
+    await ensureSettlementItemPaymentIndex(connection);
+    await connection.query(RECEIVABLE_PAYMENT_USAGE_TABLE_SQL);
+    await ensurePaymentUsageAmountColumns(connection);
     await connection.query(RECEIVABLE_SETTLEMENT_ATTACHMENT_TABLE_SQL);
     await connection.query(RECEIVABLE_RVP_CLAIM_REQUEST_TABLE_SQL);
     await connection.query(RECEIVABLE_POSTING_PERIOD_TABLE_SQL);
     await connection.query(RECEIVABLE_POSTING_SNAPSHOT_ITEM_TABLE_SQL);
     await connection.query(RECEIVABLE_ADJUSTMENT_MEMO_TABLE_SQL);
+    await ensureAdjustmentMemoCancelColumns(connection);
     await connection.query(AR_TRIAL_BALANCE_PERIOD_TABLE_SQL);
     await connection.query(AR_TRIAL_BALANCE_LINE_TABLE_SQL);
     await connection.query(AR_TRIAL_BALANCE_MANUAL_ENTRY_TABLE_SQL);

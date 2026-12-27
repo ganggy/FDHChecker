@@ -1,3 +1,4 @@
+import { bangkokDate } from '../src/utils/dateUtils.js';
 import { getUTFConnection } from './db.js';
 import { getNextHospitalSerial } from './hospitalDatabase.js';
 
@@ -625,7 +626,7 @@ export const getDentalClinicalAudit = async (input: {
   pageSize?: number;
 }) => {
   const connection = await getUTFConnection();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = bangkokDate();
   const currentMonthStart = today.slice(0, 8) + '01';
 
   const startDate = input.startDate || currentMonthStart;

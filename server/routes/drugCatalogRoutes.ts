@@ -1,3 +1,4 @@
+import { bangkokDate } from '../../src/utils/dateUtils.js';
 import { Router } from 'express';
 import type { Request } from 'express';
 import {
@@ -147,7 +148,7 @@ drugCatalogRouter.post('/export', async (req, res) => {
     }
 
     const buf = buildDrugCatalogExcelBuffer(selected);
-    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const today = bangkokDate().replace(/-/g, '');
     const filename = `DrugCatalog_${today}.xlsx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);

@@ -1,5 +1,6 @@
 import { useHospitalProfile } from '../hooks/useHospitalProfile';
 import { ppfsCostOf, ppfsUrlOf } from '../utils/ppfsCost';
+import { bangkokDate } from '../utils/dateUtils';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import './HsubPaymentReconcilePage.css';
@@ -380,7 +381,7 @@ export const HsubPaymentReconcilePage: React.FC = () => {
     const wsFund = XLSX.utils.json_to_sheet(fundData);
     XLSX.utils.book_append_sheet(wb, wsFund, 'หมวดเงิน');
 
-    XLSX.writeFile(wb, `รายงานพึงจ่าย_รพสต_CUP_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `รายงานพึงจ่าย_รพสต_CUP_${bangkokDate()}.xlsx`);
   };
 
   // Unique REPs for filter dropdown
@@ -550,7 +551,7 @@ export const HsubPaymentReconcilePage: React.FC = () => {
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.json_to_sheet(data);
     XLSX.utils.book_append_sheet(wb, ws, 'กระทบยอดจ่ายคืน รพสต');
-    XLSX.writeFile(wb, `สรุปจ่ายคืน_รพสต_หักทุนPPFS_ทุนยา_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `สรุปจ่ายคืน_รพสต_หักทุนPPFS_ทุนยา_${bangkokDate()}.xlsx`);
   };
 
   const totalPages = Math.ceil(txTotal / txLimit);

@@ -1,3 +1,4 @@
+import { bangkokDate } from '../src/utils/dateUtils.js';
 import { ensureNhsoClosePrivilegeTable, getRepstmConnection, getUTFConnection } from './db.js';
 import { getCheckData } from './repositories/claims.repository.js';
 import { evaluateBillingLogic } from '../src/utils/billingUtils.js';
@@ -1954,7 +1955,7 @@ export async function applyVisitQuickFix(params: {
             await hosConn.query(
               `INSERT INTO ovstdiag (ovst_diag_id, vn, hn, vstdate, vsttime, icd10, diagtype, doctor, staff, episode)
                VALUES (?, ?, ?, ?, ?, ?, '1', ?, ?, 1)`,
-              [nextId, vn, resolvedHn, vstdate || new Date().toISOString().slice(0, 10), vsttime, primaryDiag, doctor, actorName]
+              [nextId, vn, resolvedHn, vstdate || bangkokDate(), vsttime, primaryDiag, doctor, actorName]
             );
           }
           if (has('vn_stat', 'vn', 'pdx')) {

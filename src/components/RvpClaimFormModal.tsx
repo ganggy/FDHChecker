@@ -1,3 +1,4 @@
+import { bangkokDate } from '../utils/dateUtils';
 import React, { useEffect, useState } from 'react';
 import {
   fetchRvpClaimVisitContext,
@@ -693,7 +694,7 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
                   <div>
                     เลขที่คำขอเบิก: <strong>{displayDocNo}</strong>
                   </div>
-                  <div>วันที่ออกเอกสาร: {formatThaiDate(new Date().toISOString().slice(0, 10))}</div>
+                  <div>วันที่ออกเอกสาร: {formatThaiDate(bangkokDate())}</div>
                   {rvpClaimRef && (
                     <div>
                       เลขรับแจ้ง/เคลม: <strong>{rvpClaimRef}</strong>
@@ -850,7 +851,7 @@ export const RvpClaimFormModal: React.FC<RvpClaimFormModalProps> = ({
                     </div>
                     <div style={{ textAlign: 'right', fontSize: '0.84rem' }}>
                       <div>เขียนที่ {context.hospital.hospital_name || 'โรงพยาบาล'}</div>
-                      <div>วันที่ {formatThaiDate(new Date().toISOString().slice(0, 10))}</div>
+                      <div>วันที่ {formatThaiDate(bangkokDate())}</div>
                     </div>
                   </div>
 

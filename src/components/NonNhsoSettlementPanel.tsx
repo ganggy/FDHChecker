@@ -69,7 +69,7 @@ interface NonNhsoSettlementPanelProps {
   initialFundKey?: string;
   onFundKeyChange?: (fundKey: string) => void;
   varianceReasons: Record<string, { label: string; desc: string }>;
-  onSuccessSettlement: (settlementNo: string, batchId?: number) => void;
+  onSuccessSettlement: (settlementNo: string, batchId?: number, duplicate?: boolean) => void;
   onError: (msg: string) => void;
 }
 
@@ -533,6 +533,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
           ชื่อบัญชีลูกหนี้: item.debtor_name,
           ค่ารักษารวม: item.total_income,
           ผู้ป่วยชำระเอง: item.patient_paid_amount,
+          ส่วนลด: item.discount_amount || 0,
           ยอดตั้งหนี้สุทธิ: item.claimable_amount,
           ยอดรับโอนจริง: paid,
           ผลต่าง: diff,
@@ -558,6 +559,17 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
     const refDoc = referenceDocNo.trim();
     if (!refDoc) {
       onError('กรุณาระบุเลขที่เอกสารอ้างอิง / ใบแจ้งหนี้ / Transfer Advice');
+      return;
+    }
+    const invalidPartial = result.items.find((item) => {
+      if (!selectedKeys[item.visit_key]) return false;
+      const { paid, action, effectiveClaimable } = computeItemValues(item, paidAmounts, settleActions);
+      return action === 'partial' && effectiveClaimable - paid < 0.005;
+    });
+    if (invalidPartial) {
+      onError(
+        `${invalidPartial.an || invalidPartial.vn || ''}: ยอดรับบางส่วนต้องน้อยกว่ายอดค้าง ${formatMoney(getEffectiveClaimable(invalidPartial))} บาท หากรับครบหรือรับเกินให้เลือก "รับชำระครบ"`
+      );
       return;
     }
     if (
@@ -630,13 +642,15 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
         setQueuedTransferFiles([]);
       }
 
-      onSuccessSettlement(res.settlement_no, res.batch_id);
-      if (uploadFailures.length > 0) {
-        onError(
-          `บันทึกตัดลูกหนี้สำเร็จแล้ว (${res.settlement_no}) แต่แนบไฟล์บางรายการไม่สำเร็จ: ${uploadFailures.join(' | ')}`
-        );
-      }
+      onSuccessSettlement(res.settlement_no, res.batch_id, Boolean(res.duplicate));
+      const problems = [
+        res.warning || '',
+        uploadFailures.length > 0
+          ? `บันทึกตัดลูกหนี้สำเร็จแล้ว (${res.settlement_no}) แต่แนบไฟล์บางรายการไม่สำเร็จ: ${uploadFailures.join(' | ')}`
+          : '',
+      ].filter(Boolean);
       await handleLoadCandidates();
+      if (problems.length > 0) onError(problems.join(' / '));
     } catch (err) {
       onError(err instanceof Error ? err.message : 'บันทึกตัดลูกหนี้กองทุนอื่นไม่สำเร็จ');
     } finally {
@@ -1419,6 +1433,9 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                             <div>{formatMoney(item.total_income)}</div>
                             {item.patient_paid_amount > 0 && (
                               <div style={{ color: '#0369a1' }}>-{formatMoney(item.patient_paid_amount)}</div>
+                            )}
+                            {(item.discount_amount || 0) > 0 && (
+                              <div style={{ color: '#b45309' }}>ส่วนลด -{formatMoney(item.discount_amount || 0)}</div>
                             )}
                           </td>
                           <td style={{ textAlign: 'right', fontWeight: 600 }}>

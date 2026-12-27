@@ -1,3 +1,4 @@
+import { bangkokDate, bangkokMonthRange } from '../utils/dateUtils';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { eclaimGlobalSyncState } from '../services/eclaimGlobalSyncState';
@@ -318,8 +319,8 @@ export const RepStmImportPage: React.FC = () => {
   const prevFiscalStartYearCE = currentFiscalStartYearCE - 1;
   const currentFiscalStart = `${currentFiscalStartYearCE}-10-01`;
   const prevFiscalStart = `${prevFiscalStartYearCE}-10-01`;
-  const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10);
-  const todayStr = today.toISOString().slice(0, 10);
+  const firstOfMonth = bangkokMonthRange(0, today).start;
+  const todayStr = bangkokDate(today);
   const [importSourceTab, setImportSourceTab] = useState<'eclaim' | 'manual'>('eclaim');
   const [eclaimOpen, setEclaimOpen] = useState(true);
   const [eclaimShowSettings, setEclaimShowSettings] = useState(false);

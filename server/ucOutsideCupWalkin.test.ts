@@ -1,3 +1,4 @@
+import { bangkokDate } from '../src/utils/dateUtils.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { evaluateWalkinVisitAudit, getWalkinConfirmationText, validateUcWalkinRange } from './ucOutsideCupWalkin.js';
@@ -8,7 +9,7 @@ test('UC WALKIN range starts from fiscal year 2568', () => {
 });
 
 test('UC WALKIN range clamps future endDate to today', () => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = bangkokDate();
   const result = validateUcWalkinRange('2024-10-01', '2099-12-31');
   assert.equal(result.startDate, '2024-10-01');
   assert.equal(result.endDate, today);

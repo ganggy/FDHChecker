@@ -1,3 +1,4 @@
+import { bangkokDateTime } from '../src/utils/dateUtils.js';
 import crypto from 'node:crypto';
 import type { FdhExportData, FdhRow } from './fdhExport.js';
 import type {
@@ -56,7 +57,7 @@ const num = (val: unknown, fallback = 0): number => {
  */
 const formatFdsDateTime = (dateVal: unknown, timeVal?: unknown): string => {
   const d = str(dateVal).replace(/[^0-9-]/g, '');
-  if (!d) return new Date().toISOString().slice(0, 19);
+  if (!d) return bangkokDateTime().replace(' ', 'T');
 
   let datePart = d;
   // If YYYYMMDD
@@ -91,7 +92,7 @@ export const buildFdsV3PayloadFrom16Files = (
   const hisSourceKey = str(config.hisSourceKey, '');
   const hisName = str(config.hisName, 'HOSxP');
   const hisVersion = str(config.hisVersion, '4.5.2');
-  const generatedDateTime = new Date().toISOString().slice(0, 19);
+  const generatedDateTime = bangkokDateTime().replace(' ', 'T');
   const transactionId = generateFdsV3TransactionId(hcode);
 
   const patMap = new Map<string, FdhRow>();

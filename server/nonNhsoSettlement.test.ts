@@ -24,6 +24,7 @@ import { RECEIVABLE_RIGHT_MAPPINGS } from './receivableMapping.js';
 import {
   buildSettlementJournal,
   classifyAgingBucket,
+  computeVisitNetDebt,
   executeNonNhsoSettlement,
   voidSettlementBatch,
   type ExecuteNonNhsoSettlementPayload,
@@ -175,6 +176,7 @@ function nonNhsoHarness(failItems = false) {
             patient_type: 'OPD',
             vn: 'DEMO-VN-1',
             an: null,
+            claimable_amount: 1200,
             paid_amount: 1200,
             settle_action: 'full',
           },
@@ -191,6 +193,7 @@ function nonNhsoHarness(failItems = false) {
             patient_type: 'IPD',
             vn: 'DEMO-VN-2',
             an: 'DEMO-AN-1',
+            claimable_amount: 10000,
             paid_amount: 9700,
             settle_action: 'writeoff_diff',
           },
@@ -211,6 +214,7 @@ function nonNhsoHarness(failItems = false) {
         insertedItemRows = values[0] as unknown[][];
         return [[]];
       }
+      if (sql.includes("status = 'LOCKED'")) return [[]];
       throw new Error(`unexpected repstm query: ${sql}`);
     },
     async beginTransaction() { trace.push('begin'); },
@@ -273,6 +277,12 @@ test('executeNonNhsoSettlement verifies HOSxP amounts, handles idempotent retrie
   // Idempotent retry
   const retry = await executeNonNhsoSettlement(samplePayload, 'FINANCE-USER', h.dependencies);
   assert.equal(retry.duplicate, true);
+  let synced = 0;
+  const failed = await executeNonNhsoSettlement(samplePayload, 'FINANCE-USER', { ...h.dependencies, syncSubledger: async () => { throw new Error('DEMO'); } });
+  assert.match(String(failed.warning), /ปรับยอดลูกหนี้รายตัวไม่สำเร็จ/);
+  const repaired = await executeNonNhsoSettlement(samplePayload, 'FINANCE-USER', { ...h.dependencies, syncSubledger: async () => { synced += 1; } });
+  assert.equal(repaired.warning, null);
+  assert.equal(synced, 1);
   assert.equal(h.trace.filter((t) => t === 'commit').length, 1);
 
   // Conflicting duplicate subset must throw
@@ -435,6 +445,7 @@ test('executeNonNhsoSettlement supports multi-installment partial payments and b
     patient_type: string;
     vn: string | null;
     an: string | null;
+    claimable_amount: number;
     paid_amount: number;
     settle_action: string;
   }> = [];
@@ -502,11 +513,13 @@ test('executeNonNhsoSettlement supports multi-installment partial payments and b
               patient_type: String(r[1]),
               vn: r[2] ? String(r[2]) : null,
               an: r[3] ? String(r[3]) : null,
+              claimable_amount: Number(r[13]),
               paid_amount: Number(r[14]),
               settle_action: String(r[16]),
             }));
             return [[]];
           }
+          if (sql.includes("status = 'LOCKED'")) return [[]];
           throw new Error(`unexpected sql: ${sql}`);
         },
         async beginTransaction() {},
@@ -543,6 +556,36 @@ test('executeNonNhsoSettlement supports multi-installment partial payments and b
   );
   assert.equal(inst1.total_received, 30000);
   assert.equal(inst1.total_diff, 0);
+
+  // Same day and reference: a repeated click returns the first voucher, a further installment is recorded
+  const sameDay = (claimable: number, paid: number) =>
+    executeNonNhsoSettlement(
+      {
+        fund_key: 'ACT_RVP',
+        reference_doc_no: 'RVP-INST-1',
+        transfer_date: '2026-12-10',
+        bank_account: 'DEMO-BANK',
+        items: [{ patient_type: 'OPD', vn: 'PARTIAL-VN-1', claimable_amount: claimable, paid_amount: paid, settle_action: 'partial' }],
+      },
+      'FINANCE-1',
+      deps
+    );
+  const repeated = await sameDay(50000, 30000);
+  assert.equal(repeated.duplicate, true);
+  assert.equal(repeated.settlement_no, inst1.settlement_no);
+  await assert.rejects(sameDay(50000, 5000), /ยอดตั้งหนี้ต้นทางเปลี่ยนแปลง/);
+  const further = await sameDay(20000, 5000);
+  assert.equal(further.duplicate, undefined);
+  assert.equal(further.total_received, 5000);
+  assert.notEqual(further.settlement_no, inst1.settlement_no);
+  settledItems.pop();
+
+  // A partial payment must leave something outstanding
+  await assert.rejects(sameDay(20000, 20000), /ยอดรับบางส่วนต้องน้อยกว่ายอดค้าง/);
+  await assert.rejects(sameDay(20000, 26000), /ยอดรับบางส่วนต้องน้อยกว่ายอดค้าง/);
+  assert.equal(settledItems.length, 1);
+  assert.equal((await sameDay(20000, 19999.99)).total_received, 19999.99);
+  settledItems.pop();
 
   // Installment 2: remaining 20,000 -> pay 18,000 writeoff_diff (-2,000)
   const inst2 = await executeNonNhsoSettlement(
@@ -596,7 +639,12 @@ test('executeNonNhsoSettlement supports multi-installment partial payments and b
 test('voidSettlementBatch marks batch as VOIDED and validates reason/state', async () => {
   const batches = new Map<number, { id: number; settlement_no: string; status: string; void_reason: string | null }>([
     [10, { id: 10, settlement_no: 'STL-202612-0010', status: 'ACTIVE', void_reason: null }],
+    [11, { id: 11, settlement_no: 'STL-202612-0011', status: 'ACTIVE', void_reason: null }],
+    [12, { id: 12, settlement_no: 'STL-202612-0012', status: 'ACTIVE', void_reason: null }],
   ]);
+  let lockedRows: unknown[] = [];
+  const reversals: unknown[][] = [];
+  const released: unknown[] = [];
 
   const deps = {
     ensureTables: async () => {},
@@ -617,6 +665,24 @@ test('voidSettlementBatch marks batch as VOIDED and validates reason/state', asy
             }
             return [{}];
           }
+          if (sql.includes('UPDATE receivable_payment_usage')) {
+            released.push(values[2]);
+            return [{}];
+          }
+          if (sql.includes('FROM receivable_settlement_item i')) {
+            return [[{ account_code: '1102050102.602', debit: 0, credit: 1000 }]];
+          }
+          if (sql.includes("p.status = 'LOCKED'")) return [lockedRows];
+          if (sql.includes("status = 'OPEN' AND period_ym > ?")) return [[{ period_ym: '2027-01' }]];
+          if (sql.includes('INSERT INTO ar_trial_balance_period')) return [{ insertId: 5 }];
+          if (sql.includes('SELECT 1 AS found')) return [[{ found: 1 }]];
+          if (sql.includes('FROM ar_trial_balance_period WHERE id')) {
+            return [[{ id: 5, period_ym: '2027-01', period_label: 'NEXT', start_date: '2027-01-01', end_date: '2027-01-31', status: 'OPEN' }]];
+          }
+          if (sql.includes('INSERT INTO ar_trial_balance_manual_entry')) {
+            reversals.push(values);
+            return [{}];
+          }
           throw new Error(`unexpected void sql: ${sql}`);
         },
         async beginTransaction() {},
@@ -633,7 +699,27 @@ test('voidSettlementBatch marks batch as VOIDED and validates reason/state', asy
   assert.equal(res.status, 'VOIDED');
   assert.equal(batches.get(10)?.status, 'VOIDED');
 
+  assert.equal(res.reversal, null);
+  assert.deepEqual(released, ['10'], 'the payment becomes usable again');
+  assert.equal(reversals.length, 0);
+
   await assert.rejects(voidSettlementBatch(10, 'ซ้ำ', 'ADMIN', deps), /ถูกยกเลิกไปแล้ว/);
+
+  // Counted in a locked month: the locked total stays and the debt returns in the open month
+  lockedRows = [{ period_ym: '2026-12', period_label: 'LOCKED-MONTH', counted: 1 }];
+  const late = await voidSettlementBatch(11, 'ยกเลิกหลังปิดงวด', 'ADMIN', deps);
+  assert.equal(late.reversal?.reversal_period_ym, '2027-01');
+  assert.equal(reversals.length, 1);
+  assert.deepEqual(reversals[0].slice(0, 4), [5, '1102050102.602', 'MANUAL_DEBIT', 1000]);
+  assert.equal(reversals[0][6], 'REV:STL-202612-0011');
+
+  // Recorded after the lock, so never part of the locked total: nothing to reverse
+  lockedRows = [{ period_ym: '2026-12', period_label: 'LOCKED-MONTH', counted: 0 }];
+  const unsynced = await voidSettlementBatch(12, 'บันทึกหลังล็อก', 'ADMIN', { ...deps, syncSubledger: async () => { throw new Error('DEMO'); } });
+  assert.equal(unsynced.reversal, null);
+  assert.equal(unsynced.status, 'VOIDED');
+  assert.match(String(unsynced.warning), /STL-202612-0012 มีผลแล้ว/);
+  assert.equal(reversals.length, 1);
 });
 
 test('classifyAgingBucket and extractRemittanceRowsFromMatrix handle report headers and footer totals', () => {
@@ -1138,4 +1224,44 @@ test('listRvpClaimRequests enriches records with visit attachment counts and doc
   assert.deepEqual(list[0].doc_types, ['ID_CARD', 'RVP_POLICY']);
   assert.equal(list[1].doc_count, 0);
   assert.deepEqual(list[1].doc_types, []);
+});
+
+test('executeNonNhsoSettlement deducts discount_money from the debt, as monthly posting does', async () => {
+  assert.equal(computeVisitNetDebt({ income: 1000, rcpt_money: 0, discount_money: 0 }), 1000);
+  assert.equal(computeVisitNetDebt({ income: '1000.00', rcpt_money: '250.50', discount_money: '100.25' }), 649.25);
+  assert.equal(computeVisitNetDebt({ income: 1000, discount_money: 1000 }), 0);
+  assert.equal(computeVisitNetDebt({ income: 1000, rcpt_money: 600, discount_money: 600 }), 0);
+
+  const discounted = () => {
+    const h = nonNhsoHarness();
+    const getHosxpConnection = async () =>
+      ({
+        async query(sql: string) {
+          assert.ok(sql.includes('discount_money'), 'source query must read discount_money');
+          const visit = { hn: 'DEMO-HN', cid: null, patient_name: 'DEMO', service_date: '2026-12-10', pttype: '36', pttype_name: 'DEMO' };
+          return sql.includes('FROM ovst o')
+            ? [[{ ...visit, vn: 'DEMO-VN-1', income: 1500, rcpt_money: 300, discount_money: 100 }]]
+            : [[{ ...visit, an: 'DEMO-AN-1', vn: 'DEMO-VN-2', income: 10000, rcpt_money: 0, discount_money: 500 }]];
+        },
+        release() {},
+      }) as unknown as PoolConnection;
+    return { h, dependencies: { ...h.dependencies, getHosxpConnection } };
+  };
+  const items = [
+    { ...samplePayload.items[0], claimable_amount: 1100, paid_amount: 1100, settle_action: 'full' as const },
+    { ...samplePayload.items[1], claimable_amount: 9500, paid_amount: 9500, settle_action: 'full' as const },
+  ];
+
+  const ok = discounted();
+  const res = await executeNonNhsoSettlement({ ...samplePayload, items }, 'FINANCE-USER', ok.dependencies);
+  assert.equal(res.total_claimable, 10600);
+  assert.equal(res.total_diff, 0);
+
+  // The gross amount (before discount) is no longer accepted
+  const gross = discounted();
+  await assert.rejects(
+    executeNonNhsoSettlement({ ...samplePayload, items: [{ ...items[0], claimable_amount: 1200 }, items[1]] }, 'FINANCE-USER', gross.dependencies),
+    /ยอดตั้งหนี้ต้นทางเปลี่ยนแปลง/
+  );
+  assert.equal(gross.h.saved(), 0);
 });

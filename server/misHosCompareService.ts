@@ -1,3 +1,4 @@
+import { bangkokDateTime } from '../src/utils/dateUtils.js';
 import { getRepstmConnection, getUTFConnection } from './db/connection.js';
 import { ensureMisHosCacheSchema, ensureRepstmTables } from './db/schema.js';
 import { readHospitalIdentity } from './siteProfile.js';
@@ -330,7 +331,7 @@ async function fetchMisWithCache<T>(
       );
       return {
         payload: fresh,
-        fetchedAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        fetchedAt: bangkokDateTime(),
         fromCache: false,
         stale: false,
       };

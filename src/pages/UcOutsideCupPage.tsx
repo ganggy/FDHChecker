@@ -1,3 +1,4 @@
+import { bangkokDate } from '../utils/dateUtils';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   batchFixUcOutsideCupClinicalIssues,
@@ -27,7 +28,7 @@ const currentFiscalYear = () => {
   const today = new Date();
   return today.getFullYear() + 543 + (today.getMonth() >= 9 ? 1 : 0);
 };
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => bangkokDate();
 const fiscalDates = (year: number) => {
   const startDate = `${year - 544}-10-01`;
   const fyEnd = `${year - 543}-09-30`;

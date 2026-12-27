@@ -154,8 +154,8 @@ receivableAdjustmentRouter.post('/memos/:id/cancel', async (req, res) => {
     if (!Number.isSafeInteger(id) || id <= 0) {
       return res.status(400).json({ success: false, error: 'รหัสหนังสือไม่ถูกต้อง' });
     }
-    await cancelAdjustmentMemo(id);
-    return res.json({ success: true });
+    const data = await cancelAdjustmentMemo(id, String(req.body?.reason || ''), actor);
+    return res.json({ success: true, data });
   } catch (error) {
     return res.status(400).json({
       success: false,

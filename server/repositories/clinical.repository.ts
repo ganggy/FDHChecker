@@ -1,3 +1,4 @@
+import { bangkokDate, sqlDateText } from '../../src/utils/dateUtils.js';
 import mysql from 'mysql2/promise';
 import { pool, getUTFConnection, getRepstmConnection } from '../db/connection.js';
 import { ensureRepstmTables, ensureFdhClaimStatusSchema } from '../db/schema.js';
@@ -3335,7 +3336,7 @@ export const getKidneyMonitorDetailed = async (startDate: string, endDate: strin
         patientName: row.patientName,
         insuranceType,
         hipdata_code: row.hipdata_code,
-        serviceDate: row.serviceDate || new Date().toISOString().split('T')[0],
+        serviceDate: row.serviceDate || bangkokDate(),
         hasDialysisDiagnosis: Number(row.hasDialysisDiagnosis) === 1,
         hasDialysisService: Number(row.hasDialysisService) === 1,
         hasDialysisEvidence: isDialysisMonitorVisit(row),
@@ -4277,7 +4278,7 @@ export const restorePalliativeMorphineVisit = async (
     }
 
     const restoredResults: string[] = [];
-    const vstdateStr = visit.vstdate ? new Date(visit.vstdate).toISOString().slice(0, 10) : '';
+    const vstdateStr = sqlDateText(visit.vstdate);
     const vsttimeStr = visit.vsttime ? String(visit.vsttime).slice(0, 8) : '09:00:00';
 
     for (const d of diagsToRestore) {

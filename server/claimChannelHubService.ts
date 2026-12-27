@@ -7,6 +7,7 @@
  * 3. Monthly comparison series + MoM delta engine for KPI sparklines, combo chart, and monthly ledger
  */
 
+import { bangkokDate } from '../src/utils/dateUtils.js';
 import { ensureRepstmTables } from './db/schema.js';
 import { getRepstmConnection, getUTFConnection } from './db/connection.js';
 import { readHospitalIdentity } from './siteProfile.js';
@@ -1054,7 +1055,7 @@ export async function getClaimMonthlyComparison(params: {
   preset?: MonthlyPreset;
 }) {
   const now = new Date();
-  const todayIso = now.toISOString().slice(0, 10);
+  const todayIso = bangkokDate(now);
   const currentMonthKey = todayIso.slice(0, 7);
   const currentFy = getCurrentThaiFiscalYear(now);
   const fiscalYear = Number.isInteger(Number(params.fiscalYear)) && Number(params.fiscalYear) > 2500

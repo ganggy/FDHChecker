@@ -1,4 +1,5 @@
 import type { SubmissionLogRow, SubmissionReservation } from '../fdhSubmissionGuard.js';
+import { bangkokDate } from '../../src/utils/dateUtils.js';
 import crypto from 'crypto';
 import { isLgoRight, isOfcLgoRight, NHSO_CLOSE_ELIGIBLE_HIPDATA_CODES } from '../../src/utils/ofcApproveCode.js';
 import {
@@ -1082,7 +1083,7 @@ const buildDmhtAdpExistsSql = (visitAlias: string, adpCode: string) => `
 `;
 
 export const getMophDmhtCandidates = async (params: MophDmhtQueryParams): Promise<Record<string, unknown>[]> => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = bangkokDate();
   const startDate = String(params.startDate || today).slice(0, 10);
   const endDate = String(params.endDate || startDate).slice(0, 10);
   const diag = String(params.diag || 'ALL').toUpperCase();
@@ -1341,7 +1342,7 @@ const mophVaccineTypeSql = (codeExpression: string) => `
 `;
 
 export const getMophVaccineCandidates = async (params: MophVaccineQueryParams): Promise<Record<string, unknown>[]> => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = bangkokDate();
   const startDate = String(params.startDate || today).slice(0, 10);
   const endDate = String(params.endDate || startDate).slice(0, 10);
   const limit = params.limit != null && Number(params.limit) > 0 ? Math.trunc(Number(params.limit)) : null;
@@ -1706,7 +1707,7 @@ export const getMophClaimDashboardSummary = async (options: {
   startDate?: string;
   endDate?: string;
 }) => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = bangkokDate();
   const startDate = String(options.startDate || today).slice(0, 10);
   const endDate = String(options.endDate || startDate).slice(0, 10);
   const connection = await getUTFConnection();

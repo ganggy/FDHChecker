@@ -3,6 +3,8 @@ import { getRepstmConnection, getUTFConnection } from './db/connection.js';
 import { ensureRepstmTables } from './db/schema.js';
 import { RECEIVABLE_RIGHT_MAPPINGS } from './receivableMapping.js';
 import { getHospitalInfo, resolveDebtorForPttype } from './receivableReportService.js';
+import { assertDateNotInLockedPeriod, withLedgerWriteLock } from './arPeriodLock.js';
+import { postLockedPeriodReversal, type LockedPeriodReversal } from './arTrialBalanceService.js';
 
 export type PatientScope = 'ALL' | 'OPD' | 'IPD';
 
@@ -977,8 +979,8 @@ export async function createAdjustmentMemo(
   const { accountSummary, totals } = buildAccountSummaryFromChangeItems(valid.items);
 
   await ensureRepstmTables();
-  const connection = await getRepstmConnection();
-  try {
+  return withLedgerWriteLock(async (connection) => {
+    await assertDateNotInLockedPeriod(connection, valid.memo_date, 'วันที่หนังสือ');
     const ym = valid.memo_date.slice(0, 7).replace('-', '');
     const prefix = `ADJ-${ym}-`;
     const [lastRows] = await connection.query<any[]>(
@@ -1036,9 +1038,7 @@ export async function createAdjustmentMemo(
       [Number(insertRes.insertId)]
     );
     return mapMemoRow(rows[0]);
-  } finally {
-    connection.release();
-  }
+  });
 }
 
 export async function listAdjustmentMemos(limit = 50): Promise<AdjustmentMemoRecord[]> {
@@ -1075,17 +1075,55 @@ export async function getAdjustmentMemoDetail(memoId: number) {
   }
 }
 
-export async function cancelAdjustmentMemo(memoId: number): Promise<void> {
-  await ensureRepstmTables();
-  const connection = await getRepstmConnection();
-  try {
-    await connection.query(
-      `UPDATE receivable_adjustment_memo SET status = 'CANCELLED' WHERE id = ?`,
-      [memoId]
-    );
-  } finally {
-    connection.release();
+export async function cancelAdjustmentMemo(
+  memoId: number,
+  reason: string,
+  actor: string
+): Promise<{ memo_no: string; reversal: LockedPeriodReversal | null }> {
+  const cleanReason = String(reason || '').trim();
+  if (cleanReason.length < 3 || cleanReason.length > 255) {
+    throw new Error('กรุณาระบุเหตุผลการยกเลิกหนังสือ (3–255 ตัวอักษร)');
   }
+  await ensureRepstmTables();
+  return withLedgerWriteLock(async (connection) => {
+    await connection.beginTransaction();
+    try {
+      const [rows] = await connection.query<any[]>(
+        `SELECT * FROM receivable_adjustment_memo WHERE id = ? FOR UPDATE`,
+        [memoId]
+      );
+      if (!rows?.[0]) throw new Error('ไม่พบหนังสือขอเปลี่ยนแปลงลูกหนี้สิทธิ์ที่ระบุ');
+      const memo = mapMemoRow(rows[0]);
+      if (memo.status === 'CANCELLED') throw new Error(`หนังสือ ${memo.memo_no} ถูกยกเลิกไปแล้ว`);
+
+      const reversal = await postLockedPeriodReversal(
+        connection,
+        {
+          kind: 'MEMO',
+          id: memoId,
+          docNo: memo.memo_no,
+          reason: cleanReason,
+          posted: memo.summary_by_account.map((acc) => ({
+            account_code: String(acc.debtor_code || ''),
+            debit: roundMoney(acc.increase_amount),
+            credit: roundMoney(acc.decrease_amount),
+          })),
+        },
+        actor
+      );
+      await connection.query(
+        `UPDATE receivable_adjustment_memo
+         SET status = 'CANCELLED', cancelled_by = ?, cancelled_at = NOW(), cancel_reason = ?
+         WHERE id = ?`,
+        [String(actor || 'system').slice(0, 64), cleanReason, memoId]
+      );
+      await connection.commit();
+      return { memo_no: memo.memo_no, reversal };
+    } catch (err) {
+      await connection.rollback();
+      throw err;
+    }
+  });
 }
 
 export async function getAdjustmentMeta() {

@@ -7,25 +7,29 @@ const request = { payer_type: 'NHSO', statement_no: 'DEMO-STM', transfer_date: '
   items: [{ statement_record_id: 1, patient_type: 'OPD', claimable_amount: 100, paid_amount: 80, diff_amount: -20, settle_action: 'writeoff_diff' }], created_by: 'FORGED' } satisfies ExecuteSettlementPayload;
 const fixture = { items: [{ id: 1, statement_no: 'DEMO-STM', patient_type: 'OPD', hn: 'DEMO-H', vn: 'DEMO-V', an: null,
   claimable_amount: 100, paid_amount: 80, diff_amount: -20, payment_known: true, settle_action: 'writeoff_diff' }] } as SettlementCandidateResult;
-function settlementHarness(failItems = false) {
+function settlementHarness(failItems = false, lockedPeriods: () => unknown[] = () => []) {
+  const usage: unknown[][] = [];
+  const inserted: { batch: unknown[]; items: unknown[][] } = { batch: [], items: [] };
   const trace: string[] = []; let actor = ''; let next = 0; let staged = 0; let saved = 0;
   let lock: Promise<void> = Promise.resolve();
   const createConnection = () => { let releaseLock: (() => void) | undefined; return {
     async query(sql: string, values: unknown[] = []) {
       if (sql.includes('GET_LOCK')) { const previous = lock; lock = new Promise<void>(resolve => { releaseLock = resolve; }); await previous; return [[{ acquired: 1 }]]; }
       if (sql.includes('RELEASE_LOCK')) { releaseLock?.(); return [[{}]]; }
-      if (sql.includes('FOR UPDATE')) return [[{ id: 1 }]];
+      if (sql.includes('FOR UPDATE')) return [[{ id: 1, data_type: 'STM', record_uid: 'STM:DEMO-T1', tran_id: 'DEMO-T1' }]];
+      if (sql.includes('INSERT INTO receivable_payment_usage')) { usage.push(...(values[0] as unknown[][])); return [{}]; }
       if (sql.includes('SELECT b.id AS batch_id')) return [saved ? [{ batch_id: saved, settlement_no: 'STL-202609-0001', transfer_date: '2026-09-30', payer_type: 'NHSO', bank_account: 'DEMO-BANK', statement_record_id: 1, total_claimable: 100, total_received: 80, total_diff: -20 }] : []];
       if (sql.includes('SELECT statement_record_id')) return [[{ statement_record_id: 1 }]];
       if (sql.includes('MAX(CAST')) return [[{ last_no: saved ? 1 : 0 }]];
-      if (sql.includes('INSERT INTO receivable_settlement_batch')) { staged = ++next; actor = String(values[11]); return [{ insertId: staged }]; }
-      if (sql.includes('INSERT INTO receivable_settlement_item')) { if (failItems) throw new Error('synthetic item failure'); return [[]]; }
+      if (sql.includes('INSERT INTO receivable_settlement_batch')) { staged = ++next; actor = String(values[11]); inserted.batch = values; return [{ insertId: staged }]; }
+      if (sql.includes('INSERT INTO receivable_settlement_item')) { if (failItems) throw new Error('synthetic item failure'); inserted.items = values[0] as unknown[][]; return [[]]; }
+      if (sql.includes("status = 'LOCKED'")) return [lockedPeriods()];
       throw new Error('unexpected fixture query');
     },
     async beginTransaction() { trace.push('begin'); }, async commit() { saved = staged; trace.push('commit'); },
     async rollback() { staged = 0; trace.push('rollback'); }, release() { trace.push('release'); },
   } as unknown as PoolConnection; };
-  return { dependencies: { getConnection: async () => createConnection(), ensureTables: async () => {}, getCandidates: async () => fixture }, trace, actor: () => actor, saved: () => saved };
+  return { dependencies: { getConnection: async () => createConnection(), ensureTables: async () => {}, getCandidates: async () => fixture }, trace, actor: () => actor, saved: () => saved, usage, inserted };
 }
 test('settlement uses source values and session actor, commits once and treats a retry as duplicate', async () => {
   const h = settlementHarness();
@@ -33,6 +37,48 @@ test('settlement uses source values and session actor, commits once and treats a
   assert.equal(result.total_received, 80); assert.equal(h.actor(), 'SESSION-ACTOR');
   assert.equal((await executeSettlement(request, 'SESSION-ACTOR', h.dependencies)).duplicate, true);
   assert.equal(h.trace.filter(value => value === 'commit').length, 1);
+  assert.deepEqual(h.usage.map(row => row.slice(0, 6)), [['STM:DEMO-T1', 'STM', 'STM:DEMO-T1', 80, 'SETTLEMENT', '1']]);
+});
+test('partial settlement keeps the unpaid part as debt and refuses amounts that leave nothing outstanding', async () => {
+  const h = settlementHarness();
+  const partial = { ...request, items: [{ ...request.items[0], settle_action: 'partial' }] };
+  const result = await executeSettlement(partial, 'SESSION-ACTOR', h.dependencies);
+  assert.equal(result.total_diff, 0);
+  assert.deepEqual(h.inserted.batch.slice(5, 10), [100, 80, 0, 0, 0], 'claimable, received, diff, disallowance, overpay');
+  assert.deepEqual(h.inserted.items[0].slice(13, 17), [100, 80, 0, 'partial']);
+  for (const paid of [100, 130]) {
+    const over = settlementHarness();
+    const candidates = { ...fixture, items: [{ ...fixture.items[0], paid_amount: paid, diff_amount: paid - 100 }] };
+    const items = [{ ...request.items[0], paid_amount: paid, diff_amount: paid - 100, settle_action: 'partial' }];
+    await assert.rejects(executeSettlement({ ...request, items }, 'SESSION-ACTOR', { ...over.dependencies, getCandidates: async () => candidates }), /ยอดรับบางส่วนต้องน้อยกว่ายอดค้าง/);
+    assert.equal(over.saved(), 0); assert.equal(over.usage.length, 0);
+  }
+});
+test('a failed subledger update is reported without patient data and a retry updates it again', async (t) => {
+  const h = settlementHarness();
+  const logged: string[] = [];
+  t.mock.method(console, 'error', (...args: unknown[]) => { logged.push(args.join(' ')); });
+  let failing = true; let synced = 0;
+  const dependencies = { ...h.dependencies, syncSubledger: async () => {
+    if (failing) throw Object.assign(new Error('DEMO-PATIENT-DETAIL'), { code: 'ER_LOCK_WAIT_TIMEOUT' });
+    synced += 1;
+  } };
+  const first = await executeSettlement(request, 'SESSION-ACTOR', dependencies);
+  assert.equal(first.success, true); assert.equal(h.saved(), 1);
+  assert.match(String(first.warning), /STL-202609-0001 มีผลแล้ว แต่ปรับยอดลูกหนี้รายตัวไม่สำเร็จ/);
+  assert.equal(logged.length, 1); assert.match(logged[0], /ER_LOCK_WAIT_TIMEOUT/); assert.doesNotMatch(logged[0] + first.warning, /DEMO-PATIENT/);
+  const second = await executeSettlement(request, 'SESSION-ACTOR', dependencies);
+  assert.equal(second.duplicate, true); assert.match(String(second.warning), /ไม่สำเร็จ/);
+  failing = false;
+  const third = await executeSettlement(request, 'SESSION-ACTOR', dependencies);
+  assert.equal(third.duplicate, true); assert.equal(third.warning, null); assert.equal(synced, 1);
+  assert.equal(h.trace.filter(value => value === 'commit').length, 1);
+});
+test('settlement refuses a payment that another route has already used', async () => {
+  const h = settlementHarness();
+  const used = { ...fixture, items: [{ ...fixture.items[0], already_settled: true, settled_no: 'AM-DEMO' }] };
+  await assert.rejects(executeSettlement(request, 'SESSION-ACTOR', { ...h.dependencies, getCandidates: async () => used }), /ใช้ตัดหนี้ไปแล้ว: AM-DEMO/);
+  assert.equal(h.saved(), 0); assert.equal(h.usage.length, 0);
 });
 test('failed item insert rolls back the batch and stale client amounts cannot be saved', async () => {
   const h = settlementHarness(true);
@@ -41,6 +87,16 @@ test('failed item insert rolls back the batch and stale client amounts cannot be
   const stale = settlementHarness();
   await assert.rejects(executeSettlement({ ...request, items: [{ ...request.items[0], paid_amount: 999 }] }, 'SESSION-ACTOR', stale.dependencies), /ยอดต้นทางเปลี่ยนแปลง/);
   assert.equal(stale.saved(), 0);
+});
+test('settlement refuses a transfer date in a locked period but still answers a retry', async () => {
+  let locked: unknown[] = [{ period_label: 'DEMO' }];
+  const h = settlementHarness(false, () => locked);
+  await assert.rejects(executeSettlement(request, 'SESSION-ACTOR', h.dependencies), /ล็อกส่งบัญชีแล้ว/);
+  assert.equal(h.saved(), 0);
+  locked = [];
+  await executeSettlement(request, 'SESSION-ACTOR', h.dependencies);
+  locked = [{ period_label: 'DEMO' }];
+  assert.equal((await executeSettlement(request, 'SESSION-ACTOR', h.dependencies)).duplicate, true);
 });
 test('settlement rejects duplicate source IDs and unknown payments before insertion', async () => {
   const h = settlementHarness();

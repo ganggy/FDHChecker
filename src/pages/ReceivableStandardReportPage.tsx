@@ -1,3 +1,4 @@
+import { bangkokDate } from '../utils/dateUtils';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import './ReceivableStandardReportPage.css';
@@ -58,7 +59,7 @@ export const ReceivableStandardReportPage: React.FC = () => {
   const curMonth = now.getMonth() + 1;
   const curYear = now.getFullYear();
   const defaultStartDate = `${curYear}-${String(curMonth).padStart(2, '0')}-01`;
-  const defaultEndDate = now.toISOString().slice(0, 10);
+  const defaultEndDate = bangkokDate(now);
 
   const [reportType, setReportType] = useState<ReportType>('1');
   const [startDate, setStartDate] = useState(defaultStartDate);
@@ -133,7 +134,7 @@ export const ReceivableStandardReportPage: React.FC = () => {
 
   // Preset Handlers
   const applyPreset = (type: 'today' | 'thisMonth' | 'lastMonth' | 'fy2568' | 'fy2569') => {
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = bangkokDate();
     if (type === 'today') {
       setStartDate(todayStr);
       setEndDate(todayStr);

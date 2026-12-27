@@ -1,4 +1,5 @@
 import { postFdhSubmission } from '../services/fdhSubmission';
+import { bangkokDate } from '../utils/dateUtils';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
@@ -567,7 +568,7 @@ export const EclaimCCodeUuc2Page: React.FC = () => {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `FDH_UUC2_${patientType}_${new Date().toISOString().slice(0, 10)}.zip`;
+        a.download = `FDH_UUC2_${patientType}_${bangkokDate()}.zip`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -620,7 +621,7 @@ export const EclaimCCodeUuc2Page: React.FC = () => {
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.json_to_sheet(sheetRows);
     XLSX.utils.book_append_sheet(wb, ws, 'รายการติดC_UUC2');
-    XLSX.writeFile(wb, `eclaim_ccode_uuc2_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `eclaim_ccode_uuc2_${bangkokDate()}.xlsx`);
   };
 
   return (

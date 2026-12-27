@@ -1,3 +1,4 @@
+import { bangkokDate, bangkokMonthRange } from '../utils/dateUtils';
 import { useMemo, useState } from 'react';
 import './HospitalReportHubPage.css';
 
@@ -65,8 +66,6 @@ type ReportOutput = {
   attachment?: { filename: string; mimeType: string; base64: string; size: number };
 };
 
-const isoDate = (date: Date) => date.toISOString().slice(0, 10);
-const monthStart = () => `${isoDate(new Date()).slice(0, 7)}-01`;
 
 const downloadAttachment = (attachment: NonNullable<ReportOutput['attachment']>) => {
   const binary = window.atob(attachment.base64);
@@ -85,8 +84,8 @@ export function HospitalReportHubPage() {
   const [selectedId, setSelectedId] = useState('discharge-summary');
   const [identifier, setIdentifier] = useState('');
   const [identifierType, setIdentifierType] = useState<'hn' | 'vn' | 'an'>('an');
-  const [dateStart, setDateStart] = useState(monthStart());
-  const [dateEnd, setDateEnd] = useState(isoDate(new Date()));
+  const [dateStart, setDateStart] = useState(bangkokMonthRange().start);
+  const [dateEnd, setDateEnd] = useState(bangkokDate());
   const [format, setFormat] = useState<'docx' | 'xlsx' | 'csv' | 'json'>('docx');
   const [instructions, setInstructions] = useState('');
   const [useAi, setUseAi] = useState(true);

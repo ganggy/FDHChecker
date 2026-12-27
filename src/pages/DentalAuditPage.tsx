@@ -1,3 +1,4 @@
+import { bangkokDate, bangkokMonthRange } from '../utils/dateUtils';
 import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { navigateFromDashboard } from '../utils/navigationState';
@@ -107,7 +108,7 @@ const SCHEME_OPTIONS: Array<{ id: DentalScheme; label: string; color: string }> 
 ];
 
 export function DentalAuditPage() {
-  const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const today = useMemo(() => bangkokDate(), []);
   const currentMonthStart = useMemo(() => today.slice(0, 8) + '01', [today]);
 
   const [startDate, setStartDate] = useState(currentMonthStart);
@@ -186,7 +187,6 @@ export function DentalAuditPage() {
   };
 
   const handleQuickPreset = (preset: 'today' | 'this_month' | 'last_month' | 'fy2568') => {
-    const now = new Date();
     if (preset === 'today') {
       setStartDate(today);
       setEndDate(today);
@@ -194,10 +194,9 @@ export function DentalAuditPage() {
       setStartDate(currentMonthStart);
       setEndDate(today);
     } else if (preset === 'last_month') {
-      const prevMonthLastDay = new Date(now.getFullYear(), now.getMonth(), 0);
-      const prevMonthFirstDay = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      setStartDate(prevMonthFirstDay.toISOString().slice(0, 10));
-      setEndDate(prevMonthLastDay.toISOString().slice(0, 10));
+      const previousMonth = bangkokMonthRange(-1);
+      setStartDate(previousMonth.start);
+      setEndDate(previousMonth.end);
     } else if (preset === 'fy2568') {
       setStartDate('2024-10-01');
       setEndDate(today);

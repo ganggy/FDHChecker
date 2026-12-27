@@ -2057,6 +2057,7 @@ export interface NonNhsoCandidateItem {
   revenue_code: string;
   total_income: number;
   patient_paid_amount: number;
+  discount_amount?: number;
   claimable_amount: number;
   mapping_known: boolean;
   already_settled: boolean;

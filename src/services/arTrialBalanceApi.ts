@@ -243,6 +243,8 @@ export interface AutoMatchSummary {
   total_paid_matched: number;
   total_over_amount: number;
   total_under_amount: number;
+  awaiting_payment_count?: number;
+  used_payment_count?: number;
   proposals: AutoMatchProposal[];
 }
 
@@ -546,6 +548,7 @@ export const arTrialBalanceApi = {
         ref_no?: string;
         transfer_date?: string;
         source?: 'STM' | 'REP';
+        source_id: number;
       }>;
       closeUnderAsAdjustment?: boolean;
     }

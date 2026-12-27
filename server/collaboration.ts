@@ -1,3 +1,4 @@
+import { bangkokDate } from '../src/utils/dateUtils.js';
 import { getRepstmConnection } from './db.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -174,7 +175,7 @@ export const createCollaborationAttachment = async (
   const mimeType = validateChatAttachment(buffer, mimeTypeValue);
   const originalName = safeOriginalFilename(originalNameValue);
   const extension = path.extname(originalName).replace(/[^.A-Za-z0-9]/g, '').slice(0, 12).toLowerCase();
-  const storageName = `${new Date().toISOString().slice(0, 10)}-${randomUUID()}${extension}`;
+  const storageName = `${bangkokDate()}-${randomUUID()}${extension}`;
   await fs.mkdir(CHAT_UPLOAD_DIR, { recursive: true, mode: 0o750 });
   const storagePath = path.join(CHAT_UPLOAD_DIR, storageName);
   const connection = await getRepstmConnection();
@@ -453,7 +454,7 @@ export const publishOverviewBotMessage = async () => {
     const roomId = toNumber(Array.isArray(roomRows) ? (roomRows[0] as Record<string, unknown> | undefined)?.id : 0);
     if (!roomId) throw new Error('ไม่พบห้องกลาง');
     const signature = `${overview.summary.total}:${overview.summary.needs_fix}:${overview.summary.urgent}:${overview.summary.completed}`;
-    const eventKey = `overview:${new Date().toISOString().slice(0, 10)}:${signature}`;
+    const eventKey = `overview:${bangkokDate()}:${signature}`;
     const body = overview.summary.needs_fix > 0
       ? `สรุปการตรวจสอบเบื้องต้น: มี ${overview.summary.needs_fix.toLocaleString('th-TH')} รายการที่ต้องตรวจแก้ไข โดยเป็นเรื่องเร่งด่วน ${overview.summary.urgent.toLocaleString('th-TH')} รายการ`
       : 'สรุปการตรวจสอบเบื้องต้น: ขณะนี้ไม่พบรายการค้างที่ต้องแก้ไข';

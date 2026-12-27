@@ -24,6 +24,8 @@ export interface AutoMatchSubledgerInput {
 export interface PaymentMatchCandidate {
   source: PaymentMatchSource;
   source_id: number;
+  /** รหัสเงินก้อนเดียวกันข้ามเอกสาร STM/INV/REP เพื่อไม่เสนอเงินก้อนเดียวให้ลูกหนี้สองรายการ */
+  payment_key?: string;
   ref_no: string;
   hn: string | null;
   an: string | null;
@@ -71,10 +73,43 @@ export interface AutoMatchSummary {
   total_paid_matched: number;
   total_over_amount: number;
   total_under_amount: number;
+  /** รายการค้างรับที่พบเอกสารแต่ยอดจ่ายว่างหรือเป็นศูนย์ จึงไม่เสนอตัด */
+  awaiting_payment_count?: number;
+  /** รายการค้างรับที่พบเฉพาะเงินซึ่งใช้ตัดหนี้ไปแล้ว จึงไม่เสนอตัด */
+  used_payment_count?: number;
   proposals: AutoMatchProposal[];
 }
 
 const roundMoney = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/**
+ * ยอดจ่ายที่ทราบจริงของแถว STM/INV: ว่างคือยังไม่ทราบ และศูนย์คือไม่ได้จ่าย
+ * ห้ามใช้ยอดเรียกเก็บ (amount) แทน
+ */
+export const resolveStatementPaidAmount = (row: { paid_amount?: unknown }): number | null =>
+  row.paid_amount === null || row.paid_amount === undefined || row.paid_amount === ''
+    ? null
+    : roundMoney(Number(row.paid_amount) || 0);
+
+/** ยอดชดเชยของแถว REP: ใช้ยอด สปสช. แทนเฉพาะเมื่อไม่มีชดเชยสุทธิ (กติกาเดียวกับตอนนำเข้า) */
+export const resolveRepPaidAmount = (row: { compensated?: unknown; nhso?: unknown }): number | null =>
+  resolveStatementPaidAmount({ paid_amount: row.compensated ?? row.nhso });
+
+/** นับรายการค้างรับที่พบเอกสารตรงกัน แต่เอกสารไม่มียอดจ่าย (ว่างหรือศูนย์) ให้เจ้าหน้าที่ตรวจเอง */
+export const countItemsAwaitingPayment = (
+  items: AutoMatchSubledgerInput[],
+  proposals: AutoMatchProposal[],
+  unpaidCandidates: PaymentMatchCandidate[],
+  options?: { maxDateDiffDays?: number }
+): number => {
+  const proposed = new Set(proposals.map((p) => p.subledger_id));
+  return matchSubledgerWithPayments(
+    items.filter((i) => !proposed.has(i.id)),
+    // ใส่ยอดสมมติเพื่อใช้เฉพาะเงื่อนไขการจับคู่ ไม่นำยอดไปใช้
+    unpaidCandidates.map((c) => ({ ...c, paid_amount: 1 })),
+    options
+  ).matched_count;
+};
 
 export const normalizeHnKey = (hn: string | null | undefined): string => {
   const s = String(hn || '').trim().replace(/\s+/g, '');
@@ -213,7 +248,7 @@ export function matchSubledgerWithPayments(
   const proposals: AutoMatchProposal[] = [];
 
   for (const pair of allPairs) {
-    const cKey = `${pair.cand.source}:${pair.cand.source_id}`;
+    const cKey = pair.cand.payment_key || `${pair.cand.source}:${pair.cand.source_id}`;
     if (usedItems.has(pair.item.id) || usedCandidates.has(cKey)) continue;
     usedItems.add(pair.item.id);
     usedCandidates.add(cKey);

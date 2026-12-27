@@ -17,7 +17,19 @@ import {
   type RvpBenefitType,
   type RvpClaimStatus,
 } from './rvpClaimRequestService.js';
-import { syncSubledgerSettlements } from './arTrialBalanceService.js';
+import {
+  SETTLEMENT_DEBTOR_CREDIT_SQL,
+  postLockedPeriodReversal,
+  syncSubledgerSettlements,
+} from './arTrialBalanceService.js';
+import { assertDateNotInLockedPeriod } from './arPeriodLock.js';
+import {
+  findUsedPayments,
+  recordPaymentUsage,
+  releasePaymentUsage,
+  resolvePaymentKey,
+  type PaymentIdentity,
+} from './paymentUsage.js';
 import { normalizeHnKey, normalizeIdentifier } from './arSubledgerAutoMatch.js';
 import type { PoolConnection } from 'mysql2/promise';
 
@@ -142,6 +154,35 @@ const BAD_DEBT_ACCOUNT = { code: '5104010101.101', name: 'ค่าเผื่�
 const OVERPAY_ACCOUNT = { code: '4301020105.101', name: 'รายได้ค่ารักษาพยาบาลสูงกว่าเกณฑ์/เงินชดเชยเพิ่ม' };
 
 /** สร้างรายการบัญชีชุดเดียวกันทั้งหน้าพรีวิวและตอนบันทึก โดยเครดิตลูกหนี้แยกตามรหัสบัญชีจาก mapping สิทธิ์ */
+type SubledgerSync = (connection: PoolConnection) => Promise<void>;
+const syncAllSubledger: SubledgerSync = (connection) => syncSubledgerSettlements(connection, '2099-12-31');
+
+/** ใบสำคัญบันทึกไปแล้วจึงไม่โยนข้อผิดพลาด แต่ต้องคืนคำเตือนให้ผู้ใช้รู้ว่ายอดรายตัวยังไม่ตรง */
+const syncSubledgerOrWarn = async (
+  connection: PoolConnection,
+  settlementNo: string,
+  sync: SubledgerSync | undefined
+): Promise<string | null> => {
+  if (!sync) return null;
+  try {
+    await sync(connection);
+    return null;
+  } catch (error) {
+    // บันทึกเฉพาะรหัส เพราะข้อความจากฐานข้อมูลอาจมีข้อมูลผู้ป่วย
+    const code = (error as { code?: unknown } | null)?.code;
+    console.error(`Subledger sync failed after settlement ${settlementNo}: ${typeof code === 'string' ? code : 'UNKNOWN'}`);
+    return `ใบสำคัญ ${settlementNo} มีผลแล้ว แต่ปรับยอดลูกหนี้รายตัวไม่สำเร็จ กรุณากด "คำนวณยอดอัตโนมัติ" ที่หน้างบทดลอง ในงวดของวันที่โอนหรืองวดหลังจากนั้น`;
+  }
+};
+
+/** รับบางส่วนต้องน้อยกว่ายอดค้าง ไม่เช่นนั้นลูกหนี้ติดลบและเงินส่วนเกินไม่มีบัญชีรองรับ */
+const assertPartialBelowRemaining = (label: string, paid: number, remaining: number): void => {
+  if (remaining - paid >= 0.005) return;
+  throw new Error(
+    `ยอดรับบางส่วนต้องน้อยกว่ายอดค้าง (${label} รับ ${paid.toFixed(2)} ค้าง ${remaining.toFixed(2)}) หากรับครบหรือรับเกินให้เลือก "รับชำระครบ"`
+  );
+};
+
 export const buildSettlementJournal = (
   items: Array<{
     debtor_code?: string | null;
@@ -297,6 +338,7 @@ export const getStatementSettlementCandidates = async (
     `SELECT
        id,
        data_type,
+       record_uid,
        statement_no,
        tran_id,
        hn,
@@ -336,17 +378,28 @@ export const getStatementSettlementCandidates = async (
     for (const s of (settledRows as any[]) || []) settledMap.set(Number(s.statement_record_id), String(s.settlement_no || ''));
   }
 
+  const toPayment = (r: any): PaymentIdentity => ({
+    source: String(r.data_type).toUpperCase() === 'INV' ? 'INV' : 'STM',
+    record_uid: String(r.record_uid || ''),
+    tran_id: r.tran_id ? String(r.tran_id) : null,
+    ref_no: String(r.statement_no || ''),
+    hn: r.hn ? String(r.hn) : null,
+    an: r.an ? String(r.an) : null,
+    service_date: r.service_date ? String(r.service_date) : '',
+  });
+  const usedPayments = await findUsedPayments(connection, rows.map(toPayment));
+
   // Also detect items already fast-settled in Trial Balance Auto-Match (Q8=A anti-double-settlement)
   const autoMatchedAnMap = new Map<string, string>();
   const autoMatchedVnMap = new Map<string, string>();
-  const autoMatchedHnDateMap = new Map<string, string>();
+  const autoMatchedHnDateMap = new Map<string, Array<{ patientType: string; vn: string; an: string; label: string }>>();
   if (rows.length > 0) {
     try {
       const [amRows] = await connection.query(
-        `SELECT vn, an, hn, DATE_FORMAT(service_date, '%Y-%m-%d') AS service_date, auto_match_batch_id
+        // รวมรายการที่ตัดเร็วบางส่วน เพราะรายตัวชุดนี้ไม่รับยอดจากใบสำคัญ
+        `SELECT patient_type, vn, an, hn, DATE_FORMAT(service_date, '%Y-%m-%d') AS service_date, auto_match_batch_id
          FROM ar_subledger_item
-         WHERE auto_match_batch_id IS NOT NULL
-           AND status = 'SETTLED'`
+         WHERE auto_match_batch_id IS NOT NULL`
       );
       for (const am of (amRows as any[]) || []) {
         const label = `ตัดเร็วในงบทดลอง (${String(am.auto_match_batch_id)})`;
@@ -354,7 +407,15 @@ export const getStatementSettlementCandidates = async (
         if (am.vn) autoMatchedVnMap.set(normalizeIdentifier(String(am.vn)), label);
         const hnKey = normalizeHnKey(am.hn ? String(am.hn) : '');
         if (hnKey && am.service_date) {
-          autoMatchedHnDateMap.set(`${hnKey}|${String(am.service_date).slice(0, 10)}`, label);
+          const hnDateKey = `${hnKey}|${String(am.service_date).slice(0, 10)}`;
+          const list = autoMatchedHnDateMap.get(hnDateKey) || [];
+          list.push({
+            patientType: String(am.patient_type || 'OPD'),
+            vn: normalizeIdentifier(am.vn),
+            an: normalizeIdentifier(am.an),
+            label,
+          });
+          autoMatchedHnDateMap.set(hnDateKey, list);
         }
       }
     } catch {
@@ -436,10 +497,18 @@ export const getStatementSettlementCandidates = async (
       (pushed.vn && autoMatchedVnMap.get(normalizeIdentifier(pushed.vn))) ||
       (pushed.hn &&
         pushed.service_date &&
-        autoMatchedHnDateMap.get(`${normalizeHnKey(pushed.hn)}|${String(pushed.service_date).slice(0, 10)}`)) ||
+        // HN และวันเดียวกันอาจเป็นคนละ visit จึงใช้เฉพาะเมื่อ VN/AN ไม่ขัดกัน
+        autoMatchedHnDateMap
+          .get(`${normalizeHnKey(pushed.hn)}|${String(pushed.service_date).slice(0, 10)}`)
+          ?.find((am) => {
+            const vn = normalizeIdentifier(pushed.vn);
+            const an = normalizeIdentifier(pushed.an);
+            return am.patientType === patientType && !(vn && am.vn && vn !== am.vn) && !(an && am.an && an !== am.an);
+          })?.label) ||
       null;
-    pushed.already_settled = settledMap.has(pushed.id) || Boolean(amHit);
-    pushed.settled_no = settledMap.get(pushed.id) || amHit || null;
+    const usedLabel = usedPayments.get(resolvePaymentKey(toPayment(r)))?.label || null;
+    pushed.already_settled = settledMap.has(pushed.id) || Boolean(usedLabel) || Boolean(amHit);
+    pushed.settled_no = settledMap.get(pushed.id) || usedLabel || amHit || null;
   }
 
   totalClaimable = Number(totalClaimable.toFixed(2));
@@ -485,8 +554,9 @@ type SettlementDependencies = {
   getConnection: typeof getRepstmConnection;
   ensureTables: typeof ensureRepstmTables;
   getCandidates: typeof getStatementSettlementCandidates;
+  syncSubledger?: SubledgerSync;
 };
-export const executeSettlement = async (payload: ExecuteSettlementPayload, actor = '', dependencies: SettlementDependencies = { getConnection: getRepstmConnection, ensureTables: ensureRepstmTables, getCandidates: getStatementSettlementCandidates }) => {
+export const executeSettlement = async (payload: ExecuteSettlementPayload, actor = '', dependencies: SettlementDependencies = { getConnection: getRepstmConnection, ensureTables: ensureRepstmTables, getCandidates: getStatementSettlementCandidates, syncSubledger: syncAllSubledger }) => {
   const { transferDate, requests, ids } = validateSettlementPayload(payload);
   if (!actor.trim() || actor.length > 128) throw new Error('ไม่พบผู้บันทึกจากการเข้าสู่ระบบ');
   await dependencies.ensureTables();
@@ -497,7 +567,8 @@ export const executeSettlement = async (payload: ExecuteSettlementPayload, actor
     if (Number((lockRows as Array<{ acquired: number }>)[0]?.acquired) !== 1) throw new Error('มีการบันทึกตัดลูกหนี้อยู่ กรุณาลองใหม่');
     locked = true;
     await connection.beginTransaction(); inTransaction = true;
-    await connection.query('SELECT id FROM repstm_statement_data WHERE id IN (' + ids.map(() => '?').join(',') + ') FOR UPDATE', ids);
+    const [paymentRows] = await connection.query('SELECT id, data_type, record_uid, tran_id FROM repstm_statement_data WHERE id IN (' + ids.map(() => '?').join(',') + ') FOR UPDATE', ids);
+    const paymentById = new Map((paymentRows as any[]).map((row) => [Number(row.id), row]));
     const candidates = await dependencies.getCandidates(payload.statement_no, connection);
     const items = requests.map(request => {
       const candidate = candidates.items.find(item => item.id === Number(request.statement_record_id));
@@ -509,7 +580,9 @@ export const executeSettlement = async (payload: ExecuteSettlementPayload, actor
       }
       const action = request.settle_action || candidate.settle_action;
       if (!['full', 'partial', 'writeoff_diff'].includes(action)) throw new Error('รายการรอทักท้วงยังไม่สามารถตัดลูกหนี้ได้');
-      return { ...candidate, statement_record_id: candidate.id, pttype: candidate.maininscl, hipdata_code: candidate.maininscl, error_code: candidate.errorcode, settle_action: action, notes: String(request.notes || '').slice(0,255) };
+      return { ...candidate, statement_record_id: candidate.id, pttype: candidate.maininscl, hipdata_code: candidate.maininscl, error_code: candidate.errorcode, settle_action: action,
+        // ส่วนที่ยังไม่ได้รับของการรับบางส่วนเป็นหนี้ค้าง ไม่ใช่ส่วนต่ำกว่าเกณฑ์
+        diff_amount: action === 'partial' ? 0 : candidate.diff_amount, notes: String(request.notes || '').slice(0,255) };
     });
     const [priorRows] = await connection.query(
       "SELECT b.id AS batch_id, b.settlement_no, DATE_FORMAT(b.transfer_date, '%Y-%m-%d') AS transfer_date, b.payer_type, b.bank_account, b.total_claimable, b.total_received, b.total_diff, i.statement_record_id FROM receivable_settlement_item i JOIN receivable_settlement_batch b ON b.id = i.settlement_batch_id WHERE i.statement_record_id IN (" + ids.map(() => '?').join(',') + ") AND COALESCE(b.status, 'ACTIVE') != 'VOIDED'", ids);
@@ -522,8 +595,20 @@ export const executeSettlement = async (payload: ExecuteSettlementPayload, actor
         && String(first.payer_type) === String(payload.payer_type || 'NHSO') && String(first.bank_account || '') === String(payload.bank_account || 'ธนาคารกรุงไทย (บัญชีเงินบำรุงโรงพยาบาล)');
       if (!same) throw new Error('มีรายการที่ถูกตัดลูกหนี้แล้ว กรุณาโหลดใหม่');
       await connection.rollback(); inTransaction = false;
-      return { success: true, duplicate: true, batch_id: Number(first.batch_id), settlement_no: String(first.settlement_no), item_count: ids.length, total_claimable: Number(first.total_claimable), total_received: Number(first.total_received), total_diff: Number(first.total_diff) };
+      // กดซ้ำอาจเกิดหลังปรับยอดรายตัวไม่สำเร็จ จึงปรับให้อีกครั้ง
+      const warning = await syncSubledgerOrWarn(connection, String(first.settlement_no), dependencies.syncSubledger);
+      return { success: true, warning, duplicate: true, batch_id: Number(first.batch_id), settlement_no: String(first.settlement_no), item_count: ids.length, total_claimable: Number(first.total_claimable), total_received: Number(first.total_received), total_diff: Number(first.total_diff) };
     }
+    const usedItem = items.find((item) => item.already_settled);
+    if (usedItem) {
+      throw new Error(`มีรายการที่ใช้ตัดหนี้ไปแล้ว: ${usedItem.settled_no || ''} กรุณาโหลดใหม่ หากต้องการตัดด้วยใบสำคัญให้ยกเลิกรายการเดิมก่อน`);
+    }
+    for (const item of items) {
+      if (item.settle_action === 'partial') {
+        assertPartialBelowRemaining(String(item.an || item.vn || item.hn || item.id), item.paid_amount, item.claimable_amount);
+      }
+    }
+    await assertDateNotInLockedPeriod(connection, transferDate, 'วันที่โอนเงิน');
     const yymm = transferDate.slice(0, 7).replace('-', '');
     const [lastRows] = await connection.query("SELECT MAX(CAST(SUBSTRING_INDEX(settlement_no, '-', -1) AS UNSIGNED)) AS last_no FROM receivable_settlement_batch WHERE settlement_no LIKE ?", ['STL-' + yymm + '-%']);
     const seq = (Number((lastRows as Array<{ last_no: number }>)[0]?.last_no || 0) + 1).toString().padStart(4, '0');
@@ -584,6 +669,24 @@ export const executeSettlement = async (payload: ExecuteSettlementPayload, actor
 
   const batchId = (batchResult as any).insertId;
 
+  await recordPaymentUsage(
+    connection,
+    { type: 'SETTLEMENT', ref: String(batchId) },
+    items.map((item) => {
+      const row = paymentById.get(item.statement_record_id);
+      if (!row) throw new Error('รายการต้นทางเปลี่ยนแปลง กรุณาโหลดใหม่');
+      return {
+        payment: {
+          source: String(row.data_type).toUpperCase() === 'INV' ? 'INV' as const : 'STM' as const,
+          record_uid: String(row.record_uid),
+          tran_id: row.tran_id ? String(row.tran_id) : null,
+        },
+        paid_amount: item.paid_amount,
+      };
+    }),
+    actor
+  );
+
   // Insert items in chunks of 500
   const chunkSize = 500;
   for (let i = 0; i < items.length; i += chunkSize) {
@@ -624,11 +727,10 @@ export const executeSettlement = async (payload: ExecuteSettlementPayload, actor
 
   await connection.commit();
   inTransaction = false;
-  if (dependencies.getConnection === getRepstmConnection) {
-    await syncSubledgerSettlements(connection, '2099-12-31').catch(() => undefined);
-  }
+  const warning = await syncSubledgerOrWarn(connection, settlementNo, dependencies.syncSubledger);
   return {
     success: true,
+    warning,
     batch_id: batchId,
     settlement_no: settlementNo,
     item_count: items.length,
@@ -850,6 +952,7 @@ export interface NonNhsoCandidateItem {
   revenue_code: string;
   total_income: number;
   patient_paid_amount: number;
+  discount_amount?: number;
   claimable_amount: number;
   mapping_known: boolean;
   already_settled: boolean;
@@ -976,6 +1079,7 @@ export const getNonNhsoHosxpCandidates = async (params: {
     pttype_name: string;
     income: number;
     rcpt_money: number;
+    discount_money: number;
     claimable_amount: number;
   }> = [];
 
@@ -1001,14 +1105,15 @@ export const getNonNhsoHosxpCandidates = async (params: {
            COALESCE(pt.name, '') AS pttype_name,
            COALESCE(v.income, 0) AS income,
            COALESCE(v.rcpt_money, 0) AS rcpt_money,
-           GREATEST(COALESCE(v.income, 0) - COALESCE(v.rcpt_money, 0), 0) AS claimable_amount
+           COALESCE(v.discount_money, 0) AS discount_money,
+           GREATEST(COALESCE(v.income, 0) - COALESCE(v.rcpt_money, 0) - COALESCE(v.discount_money, 0), 0) AS claimable_amount
          FROM ovst o
          JOIN vn_stat v ON v.vn = o.vn
          LEFT JOIN patient p ON p.hn = o.hn
          LEFT JOIN pttype pt ON pt.pttype = o.pttype
          WHERE o.vstdate BETWEEN ? AND ?
            AND o.pttype IN (${pttypePlaceholders})
-           AND (COALESCE(v.income, 0) - COALESCE(v.rcpt_money, 0)) > 0
+           AND (COALESCE(v.income, 0) - COALESCE(v.rcpt_money, 0) - COALESCE(v.discount_money, 0)) > 0
            ${opdSearchSql}
          ORDER BY o.vstdate DESC, o.vn DESC
          LIMIT ?`,
@@ -1028,6 +1133,7 @@ export const getNonNhsoHosxpCandidates = async (params: {
           pttype_name: String(r.pttype_name || '').trim(),
           income: Number(Number(r.income || 0).toFixed(2)),
           rcpt_money: Number(Number(r.rcpt_money || 0).toFixed(2)),
+          discount_money: Number(Number(r.discount_money || 0).toFixed(2)),
           claimable_amount: Number(Number(r.claimable_amount || 0).toFixed(2)),
         });
       }
@@ -1055,14 +1161,15 @@ export const getNonNhsoHosxpCandidates = async (params: {
            COALESCE(pt.name, '') AS pttype_name,
            COALESCE(a.income, 0) AS income,
            COALESCE(a.rcpt_money, 0) AS rcpt_money,
-           GREATEST(COALESCE(a.income, 0) - COALESCE(a.rcpt_money, 0), 0) AS claimable_amount
+           COALESCE(a.discount_money, 0) AS discount_money,
+           GREATEST(COALESCE(a.income, 0) - COALESCE(a.rcpt_money, 0) - COALESCE(a.discount_money, 0), 0) AS claimable_amount
          FROM ipt i
          JOIN an_stat a ON a.an = i.an
          LEFT JOIN patient p ON p.hn = i.hn
          LEFT JOIN pttype pt ON pt.pttype = i.pttype
          WHERE COALESCE(i.dchdate, i.regdate) BETWEEN ? AND ?
            AND i.pttype IN (${pttypePlaceholders})
-           AND (COALESCE(a.income, 0) - COALESCE(a.rcpt_money, 0)) > 0
+           AND (COALESCE(a.income, 0) - COALESCE(a.rcpt_money, 0) - COALESCE(a.discount_money, 0)) > 0
            ${ipdSearchSql}
          ORDER BY COALESCE(i.dchdate, i.regdate) DESC, i.an DESC
          LIMIT ?`,
@@ -1082,6 +1189,7 @@ export const getNonNhsoHosxpCandidates = async (params: {
           pttype_name: String(r.pttype_name || '').trim(),
           income: Number(Number(r.income || 0).toFixed(2)),
           rcpt_money: Number(Number(r.rcpt_money || 0).toFixed(2)),
+          discount_money: Number(Number(r.discount_money || 0).toFixed(2)),
           claimable_amount: Number(Number(r.claimable_amount || 0).toFixed(2)),
         });
       }
@@ -1242,6 +1350,7 @@ export const getNonNhsoHosxpCandidates = async (params: {
       revenue_code: revenueCode,
       total_income: r.income,
       patient_paid_amount: r.rcpt_money,
+      discount_amount: r.discount_money,
       claimable_amount: r.claimable_amount,
       mapping_known: Boolean(debtorCode && revenueCode),
       already_settled: hasFinal,
@@ -1279,6 +1388,12 @@ export const getNonNhsoHosxpCandidates = async (params: {
     is_balanced: isBalanced,
   };
 };
+
+/** หนี้สุทธิของ visit = ค่ารักษา - ผู้ป่วยชำระ - ส่วนลด ใช้สูตรเดียวกับการตั้งหนี้ประจำเดือน */
+export const computeVisitNetDebt = (row: { income?: unknown; rcpt_money?: unknown; discount_money?: unknown }) =>
+  Number(
+    Math.max(0, Number(row.income || 0) - Number(row.rcpt_money || 0) - Number(row.discount_money || 0)).toFixed(2)
+  );
 
 export function validateNonNhsoSettlementPayload(payload: ExecuteNonNhsoSettlementPayload) {
   const fund = getNonNhsoFundByKey(payload.fund_key);
@@ -1350,6 +1465,7 @@ type NonNhsoSettlementDependencies = {
   getHosxpConnection: typeof getUTFConnection;
   ensureTables: typeof ensureRepstmTables;
   syncRvpClaims?: typeof syncRvpClaimSettlementLink;
+  syncSubledger?: SubledgerSync;
 };
 
 export const executeNonNhsoSettlement = async (
@@ -1359,6 +1475,7 @@ export const executeNonNhsoSettlement = async (
     getRepstmConnection,
     getHosxpConnection: getUTFConnection,
     ensureTables: ensureRepstmTables,
+    syncSubledger: syncAllSubledger,
   }
 ) => {
   const { fund, referenceDocNo, transferDate, normalizedItems } = validateNonNhsoSettlementPayload(payload);
@@ -1399,7 +1516,8 @@ export const executeNonNhsoSettlement = async (
            o.pttype,
            COALESCE(pt.name, '') AS pttype_name,
            COALESCE(v.income, 0) AS income,
-           COALESCE(v.rcpt_money, 0) AS rcpt_money
+           COALESCE(v.rcpt_money, 0) AS rcpt_money,
+           COALESCE(v.discount_money, 0) AS discount_money
          FROM ovst o
          JOIN vn_stat v ON v.vn = o.vn
          LEFT JOIN patient p ON p.hn = o.hn
@@ -1409,7 +1527,7 @@ export const executeNonNhsoSettlement = async (
       );
       for (const r of (Array.isArray(opdRows) ? opdRows : []) as Record<string, unknown>[]) {
         const vn = String(r.vn || '').trim();
-        const claimable = Number(Math.max(0, Number(r.income || 0) - Number(r.rcpt_money || 0)).toFixed(2));
+        const claimable = computeVisitNetDebt(r);
         hosxpByKey.set(`OPD:${vn}`, {
           patient_type: 'OPD',
           vn,
@@ -1437,7 +1555,8 @@ export const executeNonNhsoSettlement = async (
            i.pttype,
            COALESCE(pt.name, '') AS pttype_name,
            COALESCE(a.income, 0) AS income,
-           COALESCE(a.rcpt_money, 0) AS rcpt_money
+           COALESCE(a.rcpt_money, 0) AS rcpt_money,
+           COALESCE(a.discount_money, 0) AS discount_money
          FROM ipt i
          JOIN an_stat a ON a.an = i.an
          LEFT JOIN patient p ON p.hn = i.hn
@@ -1447,7 +1566,7 @@ export const executeNonNhsoSettlement = async (
       );
       for (const r of (Array.isArray(ipdRows) ? ipdRows : []) as Record<string, unknown>[]) {
         const an = String(r.an || '').trim();
-        const claimable = Number(Math.max(0, Number(r.income || 0) - Number(r.rcpt_money || 0)).toFixed(2));
+        const claimable = computeVisitNetDebt(r);
         hosxpByKey.set(`IPD:${an}`, {
           patient_type: 'IPD',
           vn: r.vn ? String(r.vn).trim() : null,
@@ -1510,7 +1629,7 @@ export const executeNonNhsoSettlement = async (
     const [priorRows] = await connection.query(
       `SELECT b.id AS batch_id, b.settlement_no, DATE_FORMAT(b.transfer_date, '%Y-%m-%d') AS transfer_date,
               b.payer_type, b.statement_no, b.bank_account, b.total_claimable, b.total_received, b.total_diff,
-              i.patient_type, i.vn, i.an, i.paid_amount, i.settle_action
+              i.patient_type, i.vn, i.an, i.claimable_amount, i.paid_amount, i.settle_action
        FROM receivable_settlement_item i
        JOIN receivable_settlement_batch b ON b.id = i.settlement_batch_id
        WHERE (${priorConditions.join(' OR ')})
@@ -1528,6 +1647,19 @@ export const executeNonNhsoSettlement = async (
         priorByBatch.set(bId, list);
       }
 
+      // กดซ้ำคือส่งรายการเดิมทุกค่า ส่วนงวดชำระใหม่มียอดค้างหรือยอดรับต่างจากใบเดิม แม้วันที่และเลขอ้างอิงตรงกัน
+      const requestByVisit = new Map(normalizedItems.map((item) => [item.visit_key, item]));
+      const isSameItem = (row: Record<string, unknown>): boolean => {
+        const isIpd = String(row.patient_type || '').toUpperCase() === 'IPD';
+        const request = requestByVisit.get(`${isIpd ? 'IPD' : 'OPD'}:${String((isIpd ? row.an : row.vn) || '').trim()}`);
+        return (
+          request !== undefined &&
+          request.settle_action === String(row.settle_action || 'full') &&
+          Math.abs(request.paid_amount - Number(row.paid_amount)) <= 0.005 &&
+          Math.abs(request.claimable_amount - Number(row.claimable_amount)) <= 0.01
+        );
+      };
+
       for (const [bId, bRows] of priorByBatch) {
         const first = bRows[0];
         const batchMatchesMeta =
@@ -1535,7 +1667,7 @@ export const executeNonNhsoSettlement = async (
           String(first.payer_type) === fund.key &&
           String(first.statement_no || '') === referenceDocNo &&
           String(first.bank_account || '') === bankAccount;
-        if (batchMatchesMeta && bRows.length === normalizedItems.length) {
+        if (batchMatchesMeta && bRows.length === normalizedItems.length && bRows.every(isSameItem)) {
           const [allItems] = await connection.query(
             'SELECT id FROM receivable_settlement_item WHERE settlement_batch_id = ?',
             [bId]
@@ -1543,8 +1675,10 @@ export const executeNonNhsoSettlement = async (
           if ((allItems as unknown[]).length === normalizedItems.length) {
             await connection.rollback();
             inTransaction = false;
+            const warning = await syncSubledgerOrWarn(connection, String(first.settlement_no), dependencies.syncSubledger);
             return {
               success: true,
+              warning,
               duplicate: true,
               batch_id: bId,
               settlement_no: String(first.settlement_no),
@@ -1557,6 +1691,8 @@ export const executeNonNhsoSettlement = async (
         }
       }
     }
+
+    await assertDateNotInLockedPeriod(connection, transferDate, 'วันที่โอนเงิน');
 
     const priorByVisit = new Map<string, Array<{ paid_amount: number; settle_action: string }>>();
     for (const row of prior) {
@@ -1584,6 +1720,10 @@ export const executeNonNhsoSettlement = async (
       }
       if (Math.abs(reqItem.claimable_amount - effectiveRemaining) > 0.01) {
         throw new Error(`ยอดตั้งหนี้ต้นทางเปลี่ยนแปลง (${reqItem.visit_key}) กรุณาโหลดข้อมูลใหม่ก่อนบันทึก`);
+      }
+
+      if (reqItem.settle_action === 'partial') {
+        assertPartialBelowRemaining(reqItem.visit_key, reqItem.paid_amount, effectiveRemaining);
       }
 
       const diffAmount =
@@ -1729,11 +1869,10 @@ export const executeNonNhsoSettlement = async (
 
     await connection.commit();
     inTransaction = false;
-    if (dependencies.getRepstmConnection === getRepstmConnection) {
-      await syncSubledgerSettlements(connection, '2099-12-31').catch(() => undefined);
-    }
+    const warning = await syncSubledgerOrWarn(connection, settlementNo, dependencies.syncSubledger);
     return {
       success: true,
+      warning,
       batch_id: batchId,
       settlement_no: settlementNo,
       item_count: resolvedItems.length,
@@ -1761,6 +1900,7 @@ type VoidSettlementDependencies = {
   getRepstmConnection: typeof getRepstmConnection;
   ensureTables: typeof ensureRepstmTables;
   syncRvpClaims?: typeof syncRvpClaimSettlementLink;
+  syncSubledger?: SubledgerSync;
 };
 
 export const voidSettlementBatch = async (
@@ -1770,6 +1910,7 @@ export const voidSettlementBatch = async (
   dependencies: VoidSettlementDependencies = {
     getRepstmConnection,
     ensureTables: ensureRepstmTables,
+    syncSubledger: syncAllSubledger,
   }
 ) => {
   if (!Number.isSafeInteger(batchId) || batchId <= 0) {
@@ -1811,12 +1952,32 @@ export const voidSettlementBatch = async (
       throw new Error(`ใบสำคัญ ${String(batch.settlement_no || batchId)} ถูกยกเลิกไปแล้ว`);
     }
 
+    const [postedRows] = await connection.query(
+      `SELECT i.debtor_code AS account_code, 0 AS debit, SUM(${SETTLEMENT_DEBTOR_CREDIT_SQL}) AS credit
+       FROM receivable_settlement_item i
+       WHERE i.settlement_batch_id = ?
+       GROUP BY i.debtor_code`,
+      [batchId]
+    );
+    const reversal = await postLockedPeriodReversal(
+      connection,
+      {
+        kind: 'SETTLEMENT',
+        id: batchId,
+        docNo: String(batch.settlement_no),
+        reason: cleanReason,
+        posted: postedRows as Array<{ account_code: string; debit: number; credit: number }>,
+      },
+      actor.trim()
+    );
+
     await connection.query(
       `UPDATE receivable_settlement_batch
        SET status = 'VOIDED', voided_by = ?, voided_at = NOW(), void_reason = ?
        WHERE id = ?`,
       [actor.trim(), cleanReason, batchId]
     );
+    await releasePaymentUsage(connection, { type: 'SETTLEMENT', ref: String(batchId) }, actor.trim());
 
     if (String(batch.payer_type || '').toUpperCase() === 'ACT_RVP') {
       const [itemRows] = await connection.query(
@@ -1838,16 +1999,16 @@ export const voidSettlementBatch = async (
 
     await connection.commit();
     inTransaction = false;
-    if (dependencies.getRepstmConnection === getRepstmConnection) {
-      await syncSubledgerSettlements(connection, '2099-12-31').catch(() => undefined);
-    }
+    const warning = await syncSubledgerOrWarn(connection, String(batch.settlement_no || ''), dependencies.syncSubledger);
     return {
       success: true,
+      warning,
       batch_id: batchId,
       settlement_no: String(batch.settlement_no || ''),
       status: 'VOIDED' as const,
       voided_by: actor.trim(),
       void_reason: cleanReason,
+      reversal,
     };
   } catch (error) {
     if (inTransaction) await connection.rollback();
@@ -2037,12 +2198,12 @@ export const getNonNhsoAgingSummary = async (params: {
   try {
     const [opdRows] = await hosxpConnection.query(
       `SELECT o.vn, DATE_FORMAT(o.vstdate, '%Y-%m-%d') AS service_date, o.pttype,
-              GREATEST(COALESCE(v.income, 0) - COALESCE(v.rcpt_money, 0), 0) AS claimable_amount
+              GREATEST(COALESCE(v.income, 0) - COALESCE(v.rcpt_money, 0) - COALESCE(v.discount_money, 0), 0) AS claimable_amount
        FROM ovst o
        JOIN vn_stat v ON v.vn = o.vn
        WHERE o.vstdate BETWEEN ? AND ?
          AND o.pttype IN (${placeholders})
-         AND (COALESCE(v.income, 0) - COALESCE(v.rcpt_money, 0)) > 0`,
+         AND (COALESCE(v.income, 0) - COALESCE(v.rcpt_money, 0) - COALESCE(v.discount_money, 0)) > 0`,
       [startDate, endDate, ...pttypeCodes]
     );
     for (const r of (Array.isArray(opdRows) ? opdRows : []) as Record<string, unknown>[]) {
@@ -2058,12 +2219,12 @@ export const getNonNhsoAgingSummary = async (params: {
 
     const [ipdRows] = await hosxpConnection.query(
       `SELECT i.an, DATE_FORMAT(COALESCE(i.dchdate, i.regdate), '%Y-%m-%d') AS service_date, i.pttype,
-              GREATEST(COALESCE(a.income, 0) - COALESCE(a.rcpt_money, 0), 0) AS claimable_amount
+              GREATEST(COALESCE(a.income, 0) - COALESCE(a.rcpt_money, 0) - COALESCE(a.discount_money, 0), 0) AS claimable_amount
        FROM ipt i
        JOIN an_stat a ON a.an = i.an
        WHERE COALESCE(i.dchdate, i.regdate) BETWEEN ? AND ?
          AND i.pttype IN (${placeholders})
-         AND (COALESCE(a.income, 0) - COALESCE(a.rcpt_money, 0)) > 0`,
+         AND (COALESCE(a.income, 0) - COALESCE(a.rcpt_money, 0) - COALESCE(a.discount_money, 0)) > 0`,
       [startDate, endDate, ...pttypeCodes]
     );
     for (const r of (Array.isArray(ipdRows) ? ipdRows : []) as Record<string, unknown>[]) {

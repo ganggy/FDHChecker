@@ -1,3 +1,4 @@
+import { bangkokDate } from '../utils/dateUtils';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
@@ -253,7 +254,7 @@ export const RvpClaimRegistryPanel: React.FC<RvpClaimRegistryPanelProps> = ({
     XLSX.utils.book_append_sheet(wb, ws1, 'ทะเบียนคุมเบิก_พรบ');
     XLSX.utils.book_append_sheet(wb, ws2, 'สรุปตามบริษัทประกัน');
 
-    const dateTag = new Date().toISOString().slice(0, 10);
+    const dateTag = bangkokDate();
     XLSX.writeFile(wb, `ทะเบียนคุมคำขอเบิก_พรบ_${dateTag}.xlsx`);
   };
 

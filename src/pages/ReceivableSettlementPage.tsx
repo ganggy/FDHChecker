@@ -196,8 +196,13 @@ export const ReceivableSettlementPage: React.FC = () => {
     setSuccessMsg('');
     setVoidingId(batch.id);
     try {
-      await voidSettlementBatch(batch.id, cleanReason);
-      setSuccessMsg(`ยกเลิกใบสำคัญ ${batch.settlement_no} เรียบร้อยแล้ว รายการลูกหนี้ถูกคืนกลับเป็นสถานะค้างรับ`);
+      const result = await voidSettlementBatch(batch.id, cleanReason);
+      setSuccessMsg(
+        `ยกเลิกใบสำคัญ ${batch.settlement_no} เรียบร้อยแล้ว รายการลูกหนี้ถูกคืนกลับเป็นสถานะค้างรับ${
+          result?.reversal ? ` งวดเดิมล็อกอยู่ จึงลงรายการกลับในงวด${result.reversal.reversal_period_label}` : ''
+        }`
+      );
+      if (result?.warning) setErrorMsg(result.warning);
       const updated = await fetchSettlementHistory(50);
       setHistory(updated);
     } catch (err) {
@@ -517,7 +522,12 @@ export const ReceivableSettlementPage: React.FC = () => {
         items: selectedItemsPayload,
       });
 
-      setSuccessMsg(`บันทึกตัดรับรู้ลูกหนี้เรียบร้อยแล้ว เลขที่ใบสำคัญ: ${res.settlement_no}`);
+      setSuccessMsg(
+        res.duplicate
+          ? `รายการชุดนี้บันทึกไว้แล้วในใบสำคัญ ${res.settlement_no} จึงไม่ได้บันทึกเพิ่ม`
+          : `บันทึกตัดรับรู้ลูกหนี้เรียบร้อยแล้ว เลขที่ใบสำคัญ: ${res.settlement_no}`
+      );
+      if (res.warning) setErrorMsg(res.warning);
 
       // Open voucher preview modal directly
       if (res.batch_id) {
@@ -1199,9 +1209,13 @@ export const ReceivableSettlementPage: React.FC = () => {
           onFundKeyChange={setSelectedAgingFundKey}
           varianceReasons={VARIANCE_REASONS}
           onError={handlePanelError}
-          onSuccessSettlement={(settlementNo, batchId) => {
+          onSuccessSettlement={(settlementNo, batchId, duplicate) => {
             setErrorMsg('');
-            setSuccessMsg(`บันทึกตัดรับรู้ลูกหนี้กองทุนอื่นเรียบร้อยแล้ว เลขที่ใบสำคัญ: ${settlementNo}`);
+            setSuccessMsg(
+              duplicate
+                ? `รายการชุดนี้บันทึกไว้แล้วในใบสำคัญ ${settlementNo} จึงไม่ได้บันทึกเพิ่ม`
+                : `บันทึกตัดรับรู้ลูกหนี้กองทุนอื่นเรียบร้อยแล้ว เลขที่ใบสำคัญ: ${settlementNo}`
+            );
             if (batchId) {
               handleViewVoucher(batchId);
             }

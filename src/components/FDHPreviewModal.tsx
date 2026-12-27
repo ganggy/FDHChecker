@@ -1,3 +1,4 @@
+import { bangkokDate } from '../utils/dateUtils';
 import React, { useState } from 'react';
 
 interface FDHPreviewModalProps {
@@ -75,7 +76,7 @@ export const FDHPreviewModal: React.FC<FDHPreviewModalProps> = ({
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `FDS_v3_${new Date().toISOString().slice(0, 10)}.json`;
+            a.download = `FDS_v3_${bangkokDate()}.json`;
             document.body.appendChild(a);
             a.click();
             a.remove();

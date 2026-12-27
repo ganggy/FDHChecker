@@ -1,3 +1,4 @@
+import { bangkokDate } from '../utils/dateUtils';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import * as XLSX from 'xlsx';
 
@@ -55,8 +56,8 @@ const formatNumber = (num: unknown, minFrac = 2) => {
 export const ReceivableReportModal: React.FC<Props> = ({
   isOpen,
   onClose,
-  defaultStartDate = new Date().toISOString().slice(0, 10),
-  defaultEndDate = new Date().toISOString().slice(0, 10),
+  defaultStartDate = bangkokDate(),
+  defaultEndDate = bangkokDate(),
   defaultPttype = 'ALL',
   hospitalName = '',
   signers,

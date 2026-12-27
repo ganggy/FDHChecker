@@ -1,3 +1,4 @@
+import { bangkokDate } from '../src/utils/dateUtils.js';
 import { parseSiteWalkinSettings, readHospitalIdentity } from './siteProfile.js';
 import { getRepstmConnection, getUTFConnection, getAppSetting } from './db.js';
 import { type HospitalConnection, getNextHospitalSerial } from './hospitalDatabase.js';
@@ -31,8 +32,8 @@ export const getWalkinConfirmationText = (count: number) => `เพิ่ม WAL
 
 export const validateUcWalkinRange = (startValue: unknown, endValue: unknown) => {
   const startDate = isoDate(startValue || UC_WALKIN_START_DATE);
-  let endDate = isoDate(endValue || new Date().toISOString().slice(0, 10));
-  const today = new Date().toISOString().slice(0, 10);
+  let endDate = isoDate(endValue || bangkokDate());
+  const today = bangkokDate();
   if (startDate < UC_WALKIN_START_DATE) throw new Error('รองรับข้อมูลตั้งแต่ปีงบประมาณ 2568 (1 ต.ค. 2567) เป็นต้นไป');
   if (endDate > today) {
     endDate = today;

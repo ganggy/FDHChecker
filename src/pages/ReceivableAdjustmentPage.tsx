@@ -699,14 +699,26 @@ export const ReceivableAdjustmentPage: React.FC = () => {
   };
 
   const handleCancelMemo = async (memo: AdjustmentMemo) => {
-    if (!window.confirm(`ยืนยันยกเลิกหนังสือ ${memo.memo_no}?`)) return;
+    const reason = window.prompt(`ระบุเหตุผลการยกเลิกหนังสือ ${memo.memo_no} (อย่างน้อย 3 ตัวอักษร):`, '');
+    if (reason === null) return;
+    if (reason.trim().length < 3) {
+      setFeedback({ kind: 'error', text: 'กรุณาระบุเหตุผลการยกเลิกอย่างน้อย 3 ตัวอักษร' });
+      return;
+    }
     try {
       const resp = await fetch(`/api/receivables/adjustment/memos/${memo.id}/cancel`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: reason.trim() }),
       });
       const json = await resp.json();
       if (!resp.ok || !json.success) throw new Error(json.error || 'ยกเลิกไม่สำเร็จ');
       await loadInitialData();
+      const reversal = json.data?.reversal;
+      setFeedback({
+        kind: 'success',
+        text: `ยกเลิกหนังสือ ${memo.memo_no} แล้ว${reversal ? ` งวดเดิมล็อกอยู่ จึงลงรายการกลับในงวด${reversal.reversal_period_label}` : ''}`,
+      });
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'ยกเลิกไม่สำเร็จ' });
     }

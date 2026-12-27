@@ -1,5 +1,14 @@
+import { bangkokDate } from '../src/utils/dateUtils.js';
 import { getRepstmConnection } from './db/connection.js';
 import { ensureRepstmTables } from './db/schema.js';
+import { REVERSAL_REF_PREFIX, hasReversalSql, isReversalRef, withLedgerWriteLock } from './arPeriodLock.js';
+import {
+  findUsedPayments,
+  recordPaymentUsage,
+  resolvePaymentKey,
+  type PaymentIdentity,
+} from './paymentUsage.js';
+import { CAPITATION_NOTE, loadAutoMatchTotals, reopenCapitationItems } from './subledgerReversal.js';
 import {
   THAI_MONTH_NAMES,
   TRIAL_BALANCE_ACCOUNTS,
@@ -16,7 +25,10 @@ import {
   type WorkbookParseResult,
 } from './arWorkbookParser.js';
 import {
+  countItemsAwaitingPayment,
   matchSubledgerWithPayments,
+  resolveRepPaidAmount,
+  resolveStatementPaidAmount,
   normalizeHnKey,
   normalizeIdentifier,
   type AutoMatchSubledgerInput,
@@ -533,7 +545,7 @@ export function parseOpeningSubledgerImportRows(
       rawType.includes('IP') || (!!an && !vn) ? 'IPD' : 'OPD';
     const serviceDate =
       normalizeDateStr(getRowField(row, ['service_date', 'vstdate', 'dchdate', 'วันที่รับบริการ', 'วันที่'])) ||
-      new Date().toISOString().slice(0, 10);
+      bangkokDate();
     const patientName = String(
       getRowField(row, ['patient_name', 'ชื่อ-สกุล', 'ชื่อผู้ป่วย', 'ชื่อสกุล', 'name']) || `HN ${hn}`
     ).trim();
@@ -764,21 +776,52 @@ async function buildPeriodDetailFromConnection(
   };
 }
 
-async function ensurePeriodRow(connection: any, periodYm: string, actor: string): Promise<TrialBalancePeriodRecord> {
+/**
+ * สร้างงวดพร้อมยอดยกมาจากงวดก่อน ทุกหน้าที่เปิดงวดใหม่ต้องใช้ฟังก์ชันนี้
+ * งวดที่ยังเปิดและมีแต่หัวงวด (ไม่มีบรรทัดบัญชี) จะได้รับยอดยกมาด้วย
+ */
+export async function ensurePeriodRow(
+  connection: any,
+  periodYm: string,
+  actor: string
+): Promise<TrialBalancePeriodRecord> {
   const validYm = validatePeriodYm(periodYm);
   const [existingRows] = await connection.query(
     `SELECT * FROM ar_trial_balance_period WHERE period_ym = ? LIMIT 1`,
     [validYm]
   );
   if (Array.isArray(existingRows) && existingRows.length > 0) {
-    return mapPeriodRow(existingRows[0]);
+    const existing = mapPeriodRow(existingRows[0]);
+    if (existing.status === 'LOCKED' || (await periodHasLines(connection, existing.id))) return existing;
   }
 
+  // หัวงวดและยอดยกมาต้องบันทึกพร้อมกัน เพื่อไม่ให้คำขออื่นคำนวณงวดที่ยังยกยอดไม่ครบ
+  await connection.beginTransaction();
+  try {
+    const periodId = await createPeriodWithOpening(connection, validYm, actor);
+    await connection.commit();
+    return await getPeriodByIdOrThrow(connection, periodId);
+  } catch (err) {
+    await connection.rollback();
+    throw err;
+  }
+}
+
+async function periodHasLines(connection: any, periodId: number): Promise<boolean> {
+  const [rows] = await connection.query(
+    `SELECT 1 AS found FROM ar_trial_balance_line WHERE period_id = ? LIMIT 1`,
+    [periodId]
+  );
+  return Array.isArray(rows) && rows.length > 0;
+}
+
+async function createPeriodWithOpening(connection: any, validYm: string, actor: string): Promise<number> {
   const bounds = computePeriodBounds(validYm);
   const [insertRes] = await connection.query(
     `INSERT INTO ar_trial_balance_period
        (period_ym, period_label, start_date, end_date, due_date, status, audit_log_json, created_by)
-     VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?)
+     ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
     [
       bounds.periodYm,
       bounds.periodLabel,
@@ -790,10 +833,15 @@ async function ensurePeriodRow(connection: any, periodYm: string, actor: string)
     ]
   );
   const periodId = Number(insertRes.insertId);
+  // คำขออื่นอาจสร้างงวดนี้เสร็จระหว่างที่รออยู่
+  if (await periodHasLines(connection, periodId)) return periodId;
 
-  // Carry forward closing_balance from the latest prior period if available
+  // Carry forward closing_balance from the latest prior period that has balances (header-only periods hold none)
   const [prevRows] = await connection.query(
-    `SELECT id FROM ar_trial_balance_period WHERE period_ym < ? ORDER BY period_ym DESC LIMIT 1`,
+    `SELECT p.id FROM ar_trial_balance_period p
+     WHERE p.period_ym < ?
+       AND EXISTS (SELECT 1 FROM ar_trial_balance_line l WHERE l.period_id = p.id)
+     ORDER BY p.period_ym DESC LIMIT 1`,
     [validYm]
   );
   const prevOpeningMap = new Map<string, number>();
@@ -824,11 +872,7 @@ async function ensurePeriodRow(connection: any, periodYm: string, actor: string)
     );
   }
 
-  const [createdRows] = await connection.query(
-    `SELECT * FROM ar_trial_balance_period WHERE id = ? LIMIT 1`,
-    [periodId]
-  );
-  return mapPeriodRow(createdRows[0]);
+  return periodId;
 }
 
 async function getPeriodByIdOrThrow(connection: any, periodId: number): Promise<TrialBalancePeriodRecord> {
@@ -971,6 +1015,15 @@ const dayDiffAbs = (a: string | null | undefined, b: string | null | undefined):
   return Math.round(Math.abs(ma - mb) / 86400000);
 };
 
+/**
+ * ยอดเครดิตลูกหนี้ต่อรายการตัดชำระ ต้องตรงกับ buildSettlementJournal:
+ * รับบางส่วนเครดิตเท่าที่รับจริง นอกนั้น (ครบ/ตัดส่วนต่าง/หนี้สูญ) ปิดหนี้เต็มจำนวน
+ */
+export const SETTLEMENT_DEBTOR_CREDIT_SQL = `CASE
+           WHEN COALESCE(i.settle_action, 'full') = 'partial' THEN COALESCE(i.paid_amount, 0)
+           ELSE COALESCE(i.claimable_amount, 0)
+         END`;
+
 export async function syncSubledgerSettlements(connection: any, upToDate: string) {
   const [settleRows] = await connection.query(
     `SELECT
@@ -989,22 +1042,22 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
      FROM receivable_settlement_item i
      INNER JOIN receivable_settlement_batch b ON b.id = i.settlement_batch_id
      WHERE COALESCE(b.status, 'ACTIVE') = 'ACTIVE'
-       AND b.transfer_date <= ?
-     ORDER BY b.transfer_date ASC, i.id ASC`,
-    [upToDate]
+     ORDER BY b.transfer_date ASC, i.id ASC`
   );
 
   const [subRows] = await connection.query(
     `SELECT id, visit_key, account_code, origin_type, patient_type, vn, an, hn, cid,
             DATE_FORMAT(service_date, '%Y-%m-%d') AS service_date,
             initial_debt, settled_amount, adjusted_amount, writeoff_amount, over_amount,
+            DATE_FORMAT(last_settled_date, '%Y-%m-%d') AS last_settled_date,
             status, auto_match_batch_id, notes
      FROM ar_subledger_item
      WHERE status <> 'WRITTEN_OFF'`
   );
 
-  // Index subledger items (only those NOT settled by fast Auto-Match and NOT capitation-cleared)
+  // Index subledger items (NOT capitation-cleared, and Auto-Match only when its own amounts are recorded)
   const subList = (subRows || []) as any[];
+  const autoMatchTotals = await loadAutoMatchTotals(connection, subList);
   const byVisitAcc = new Map<string, any>();
   const byAn = new Map<string, any[]>();
   const byHn = new Map<string, any[]>();
@@ -1018,8 +1071,8 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
   };
 
   for (const s of subList) {
-    if (s.auto_match_batch_id) continue;
-    if (String(s.notes || '').includes('[ตัดเหมาสิ้นเดือน]')) continue;
+    if (s.auto_match_batch_id && !autoMatchTotals.has(Number(s.id))) continue;
+    if (String(s.notes || '').includes(CAPITATION_NOTE)) continue;
     const code = normalizeAccountCode(String(s.account_code || ''));
     byVisitAcc.set(`${s.visit_key}|${code}`, s);
     pushIdx(byAn, normalizeIdentifier(s.an), s);
@@ -1033,6 +1086,8 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
     { paid: number; closeUnder: boolean; lastDate: string | null }
   >();
   const usedFallbackSubIds = new Set<number>();
+  // หนี้ยกมาที่จับคู่ด้วย HN/CID แล้ว งวดชำระถัดไปของ visit เดียวกันต้องลงหนี้รายเดิม
+  const fallbackSubByVisit = new Map<string, any>();
 
   const accountsCompatible = (subCodeRaw: string, settleCodeRaw: string): boolean => {
     const a = normalizeAccountCode(subCodeRaw);
@@ -1045,14 +1100,19 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
     const pType = String(r.patient_type || 'OPD').includes('IP') ? 'IPD' : 'OPD';
     const ref = pType === 'IPD' ? (r.an || r.vn) : (r.vn || r.an);
     const settleCode = normalizeAccountCode(String(r.debtor_code || ''));
+    const visitKey = ref ? `${pType}:${String(ref).trim()}` : '';
     let targetSub: any = null;
 
     if (ref && settleCode) {
-      targetSub = byVisitAcc.get(`${pType}:${String(ref).trim()}|${settleCode}`) || null;
+      targetSub = byVisitAcc.get(`${visitKey}|${settleCode}`) || null;
     }
     if (!targetSub && r.an) {
       const candidates = byAn.get(normalizeIdentifier(r.an)) || [];
       targetSub = candidates.find((c) => accountsCompatible(c.account_code, settleCode)) || candidates[0] || null;
+    }
+    if (!targetSub && visitKey) {
+      const earlier = fallbackSubByVisit.get(visitKey);
+      if (earlier && accountsCompatible(earlier.account_code, settleCode)) targetSub = earlier;
     }
     // Fallback for OPENING_IMPORT items from 3-workbook Excel (no VN, match by HN+service_date ±1d or CID+service_date ±1d)
     if (!targetSub && r.hn) {
@@ -1064,7 +1124,10 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
           const diff = dayDiffAbs(c.service_date, r.service_date);
           return diff !== null && diff <= 1;
         }) || null;
-      if (targetSub) usedFallbackSubIds.add(Number(targetSub.id));
+      if (targetSub) {
+        usedFallbackSubIds.add(Number(targetSub.id));
+        if (visitKey) fallbackSubByVisit.set(visitKey, targetSub);
+      }
     }
     if (!targetSub && r.cid) {
       const candidates = byCid.get(normalizeIdentifier(r.cid)) || [];
@@ -1075,15 +1138,20 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
           const diff = dayDiffAbs(c.service_date, r.service_date);
           return diff !== null && diff <= 1;
         }) || null;
-      if (targetSub) usedFallbackSubIds.add(Number(targetSub.id));
+      if (targetSub) {
+        usedFallbackSubIds.add(Number(targetSub.id));
+        if (visitKey) fallbackSubByVisit.set(visitKey, targetSub);
+      }
     }
 
     if (!targetSub) continue;
     const subId = Number(targetSub.id);
+    // ยอดตัดเร็วมีผลทุกงวด จึงต้องคิดร่วมกับใบสำคัญทุกใบ ไม่เช่นนั้นการคำนวณงวดเก่าจะเปิดหนี้ชั่วคราว
+    if (!autoMatchTotals.has(subId) && String(r.transfer_date || '') > upToDate) continue;
     const prev = aggBySubId.get(subId) || { paid: 0, closeUnder: false, lastDate: null };
     const paid = roundMoney(r.paid_amount);
     const action = String(r.settle_action || 'full');
-    const closeUnder = prev.closeUnder || action === 'full' || action === 'writeoff_diff';
+    const closeUnder = prev.closeUnder || action !== 'partial';
     const tDate = normalizeDateStr(r.transfer_date) || null;
     aggBySubId.set(subId, {
       paid: roundMoney(prev.paid + paid),
@@ -1093,15 +1161,17 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
   }
 
   for (const row of subList) {
-    if (row.auto_match_batch_id) continue;
-    if (String(row.notes || '').includes('[ตัดเหมาสิ้นเดือน]')) continue;
+    if (row.auto_match_batch_id && !autoMatchTotals.has(Number(row.id))) continue;
+    if (String(row.notes || '').includes(CAPITATION_NOTE)) continue;
 
     const subId = Number(row.id);
     const initialDebt = roundMoney(row.initial_debt);
     const oldWriteoff = roundMoney(row.writeoff_amount);
     // Non-settlement manual adjustments = adjusted_amount - writeoff_amount
     const baseManualAdj = roundMoney(Math.max(0, roundMoney(row.adjusted_amount) - oldWriteoff));
-    const matched = aggBySubId.get(subId);
+    const autoMatch = autoMatchTotals.get(subId);
+    const matched =
+      aggBySubId.get(subId) || (autoMatch ? { paid: 0, closeUnder: false, lastDate: null } : undefined);
 
     if (!matched) {
       // Void restoration (Q14=A): if item previously had finance settlement > 0 and all active batches were voided, restore to OPEN!
@@ -1125,10 +1195,18 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
     }
 
     const collectible = roundMoney(Math.max(0, initialDebt - baseManualAdj));
-    const newSettled = roundMoney(Math.min(collectible, matched.paid));
-    const newOver = roundMoney(Math.max(0, matched.paid - collectible));
-    const rawUnder = roundMoney(Math.max(0, collectible - newSettled));
-    const newWriteoff = matched.closeUnder ? rawUnder : 0;
+    // ใบสำคัญลงได้เฉพาะส่วนที่เหลือจาก Auto-Match
+    const available = roundMoney(
+      Math.max(0, collectible - (autoMatch?.settled || 0) - (autoMatch?.writeoff || 0))
+    );
+    const voucherSettled = roundMoney(Math.min(available, matched.paid));
+    const newSettled = roundMoney((autoMatch?.settled || 0) + voucherSettled);
+    const newOver = roundMoney((autoMatch?.over || 0) + Math.max(0, matched.paid - available));
+    const rawUnder = roundMoney(available - voucherSettled);
+    const newWriteoff = roundMoney((autoMatch?.writeoff || 0) + (matched.closeUnder ? rawUnder : 0));
+    const previousDate = autoMatch && row.last_settled_date ? String(row.last_settled_date) : null;
+    const lastDate =
+      previousDate && (!matched.lastDate || previousDate > matched.lastDate) ? previousDate : matched.lastDate;
     const newAdjusted = roundMoney(baseManualAdj + newWriteoff);
     const remaining = roundMoney(Math.max(0, initialDebt - newSettled - newAdjusted));
     const newStatus: SubledgerStatus =
@@ -1150,7 +1228,7 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
              status = ?,
              last_settled_date = ?
          WHERE id = ?`,
-        [newSettled, newOver, newWriteoff, newAdjusted, remaining, newStatus, matched.lastDate, subId]
+        [newSettled, newOver, newWriteoff, newAdjusted, remaining, newStatus, lastDate, subId]
       );
     }
   }
@@ -1182,12 +1260,12 @@ async function recalculateWithConnection(
   // 1) Primary Monthly Debit source: unified ar_subledger_item (MONTHLY_POSTING), fallback to legacy snapshot or HOSxP live
   const debitPostingMap = new Map<string, number>();
   let drSource = 'MONTHLY_SUBLEDGER';
+  // รวมรายการที่โอนย้ายออกแล้ว (WRITTEN_OFF) เพราะการโอนลงเครดิตแยกไว้ หากตัดเดบิตเดิมทิ้งด้วยยอดจะหายสองครั้ง
   const [monthlySubRows] = await connection.query(
     `SELECT account_code, SUM(initial_debt) AS total_initial
      FROM ar_subledger_item
      WHERE origin_type = 'MONTHLY_POSTING'
        AND origin_period_ym = ?
-       AND status <> 'WRITTEN_OFF'
      GROUP BY account_code`,
     [period.period_ym]
   );
@@ -1293,9 +1371,9 @@ async function recalculateWithConnection(
   const creditAdjMap = new Map<string, number>();
   const [memoRows] = await connection.query(
     `SELECT summary_by_account_json
-     FROM receivable_adjustment_memo
-     WHERE status = 'ISSUED'
-       AND memo_date BETWEEN ? AND ?`,
+     FROM receivable_adjustment_memo m
+     WHERE (m.status = 'ISSUED' OR ${hasReversalSql('m.memo_no')})
+       AND m.memo_date BETWEEN ? AND ?`,
     [period.start_date, period.end_date]
   );
   for (const m of memoRows || []) {
@@ -1323,14 +1401,11 @@ async function recalculateWithConnection(
     `SELECT
        i.debtor_code,
        SUM(
-         CASE
-           WHEN i.settle_action = 'full' THEN COALESCE(i.claimable_amount, 0)
-           ELSE COALESCE(i.paid_amount, 0)
-         END
+         ${SETTLEMENT_DEBTOR_CREDIT_SQL}
        ) AS settled_total
      FROM receivable_settlement_item i
      INNER JOIN receivable_settlement_batch b ON b.id = i.settlement_batch_id
-     WHERE b.status = 'ACTIVE'
+     WHERE (b.status = 'ACTIVE' OR ${hasReversalSql('b.settlement_no')})
        AND b.transfer_date BETWEEN ? AND ?
      GROUP BY i.debtor_code`,
     [period.start_date, period.end_date]
@@ -1763,7 +1838,7 @@ export async function previewUnsettledHosxpHistory(options: {
               NULLIF(TRIM(COALESCE(i.an, '')), '') AS an
        FROM receivable_settlement_item i
        INNER JOIN receivable_settlement_batch b ON b.id = i.settlement_batch_id
-       WHERE b.status = 'ACTIVE' AND i.settle_action = 'full'`
+       WHERE b.status = 'ACTIVE' AND COALESCE(i.settle_action, 'full') <> 'partial'`
     );
     const settledKeys = new Set<string>();
     for (const r of settledRows || []) {
@@ -1886,11 +1961,12 @@ export async function applyCapitationZeroOut(
       // Close individual subledger items of capitation accounts in this month so they don't linger into Aging/Auto-Match (Q13=A)
       await connection.query(
         `UPDATE ar_subledger_item
-         SET adjusted_amount = GREATEST(0, initial_debt - settled_amount),
+         SET capitation_amount = remaining_balance,
+             adjusted_amount = GREATEST(0, initial_debt - settled_amount),
              remaining_balance = 0,
              status = 'SETTLED',
              last_settled_date = ?,
-             notes = LEFT(CONCAT_WS(' | ', notes, '[ตัดเหมาสิ้นเดือน]'), 500)
+             notes = LEFT(CONCAT_WS(' | ', notes, '${CAPITATION_NOTE}'), 500)
          WHERE account_code = ?
            AND status IN ('OPEN', 'PARTIAL')
            AND service_date <= ?`,
@@ -1940,6 +2016,9 @@ export async function addManualEntry(
   if (!allowedTypes.includes(payload.entry_type)) {
     throw new Error('ประเภทรายการปรับปรุงไม่ถูกต้อง');
   }
+  if (isReversalRef(payload.ref_no)) {
+    throw new Error(`เลขอ้างอิงที่ขึ้นต้นด้วย ${REVERSAL_REF_PREFIX} สงวนไว้สำหรับรายการกลับของระบบ`);
+  }
 
   const connection = await getRepstmConnection();
   try {
@@ -1977,22 +2056,41 @@ export async function deleteManualEntry(
   actor: string
 ): Promise<TrialBalancePeriodDetail> {
   await ensureRepstmTables();
-  const connection = await getRepstmConnection();
-  try {
+  return withLedgerWriteLock(async (connection) => {
     const period = await getPeriodByIdOrThrow(connection, periodId);
     if (period.status === 'LOCKED') {
       throw new Error('งวดนี้ถูกล็อกส่งบัญชีแล้ว ไม่สามารถลบรายการปรับปรุงได้');
     }
-    await connection.query(
-      `DELETE FROM ar_trial_balance_manual_entry WHERE id = ? AND period_id = ?`,
+    const [entryRows] = await connection.query<any[]>(
+      `SELECT ref_no, auto_match_batch_id, entry_type, account_code FROM ar_trial_balance_manual_entry WHERE id = ? AND period_id = ? LIMIT 1`,
       [entryId, period.id]
     );
+    if (isReversalRef(entryRows?.[0]?.ref_no)) {
+      throw new Error('รายการนี้เป็นรายการกลับจากการยกเลิกเอกสารในงวดที่ล็อกแล้ว จึงลบไม่ได้');
+    }
+    if (entryRows?.[0]?.auto_match_batch_id) {
+      throw new Error('รายการนี้มาจาก Auto-Match กรุณายกเลิกทั้งชุดแทนการลบ เพื่อคืนยอดลูกหนี้และเงินที่ใช้ไป');
+    }
+    const entry = entryRows?.[0];
+    await connection.beginTransaction();
+    try {
+      await connection.query(
+        `DELETE FROM ar_trial_balance_manual_entry WHERE id = ? AND period_id = ?`,
+        [entryId, period.id]
+      );
+      // รายการตัดเหมาที่ระบบสร้างปิดลูกหนี้รายตัวไว้ด้วย จึงต้องเปิดคืนพร้อมกัน
+      if (entry?.entry_type === 'CAPITATION_CLEAR' && entry.ref_no === `CAP-${period.period_ym}`) {
+        await reopenCapitationItems(connection, String(entry.account_code), period.end_date);
+      }
+      await connection.commit();
+    } catch (err) {
+      await connection.rollback();
+      throw err;
+    }
     return await recalculateWithConnection(connection, period, actor, {
       skipHosxpPull: true,
     });
-  } finally {
-    connection.release();
-  }
+  });
 }
 
 export async function getAccountSubledger(
@@ -2124,12 +2222,32 @@ export async function lockTrialBalancePeriod(
   actor: string
 ): Promise<TrialBalancePeriodDetail> {
   await ensureRepstmTables();
-  const connection = await getRepstmConnection();
-  try {
-    const period = await getPeriodByIdOrThrow(connection, periodId);
+  return withLedgerWriteLock(async (connection) => {
+    let period = await getPeriodByIdOrThrow(connection, periodId);
     if (period.status === 'LOCKED') {
       throw new Error('งวดนี้ถูกล็อกส่งบัญชีอยู่แล้ว');
     }
+
+    // งวดก่อนหน้าที่ยังเปิดและมียอดต้องล็อกก่อน มิฉะนั้นยอดยกมาของงวดนี้จะค้างเป็นยอดเก่า
+    const [earlierOpen] = await connection.query<any[]>(
+      `SELECT p.period_label FROM ar_trial_balance_period p
+       WHERE p.status = 'OPEN' AND p.period_ym < ?
+         AND EXISTS (
+           SELECT 1 FROM ar_trial_balance_line l
+           WHERE l.period_id = p.id
+             AND (l.opening_balance <> 0 OR l.debit_posting <> 0 OR l.debit_adjustment <> 0
+               OR l.credit_settlement <> 0 OR l.credit_adjustment <> 0 OR l.closing_balance <> 0)
+         )
+       ORDER BY p.period_ym ASC LIMIT 1`,
+      [period.period_ym]
+    );
+    if (Array.isArray(earlierOpen) && earlierOpen.length > 0) {
+      throw new Error(`กรุณาปิดงวด${String(earlierOpen[0].period_label || 'ก่อนหน้า')} ก่อน จึงจะปิดงวดนี้ได้`);
+    }
+
+    // คำนวณก่อนล็อก เพื่อให้เอกสารที่เพิ่งบันทึกในงวดนี้อยู่ในยอดที่ล็อก
+    await recalculateWithConnection(connection, period, actor, { skipHosxpPull: true });
+    period = await getPeriodByIdOrThrow(connection, period.id);
 
     const nowIso = new Date().toISOString();
     const nextLog: PeriodAuditEntry[] = [
@@ -2172,9 +2290,7 @@ export async function lockTrialBalancePeriod(
 
     const updated = await getPeriodByIdOrThrow(connection, period.id);
     return await buildPeriodDetailFromConnection(connection, updated);
-  } finally {
-    connection.release();
-  }
+  });
 }
 
 // ==========================================
@@ -2185,6 +2301,52 @@ const chunkArray = <T,>(arr: T[], size: number): T[][] => {
   const out: T[][] = [];
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
   return out;
+};
+
+/** แถวการจ่ายของชุดนำเข้าปัจจุบัน ไม่รวมชุดที่ถูกแทนแล้ว */
+const paymentRowSql = (source: 'STM' | 'REP'): string =>
+  source === 'STM'
+    ? `SELECT id, data_type, record_uid, tran_id, statement_no, hn, an, vn, pid, service_datetime, senddate,
+              paid_amount, filename
+       FROM repstm_statement_data p
+       WHERE NOT EXISTS (SELECT 1 FROM repstm_import_batch r WHERE r.replaces_batch_id = p.batch_id)`
+    : `SELECT id, 'REP' AS data_type, record_uid, tran_id, rep_no, hn, an, vn, pid, admdate, dchdate, senddate,
+              compensated, nhso, filename
+       FROM rep_data p
+       WHERE NOT EXISTS (SELECT 1 FROM repstm_import_batch r WHERE r.replaces_batch_id = p.batch_id)`;
+
+const toPaymentCandidate = (
+  source: 'STM' | 'REP',
+  r: any
+): { candidate: PaymentMatchCandidate; identity: PaymentIdentity } => {
+  const id = Number(r.id);
+  const candidate: PaymentMatchCandidate = {
+    source,
+    source_id: id,
+    ref_no: String((source === 'STM' ? r.statement_no : r.rep_no) || `${source}-${id}`),
+    hn: r.hn ? String(r.hn) : null,
+    an: r.an ? String(r.an) : null,
+    vn: r.vn ? String(r.vn) : null,
+    cid: r.pid ? String(r.pid) : null,
+    service_date: normalizeDateStr(
+      source === 'STM' ? r.service_datetime || r.senddate : r.admdate || r.dchdate || r.senddate
+    ),
+    paid_amount: (source === 'STM' ? resolveStatementPaidAmount(r) : resolveRepPaidAmount(r)) ?? 0,
+    transfer_date: normalizeDateStr(
+      source === 'STM' ? r.senddate || r.service_datetime : r.senddate || r.dchdate || r.admdate
+    ),
+    filename: String(r.filename || ''),
+  };
+  const identity: PaymentIdentity = {
+    source: String(r.data_type).toUpperCase() as PaymentIdentity['source'],
+    record_uid: String(r.record_uid || ''),
+    tran_id: r.tran_id ? String(r.tran_id) : null,
+    ref_no: candidate.ref_no,
+    hn: candidate.hn,
+    an: candidate.an,
+    service_date: candidate.service_date,
+  };
+  return { candidate: { ...candidate, payment_key: resolvePaymentKey(identity) }, identity };
 };
 
 export async function previewSubledgerAutoMatch(
@@ -2264,77 +2426,14 @@ export async function previewSubledgerAutoMatch(
       if (it.cid && it.cid !== '-') cidSet.add(it.cid.trim());
     }
 
-    const candidates: PaymentMatchCandidate[] = [];
-    const seenStm = new Set<number>();
-    const seenRep = new Set<number>();
-
-    const fetchByColumn = async (
-      table: 'repstm_statement_data' | 'rep_data',
-      col: 'an' | 'hn' | 'pid',
-      values: string[]
-    ) => {
-      if (values.length === 0) return;
+    const fetched = new Map<string, ReturnType<typeof toPaymentCandidate>>();
+    const fetchByColumn = async (source: 'STM' | 'REP', col: 'an' | 'hn' | 'pid', values: string[]) => {
       for (const batch of chunkArray(values, 400)) {
-        const placeholders = batch.map(() => '?').join(',');
-        if (table === 'repstm_statement_data') {
-          const [rows] = await connection.query<any[]>(
-            `SELECT id, statement_no, hn, an, vn, pid, service_datetime, senddate,
-                    paid_amount, amount, filename
-             FROM repstm_statement_data
-             WHERE ${col} IN (${placeholders})
-               AND (COALESCE(paid_amount, 0) > 0 OR COALESCE(amount, 0) > 0)`,
-            batch
-          );
-          for (const r of rows || []) {
-            const id = Number(r.id);
-            if (seenStm.has(id)) continue;
-            seenStm.add(id);
-            const paid = roundMoney(Number(r.paid_amount) > 0 ? r.paid_amount : r.amount);
-            if (paid <= 0) continue;
-            candidates.push({
-              source: 'STM',
-              source_id: id,
-              ref_no: String(r.statement_no || `STM-${id}`),
-              hn: r.hn ? String(r.hn) : null,
-              an: r.an ? String(r.an) : null,
-              vn: r.vn ? String(r.vn) : null,
-              cid: r.pid ? String(r.pid) : null,
-              service_date: normalizeDateStr(r.service_datetime || r.senddate),
-              paid_amount: paid,
-              transfer_date: normalizeDateStr(r.senddate || r.service_datetime),
-              filename: String(r.filename || ''),
-            });
-          }
-        } else {
-          const [rows] = await connection.query<any[]>(
-            `SELECT id, rep_no, hn, an, vn, pid, admdate, dchdate, senddate,
-                    compensated, nhso, filename
-             FROM rep_data
-             WHERE ${col} IN (${placeholders})
-               AND (COALESCE(compensated, 0) > 0 OR COALESCE(nhso, 0) > 0)`,
-            batch
-          );
-          for (const r of rows || []) {
-            const id = Number(r.id);
-            if (seenRep.has(id)) continue;
-            seenRep.add(id);
-            const paid = roundMoney(Number(r.compensated) > 0 ? r.compensated : r.nhso);
-            if (paid <= 0) continue;
-            candidates.push({
-              source: 'REP',
-              source_id: id,
-              ref_no: String(r.rep_no || `REP-${id}`),
-              hn: r.hn ? String(r.hn) : null,
-              an: r.an ? String(r.an) : null,
-              vn: r.vn ? String(r.vn) : null,
-              cid: r.pid ? String(r.pid) : null,
-              service_date: normalizeDateStr(r.admdate || r.dchdate || r.senddate),
-              paid_amount: paid,
-              transfer_date: normalizeDateStr(r.senddate || r.dchdate || r.admdate),
-              filename: String(r.filename || ''),
-            });
-          }
-        }
+        const [rows] = await connection.query<any[]>(
+          `${paymentRowSql(source)} AND p.${col} IN (${batch.map(() => '?').join(',')})`,
+          batch
+        );
+        for (const r of rows || []) fetched.set(`${source}:${Number(r.id)}`, toPaymentCandidate(source, r));
       }
     };
 
@@ -2343,19 +2442,40 @@ export async function previewSubledgerAutoMatch(
     const cidList = Array.from(cidSet);
 
     if (sources.includes('STM')) {
-      await fetchByColumn('repstm_statement_data', 'an', anList);
-      await fetchByColumn('repstm_statement_data', 'hn', hnList);
-      await fetchByColumn('repstm_statement_data', 'pid', cidList);
+      await fetchByColumn('STM', 'an', anList);
+      await fetchByColumn('STM', 'hn', hnList);
+      await fetchByColumn('STM', 'pid', cidList);
     }
     if (sources.includes('REP')) {
-      await fetchByColumn('rep_data', 'an', anList);
-      await fetchByColumn('rep_data', 'hn', hnList);
-      await fetchByColumn('rep_data', 'pid', cidList);
+      await fetchByColumn('REP', 'an', anList);
+      await fetchByColumn('REP', 'hn', hnList);
+      await fetchByColumn('REP', 'pid', cidList);
     }
 
-    return matchSubledgerWithPayments(subledgerItems, candidates, {
-      maxDateDiffDays: options?.maxDateDiffDays ?? 1,
-    });
+    const paidRows = [...fetched.values()].filter((p) => p.candidate.paid_amount > 0);
+    const unpaidCandidates = [...fetched.values()].filter((p) => p.candidate.paid_amount <= 0).map((p) => p.candidate);
+    const usedPayments = await findUsedPayments(connection, paidRows.map((p) => p.identity));
+    const isUsed = (p: (typeof paidRows)[number]) => usedPayments.has(resolvePaymentKey(p.identity));
+    const candidates = paidRows.filter((p) => !isUsed(p)).map((p) => p.candidate);
+    const usedCandidates = paidRows.filter(isUsed).map((p) => p.candidate);
+
+    const matchOptions = { maxDateDiffDays: options?.maxDateDiffDays ?? 1 };
+    const summary = matchSubledgerWithPayments(subledgerItems, candidates, matchOptions);
+    return {
+      ...summary,
+      awaiting_payment_count: countItemsAwaitingPayment(
+        subledgerItems,
+        summary.proposals,
+        unpaidCandidates,
+        matchOptions
+      ),
+      used_payment_count: countItemsAwaitingPayment(
+        subledgerItems,
+        summary.proposals,
+        usedCandidates,
+        matchOptions
+      ),
+    };
   } finally {
     connection.release();
   }
@@ -2373,6 +2493,7 @@ export async function commitSubledgerAutoMatch(
       ref_no?: string;
       transfer_date?: string;
       source?: 'STM' | 'REP';
+      source_id?: number;
     }>;
     closeUnderAsAdjustment?: boolean;
   },
@@ -2392,7 +2513,13 @@ export async function commitSubledgerAutoMatch(
   }
 
   const connection = await getRepstmConnection();
+  let locked = false;
   try {
+    // ใช้ lock เดียวกับการออกใบสำคัญ เพื่อไม่ให้สองคำขอตัดหนี้จากยอดค้างเดียวกัน
+    const [lockRows] = await connection.query<any[]>("SELECT GET_LOCK('FDH_SETTLEMENT_WRITE', 15) AS acquired");
+    if (Number(lockRows?.[0]?.acquired) !== 1) throw new Error('มีการบันทึกตัดลูกหนี้อยู่ กรุณาลองใหม่');
+    locked = true;
+
     const period = await getPeriodByIdOrThrow(connection, periodId);
     if (period.status === 'LOCKED') {
       throw new Error('งวดนี้ถูกล็อกส่งบัญชีแล้ว ไม่สามารถตัดรับชำระได้');
@@ -2407,6 +2534,26 @@ export async function commitSubledgerAutoMatch(
 
     await connection.beginTransaction();
     try {
+      // อ่านยอดจ่ายจากฐานข้อมูล ไม่ใช้ยอดที่หน้าจอส่งมา และล็อกแถวไว้ไม่ให้ชุดนำเข้าถูกลบระหว่างตัด
+      const paymentRows = new Map<string, ReturnType<typeof toPaymentCandidate>>();
+      for (const source of ['STM', 'REP'] as const) {
+        const ids = [
+          ...new Set(items.filter((i) => (i.source || 'STM') === source).map((i) => Number(i.source_id))),
+        ].filter((id) => Number.isSafeInteger(id) && id > 0);
+        for (const batch of chunkArray(ids, 400)) {
+          const [rows] = await connection.query<any[]>(
+            `${paymentRowSql(source)} AND p.id IN (${batch.map(() => '?').join(',')}) FOR UPDATE`,
+            batch
+          );
+          for (const r of rows || []) paymentRows.set(`${source}:${Number(r.id)}`, toPaymentCandidate(source, r));
+        }
+      }
+      const usedPayments = await findUsedPayments(
+        connection,
+        [...paymentRows.values()].map((p) => p.identity)
+      );
+      const usageRows: Parameters<typeof recordPaymentUsage>[2] = [];
+
       for (const reqItem of items) {
         const subId = Number(reqItem.subledger_id);
         if (!Number.isSafeInteger(subId) || subId <= 0) continue;
@@ -2414,28 +2561,41 @@ export async function commitSubledgerAutoMatch(
         const [rows] = await connection.query<any[]>(
           `SELECT id, account_code, initial_debt, settled_amount, adjusted_amount, over_amount, remaining_balance, status
            FROM ar_subledger_item
-           WHERE id = ? LIMIT 1`,
+           WHERE id = ? LIMIT 1 FOR UPDATE`,
           [subId]
         );
-        if (!Array.isArray(rows) || rows.length === 0) continue;
-        const row = rows[0];
-        const currentRemaining = roundMoney(row.remaining_balance);
-        if (currentRemaining <= 0.005) continue;
-
-        const rawPaid = Number(reqItem.paid_amount ?? reqItem.settled_to_apply) || 0;
-        const applySettle = roundMoney(Math.min(currentRemaining, Math.max(0, Number(reqItem.settled_to_apply) || 0)));
-        if (applySettle <= 0) continue;
-
-        const applyOver = roundMoney(
-          reqItem.over_amount !== undefined
-            ? Math.max(0, Number(reqItem.over_amount) || 0)
-            : Math.max(0, rawPaid - currentRemaining)
+        const row = Array.isArray(rows) ? rows[0] : undefined;
+        const currentRemaining = roundMoney(row?.remaining_balance);
+        // ยอดค้างตอนค้นหา = ยอดตัด + ส่วนต่ำ หากไม่ตรงแปลว่ามีผู้ตัดหรือปรับรายการนี้ไปแล้ว
+        const previewRemaining = roundMoney(
+          (Number(reqItem.settled_to_apply) || 0) + (Number(reqItem.under_amount) || 0)
         );
+        if (!row || currentRemaining <= 0.005 || Math.abs(currentRemaining - previewRemaining) > 0.005) {
+          throw new Error('ยอดค้างรับเปลี่ยนไปหลังการค้นหา อาจมีผู้อื่นตัดรายการนี้แล้ว กรุณาค้นหาคู่ตัดหนี้ใหม่');
+        }
+
+        const payment = paymentRows.get(`${reqItem.source || 'STM'}:${Number(reqItem.source_id)}`);
+        const paid = payment?.candidate.paid_amount ?? 0;
+        const applySettle = roundMoney(Math.min(currentRemaining, paid));
+        if (!payment || paid <= 0.005 || Math.abs(applySettle - (Number(reqItem.settled_to_apply) || 0)) > 0.005) {
+          throw new Error('ข้อมูลการจ่ายเปลี่ยนไปหลังการค้นหา กรุณาค้นหาคู่ตัดหนี้ใหม่');
+        }
+        const usedBy = usedPayments.get(resolvePaymentKey(payment.identity));
+        if (usedBy) {
+          throw new Error(`เงินรายการ ${payment.candidate.ref_no} ใช้ตัดหนี้ไปแล้ว: ${usedBy.label} กรุณาค้นหาคู่ตัดหนี้ใหม่`);
+        }
+        const applyOver = roundMoney(Math.max(0, paid - currentRemaining));
         const residual = roundMoney(Math.max(0, currentRemaining - applySettle));
         const applyUnder =
           payload.closeUnderAsAdjustment && residual > 0.005
             ? roundMoney(Math.min(residual, Math.max(0, Number(reqItem.under_amount ?? residual))))
             : 0;
+        usageRows.push({
+          payment: payment.identity,
+          paid_amount: paid,
+          subledger_id: subId,
+          applied: { settled: applySettle, writeoff: applyUnder, over: applyOver },
+        });
 
         const newSettled = roundMoney(roundMoney(row.settled_amount) + applySettle);
         const newAdjusted = roundMoney(roundMoney(row.adjusted_amount) + applyUnder);
@@ -2476,6 +2636,10 @@ export async function commitSubledgerAutoMatch(
         creditByAccount.set(accCode, bucket);
       }
 
+      if (usageRows.length > 0) {
+        await recordPaymentUsage(connection, { type: 'AUTO_MATCH', ref: autoMatchBatchId }, usageRows, actor);
+      }
+
       for (const [accCode, stat] of creditByAccount.entries()) {
         const totalCr = roundMoney(stat.settled + stat.under);
         if (totalCr <= 0) continue;
@@ -2512,7 +2676,15 @@ export async function commitSubledgerAutoMatch(
       detail,
     };
   } finally {
-    connection.release();
+    let reusable = true;
+    try {
+      if (locked) await connection.query("SELECT RELEASE_LOCK('FDH_SETTLEMENT_WRITE')");
+    } catch {
+      reusable = false;
+      connection.destroy();
+    } finally {
+      if (reusable) connection.release();
+    }
   }
 }
 
@@ -2683,6 +2855,90 @@ export async function reclassifySubledgerItems(
   }
 }
 
+export interface LockedPeriodReversal {
+  locked_period_label: string;
+  reversal_period_ym: string;
+  reversal_period_label: string;
+}
+
+/**
+ * ยกเลิกเอกสารที่นับอยู่ในงวดที่ล็อกแล้ว: คงยอดงวดเดิมไว้ และลงรายการกลับในงวดที่เปิดอยู่ถัดไป
+ * ต้องเรียกภายใน transaction และ lock การเขียนลูกหนี้ คืน null เมื่อไม่ต้องลงรายการกลับ
+ */
+export async function postLockedPeriodReversal(
+  connection: any,
+  doc: {
+    kind: 'SETTLEMENT' | 'MEMO';
+    id: number;
+    docNo: string;
+    reason: string;
+    /** ยอดที่เอกสารเดิมลงไว้ต่อบัญชี */
+    posted: Array<{ account_code: string; debit: number; credit: number }>;
+  },
+  actor: string
+): Promise<LockedPeriodReversal | null> {
+  const [table, dateColumn] =
+    doc.kind === 'SETTLEMENT'
+      ? ['receivable_settlement_batch', 'transfer_date']
+      : ['receivable_adjustment_memo', 'memo_date'];
+  const [lockedRows] = await connection.query(
+    `SELECT p.period_ym, p.period_label, COALESCE(d.created_at <= p.locked_at, 1) AS counted
+     FROM ${table} d
+     INNER JOIN ar_trial_balance_period p ON d.${dateColumn} BETWEEN p.start_date AND p.end_date
+     WHERE d.id = ? AND p.status = 'LOCKED' LIMIT 1`,
+    [doc.id]
+  );
+  const lockedPeriod = Array.isArray(lockedRows) ? lockedRows[0] : undefined;
+  // เอกสารที่บันทึกหลังล็อก (ก่อนมีการป้องกัน) ไม่เคยอยู่ในยอดที่ล็อก จึงไม่มีอะไรให้กลับรายการ
+  if (!lockedPeriod || !Number(lockedPeriod.counted)) return null;
+
+  const [openRows] = await connection.query(
+    `SELECT period_ym FROM ar_trial_balance_period
+     WHERE status = 'OPEN' AND period_ym > ? ORDER BY period_ym ASC LIMIT 1`,
+    [lockedPeriod.period_ym]
+  );
+  let targetYm = Array.isArray(openRows) && openRows[0] ? String(openRows[0].period_ym) : '';
+  if (!targetYm) {
+    const [lastRows] = await connection.query(`SELECT MAX(period_ym) AS last_ym FROM ar_trial_balance_period`);
+    targetYm = getNextPeriodYm(String(lastRows[0].last_ym));
+  }
+  const target = await getPeriodByIdOrThrow(connection, await createPeriodWithOpening(connection, targetYm, actor));
+
+  const label = doc.kind === 'SETTLEMENT' ? 'ใบสำคัญ' : 'หนังสือปรับปรุง';
+  const description = `กลับรายการ${label} ${doc.docNo} (${String(lockedPeriod.period_label)}): ${doc.reason}`.slice(0, 500);
+  for (const row of doc.posted) {
+    const code = normalizeAccountCode(row.account_code);
+    if (!code || code === '-') continue;
+    for (const [entryType, amount] of [
+      ['MANUAL_DEBIT', roundMoney(row.credit)],
+      ['MANUAL_CREDIT', roundMoney(row.debit)],
+    ] as const) {
+      if (amount <= 0) continue;
+      await connection.query(
+        `INSERT INTO ar_trial_balance_manual_entry
+           (period_id, account_code, entry_type, amount, entry_date, ref_no, description, created_by)
+         VALUES (?, ?, ?, ?, LEAST(GREATEST(CURDATE(), ?), ?), ?, ?, ?)`,
+        [
+          target.id,
+          code,
+          entryType,
+          amount,
+          target.start_date,
+          target.end_date,
+          `${REVERSAL_REF_PREFIX}${doc.docNo}`,
+          description,
+          (actor || 'system').slice(0, 64),
+        ]
+      );
+    }
+  }
+  return {
+    locked_period_label: String(lockedPeriod.period_label || ''),
+    reversal_period_ym: target.period_ym,
+    reversal_period_label: target.period_label,
+  };
+}
+
 export async function unlockTrialBalancePeriod(
   periodId: number,
   reason: string,
@@ -2693,11 +2949,18 @@ export async function unlockTrialBalancePeriod(
   if (!cleanReason) {
     throw new Error('กรุณาระบุเหตุผลในการปลดล็อกงวด');
   }
-  const connection = await getRepstmConnection();
-  try {
+  return withLedgerWriteLock(async (connection) => {
     const period = await getPeriodByIdOrThrow(connection, periodId);
     if (period.status !== 'LOCKED') {
       throw new Error('งวดนี้ยังเปิดอยู่ ไม่จำเป็นต้องปลดล็อก');
+    }
+    const [laterLocked] = await connection.query<any[]>(
+      `SELECT period_label FROM ar_trial_balance_period
+       WHERE status = 'LOCKED' AND period_ym > ? ORDER BY period_ym DESC LIMIT 1`,
+      [period.period_ym]
+    );
+    if (Array.isArray(laterLocked) && laterLocked.length > 0) {
+      throw new Error(`กรุณาปลดล็อกงวด${String(laterLocked[0].period_label || 'ถัดไป')} ก่อน เพราะยอดยกมาของงวดนั้นมาจากงวดนี้`);
     }
 
     const nowIso = new Date().toISOString();
@@ -2715,9 +2978,7 @@ export async function unlockTrialBalancePeriod(
 
     const updated = await getPeriodByIdOrThrow(connection, period.id);
     return await buildPeriodDetailFromConnection(connection, updated);
-  } finally {
-    connection.release();
-  }
+  });
 }
 
 // ==========================================

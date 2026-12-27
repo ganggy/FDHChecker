@@ -1,3 +1,4 @@
+import { sqlDateText } from '../src/utils/dateUtils.js';
 import type { RowDataPacket } from 'mysql2/promise';
 import { activeHospitalDatabaseConfig, type HospitalConnection } from './hospitalDatabase.js';
 import { getUTFConnection } from './db.js';
@@ -60,7 +61,6 @@ export type AncDentalCompletionAssessment = AncDentalCompletionSnapshot & {
 };
 
 const normalizeCode = (value: unknown) => String(value ?? '').trim().toUpperCase().replace(/[.\-\s]/g, '');
-const sqlDate = (value: unknown) => value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? '').slice(0, 10);
 
 export const isAncDentalServiceKind = (value: unknown): value is AncDentalServiceKind => value === 'exam' || value === 'clean';
 
@@ -176,7 +176,7 @@ const loadSnapshot = async (
     kind,
     vn: String(visit.vn),
     hn: String(visit.hn),
-    serviceDate: sqlDate(visit.vstdate),
+    serviceDate: sqlDateText(visit.vstdate),
     sex: String(visit.sex || ''),
     hasAncDiagnosis: Boolean(Number(visit.has_anc_diag || 0)),
     hasAdp: Boolean(Number(visit.has_adp || 0)),

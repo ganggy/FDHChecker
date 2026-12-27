@@ -1,3 +1,4 @@
+import { bangkokDate } from '../utils/dateUtils';
 import { useState, useEffect, useEffectEvent, useMemo } from 'react';
 import { thaiBahtText } from '../utils/thaiBahtText';
 import './AnnualHealthCheckupReportPage.css';
@@ -221,7 +222,7 @@ const STORAGE_KEYS = {
 };
 
 export function AnnualHealthCheckupReportPage() {
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayStr = useMemo(() => bangkokDate(), []);
 
   // Filter States
   const [dateStart, setDateStart] = useState<string>(todayStr);

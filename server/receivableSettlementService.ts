@@ -158,7 +158,7 @@ const BAD_DEBT_ACCOUNT = { code: '5104010101.101', name: 'ค่าเผื่�
 const OVERPAY_ACCOUNT = { code: '4301020105.101', name: 'รายได้ค่ารักษาพยาบาลสูงกว่าเกณฑ์/เงินชดเชยเพิ่ม' };
 
 /** สร้างรายการบัญชีชุดเดียวกันทั้งหน้าพรีวิวและตอนบันทึก โดยเครดิตลูกหนี้แยกตามรหัสบัญชีจาก mapping สิทธิ์ */
-type SubledgerSync = (connection: PoolConnection) => Promise<void>;
+type SubledgerSync = (connection: PoolConnection) => Promise<unknown>;
 const syncAllSubledger: SubledgerSync = (connection) => syncSubledgerSettlements(connection, '2099-12-31');
 
 /** ใบสำคัญบันทึกไปแล้วจึงไม่โยนข้อผิดพลาด แต่ต้องคืนคำเตือนให้ผู้ใช้รู้ว่ายอดรายตัวยังไม่ตรง */

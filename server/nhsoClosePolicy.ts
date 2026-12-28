@@ -25,6 +25,20 @@ export interface NhsoCloseVisit {
 
 const text = (value: unknown) => String(value ?? '').trim();
 
+export const NHSO_CLOSE_UNKNOWN_MESSAGE =
+  'ส่งปิดสิทธิออกไปแล้วแต่ไม่ได้รับผลจาก สปสช. ไม่ทราบว่าปิดแล้วหรือไม่ กรุณาตรวจสถานะกับ สปสช. ก่อน แล้วส่งซ้ำได้จากหน้าปิดสิทธิ สปสช.';
+
+/** มีเวลาส่งแต่ไม่มีเวลาตอบ คือส่งออกไปแล้วและยังไม่ทราบผล */
+export const isNhsoCloseUnknown = (row: {
+  nhso_status?: unknown;
+  nhso_requst_datetime?: unknown;
+  nhso_response_datetime?: unknown;
+}) => text(row.nhso_status) === 'E' && Boolean(row.nhso_requst_datetime) && !row.nhso_response_datetime;
+
+/** เงื่อนไข SQL เดียวกับ isNhsoCloseUnknown */
+export const NHSO_CLOSE_UNKNOWN_SQL =
+  "(IFNULL(ncp.nhso_status, '') = 'E' AND ncp.nhso_requst_datetime IS NOT NULL AND ncp.nhso_response_datetime IS NULL)";
+
 export const isValidThaiCid = (cid: string) => {
   if (!/^\d{13}$/.test(cid)) return false;
   let sum = 0;

@@ -301,11 +301,50 @@ test('syncSubledgerSettlements posts every installment of a visit to the same op
   const two: Array<[string, number, string]> = [['VN-A', 400, '2026-10-10'], ['VN-A', 600, '2026-11-10']];
   assert.deepEqual(await run(two), [[1, 1000, 0, 'SETTLED']]);
   assert.deepEqual(await run(two, { by: 'cid' }), [[1, 1000, 0, 'SETTLED']]);
-  assert.deepEqual(await run(two, { upToDate: '2026-10-31' }), [[1, 400, 600, 'PARTIAL']]);
   // Another visit of the same patient on that day must keep its own debt
   assert.deepEqual(await run([['VN-A', 400, '2026-10-10'], ['VN-B', 300, '2026-10-20'], ['VN-A', 600, '2026-11-10']], { debts: 2 }),
     [[1, 1000, 0, 'SETTLED'], [2, 300, 700, 'PARTIAL']]);
   assert.deepEqual(await run([['VN-A', 400, '2026-10-10'], ['VN-B', 300, '2026-10-20']]), [[1, 400, 600, 'PARTIAL']]);
+});
+
+test('recalculating an older month keeps later payments on the debt and reports them for that month', async () => {
+  type Voucher = [paid: number, action: string, transferDate: string];
+  const run = async (vouchers: Voucher[], upToDate: string, settled = 0) => {
+    let update: unknown[] | null = null;
+    const connection = {
+      async query(sql: string, values: unknown[] = []) {
+        if (sql.includes('FROM receivable_settlement_item i')) {
+          return [vouchers.map(([paid, action, transferDate], index) => ({
+            id: index + 1, patient_type: 'OPD', vn: 'DEMO-VN', debtor_code: '1102050102.602', claimable_amount: 1000,
+            paid_amount: paid, settle_action: action, transfer_date: transferDate,
+          }))];
+        }
+        if (sql.includes('FROM ar_subledger_item')) {
+          return [[{
+            id: 7, visit_key: 'OPD:DEMO-VN', account_code: '1102050102.602', patient_type: 'OPD', vn: 'DEMO-VN',
+            service_date: '2026-09-05', initial_debt: 1000, settled_amount: settled, adjusted_amount: 0, writeoff_amount: 0,
+            over_amount: 0, status: settled >= 1000 ? 'SETTLED' : settled > 0 ? 'PARTIAL' : 'OPEN', auto_match_batch_id: null, notes: '',
+          }]];
+        }
+        if (sql.includes('UPDATE ar_subledger_item')) { update = values; return [{}]; }
+        throw new Error('unexpected fixture query');
+      },
+    };
+    const later = await syncSubledgerSettlements(connection, upToDate);
+    return { update: update as unknown[] | null, later: [...later] };
+  };
+
+  const paidInOctober: Voucher[] = [[1000, 'full', '2026-10-20']];
+  assert.deepEqual(await run(paidInOctober, '2026-09-30', 1000), { update: null, later: [[7, 1000]] });
+  assert.deepEqual(await run(paidInOctober, '2026-10-31', 1000), { update: null, later: [] });
+  // A debt that an earlier version had reopened is closed again
+  assert.deepEqual((await run(paidInOctober, '2026-09-30')).update?.slice(0, 7), [1000, 0, 0, 0, 0, 'SETTLED', '2026-10-20']);
+
+  const installments: Voucher[] = [[300, 'partial', '2026-09-20'], [200, 'partial', '2026-10-20']];
+  assert.deepEqual(await run(installments, '2026-09-30', 500), { update: null, later: [[7, 200]] });
+  assert.deepEqual(await run([[300, 'partial', '2026-09-20'], [500, 'writeoff_diff', '2026-10-20']], '2026-09-30').then((x) => x.later), [[7, 700]]);
+  // Only a debt with no active voucher at all is restored
+  assert.deepEqual((await run([], '2026-09-30', 1000)).update, [0, 1000, 'OPEN', 7]);
 });
 
 test('syncSubledgerSettlements combines vouchers with recorded auto-matches and reopens the debt when the voucher is void', async () => {

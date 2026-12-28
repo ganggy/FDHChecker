@@ -1,6 +1,6 @@
 import { getUTFConnection, getAppSetting } from './db.js';
 import { readHospitalIdentity } from './siteProfile.js';
-import { isValidThaiCid } from './nhsoClosePolicy.js';
+import { isValidThaiCid, NHSO_CLOSE_UNKNOWN_SQL } from './nhsoClosePolicy.js';
 import { submitNhsoClosePrivileges } from './repositories/claims.repository.js';
 
 export const NHSO_CLOSE_SETTINGS_KEY = 'nhso_close_settings';
@@ -63,7 +63,8 @@ let todayDate = getTodayDateString();
  * 4. ยังไม่มีการปิดสิทธิ์ (ยังไม่มี EP... หรือ nhso_status <> 'Y')
  * 5. เวลาจำหน่าย/การเงิน/ตรวจเสร็จ ผ่านไปแล้วเกิน delayMinutes (ค่าเริ่มต้น 20 นาที)
  * 6. ไม่ปิดซ้ำรายการที่ถูกยกเลิก (C) และเว้น 30 นาทีก่อนลองรายการที่ผิดพลาด (E) อีกครั้ง
- * 7. รองรับการคัดกรองหรือจัดลำดับเคสล้างแผล ฉีดยาต่อเนื่อง ที่ไม่ได้พบแพทย์ก่อนเป็นพิเศษ
+ * 7. ไม่หยิบรายการที่ส่งไปแล้วแต่ไม่ทราบผล ต้องให้ผู้ใช้ตรวจสถานะกับ สปสช. ก่อน
+ * 8. รองรับการคัดกรองหรือจัดลำดับเคสล้างแผล ฉีดยาต่อเนื่อง ที่ไม่ได้พบแพทย์ก่อนเป็นพิเศษ
  */
 export const getNhsoAutoCloseCandidates = async (options: {
   delayMinutes: number;
@@ -165,6 +166,7 @@ export const getNhsoAutoCloseCandidates = async (options: {
            OR ncp.nhso_requst_datetime IS NULL
            OR TIMESTAMPDIFF(MINUTE, ncp.nhso_requst_datetime, NOW()) >= 30
          )
+         AND NOT ${NHSO_CLOSE_UNKNOWN_SQL}
          AND pt.cid IS NOT NULL AND CHAR_LENGTH(TRIM(pt.cid)) = 13
          AND (
            IFNULL(ncp.nhso_status, '') NOT IN ('Y', 'C')

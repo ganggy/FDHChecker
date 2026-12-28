@@ -12,6 +12,7 @@ import { ensureRepstmTables } from './db/schema.js';
 import { getRepstmConnection, getUTFConnection } from './db/connection.js';
 import { readHospitalIdentity } from './siteProfile.js';
 import { loadErrorCatalog } from './aiErrorTools.js';
+import { MOPH_UNKNOWN_FLAG } from './mophSubmission.js';
 
 export type ClaimChannelGroupKey = 'dmis' | 'national' | 'eclaim' | 'files43' | 'platforms';
 
@@ -624,7 +625,7 @@ async function loadHubVisits(startDate: string, endDate: string): Promise<{
       safeVnSet(`SELECT DISTINCT e.vn FROM er_regist e JOIN ovst o ON o.vn = e.vn WHERE o.vstdate BETWEEN ? AND ? AND e.er_pt_type IN ('1', '2')`, [startDate, endDate]),
       safeVnSet(`SELECT DISTINCT n.vn FROM nhso_confirm_privilege n JOIN ovst o ON o.vn = n.vn WHERE o.vstdate BETWEEN ? AND ? AND n.nhso_status = 'Y' AND n.nhso_authen_code LIKE 'EP%'`, [startDate, endDate]),
       safeVnSet(`SELECT DISTINCT a.vn FROM authenhos a JOIN ovst o ON o.vn = a.vn WHERE o.vstdate BETWEEN ? AND ? AND a.claim_code LIKE 'EP%'`, [startDate, endDate]),
-      safeVnSet(`SELECT DISTINCT m.vn FROM mophclaim_send m JOIN ovst o ON o.vn = m.vn WHERE o.vstdate BETWEEN ? AND ?`, [startDate, endDate]),
+      safeVnSet(`SELECT DISTINCT m.vn FROM mophclaim_send m JOIN ovst o ON o.vn = m.vn WHERE o.vstdate BETWEEN ? AND ? AND COALESCE(m.flag, '') <> '${MOPH_UNKNOWN_FLAG}'`, [startDate, endDate]),
       safeVnSet(`SELECT DISTINCT vn FROM fdh_claim_status WHERE vn IS NOT NULL AND (fdh_claim_status_datetime BETWEEN ? AND ? OR last_update BETWEEN ? AND ?)`, [
         `${startDate} 00:00:00`, `${endDate} 23:59:59`, `${startDate} 00:00:00`, `${endDate} 23:59:59`,
       ]),

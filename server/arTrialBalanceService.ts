@@ -1027,7 +1027,13 @@ export const SETTLEMENT_DEBTOR_CREDIT_SQL = `CASE
            ELSE COALESCE(i.claimable_amount, 0)
          END`;
 
-export async function syncSubledgerSettlements(connection: any, upToDate: string) {
+/**
+ * ปรับยอดรายตัวให้ตรงกับใบสำคัญที่ยังใช้งานอยู่ทุกใบ รายตัวเป็นยอดปัจจุบันชุดเดียว
+ * จึงนับใบที่รับเงินหลัง upToDate ด้วยเสมอ ไม่เช่นนั้นการคำนวณงวดเก่าจะเปิดหนี้ที่รับเงินแล้ว
+ *
+ * คืนยอดที่ใบสำคัญหลัง upToDate ลดลงไปต่อรายการ ใช้หายอดคงเหลือ ณ สิ้นงวดเก่าโดยไม่แก้รายตัว
+ */
+export async function syncSubledgerSettlements(connection: any, upToDate: string): Promise<Map<number, number>> {
   const [settleRows] = await connection.query(
     `SELECT
        i.id,
@@ -1090,10 +1096,20 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
   }
 
   // Accumulate paid, writeoff, and lastDate per matched subledger row id
-  const aggBySubId = new Map<
-    number,
-    { paid: number; closeUnder: boolean; lastDate: string | null }
-  >();
+  type VoucherTotals = { paid: number; closeUnder: boolean; lastDate: string | null };
+  const aggBySubId = new Map<number, VoucherTotals>();
+  // เฉพาะใบสำคัญถึง upToDate
+  const datedBySubId = new Map<number, VoucherTotals>();
+  const addVoucher = (totals: Map<number, VoucherTotals>, subId: number, voucher: any) => {
+    const prev = totals.get(subId) || { paid: 0, closeUnder: false, lastDate: null };
+    const tDate = normalizeDateStr(voucher.transfer_date) || null;
+    totals.set(subId, {
+      paid: roundMoney(prev.paid + roundMoney(voucher.paid_amount)),
+      closeUnder: prev.closeUnder || String(voucher.settle_action || 'full') !== 'partial',
+      lastDate: tDate && (!prev.lastDate || tDate > prev.lastDate) ? tDate : prev.lastDate,
+    });
+  };
+  const laterReductions = new Map<number, number>();
   const usedFallbackSubIds = new Set<number>();
   // หนี้ยกมาที่จับคู่ด้วย HN/CID แล้ว งวดชำระถัดไปของ visit เดียวกันต้องลงหนี้รายเดิม
   const fallbackSubByVisit = new Map<string, any>();
@@ -1155,18 +1171,8 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
 
     if (!targetSub) continue;
     const subId = Number(targetSub.id);
-    // ยอดตัดเร็วมีผลทุกงวด จึงต้องคิดร่วมกับใบสำคัญทุกใบ ไม่เช่นนั้นการคำนวณงวดเก่าจะเปิดหนี้ชั่วคราว
-    if (!autoMatchTotals.has(subId) && String(r.transfer_date || '') > upToDate) continue;
-    const prev = aggBySubId.get(subId) || { paid: 0, closeUnder: false, lastDate: null };
-    const paid = roundMoney(r.paid_amount);
-    const action = String(r.settle_action || 'full');
-    const closeUnder = prev.closeUnder || action !== 'partial';
-    const tDate = normalizeDateStr(r.transfer_date) || null;
-    aggBySubId.set(subId, {
-      paid: roundMoney(prev.paid + paid),
-      closeUnder,
-      lastDate: tDate && (!prev.lastDate || tDate > prev.lastDate) ? tDate : prev.lastDate,
-    });
+    addVoucher(aggBySubId, subId, r);
+    if (autoMatchTotals.has(subId) || String(r.transfer_date || '') <= upToDate) addVoucher(datedBySubId, subId, r);
   }
 
   for (const row of subList) {
@@ -1208,16 +1214,24 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
     const available = roundMoney(
       Math.max(0, collectible - (autoMatch?.settled || 0) - (autoMatch?.writeoff || 0))
     );
-    const voucherSettled = roundMoney(Math.min(available, matched.paid));
-    const newSettled = roundMoney((autoMatch?.settled || 0) + voucherSettled);
+    const applyVouchers = (vouchers: VoucherTotals) => {
+      const voucherSettled = roundMoney(Math.min(available, vouchers.paid));
+      const settled = roundMoney((autoMatch?.settled || 0) + voucherSettled);
+      const writeoff = roundMoney(
+        (autoMatch?.writeoff || 0) + (vouchers.closeUnder ? roundMoney(available - voucherSettled) : 0)
+      );
+      const adjusted = roundMoney(baseManualAdj + writeoff);
+      return { settled, writeoff, adjusted, remaining: roundMoney(Math.max(0, initialDebt - settled - adjusted)) };
+    };
+    const { settled: newSettled, writeoff: newWriteoff, adjusted: newAdjusted, remaining } = applyVouchers(matched);
     const newOver = roundMoney((autoMatch?.over || 0) + Math.max(0, matched.paid - available));
-    const rawUnder = roundMoney(available - voucherSettled);
-    const newWriteoff = roundMoney((autoMatch?.writeoff || 0) + (matched.closeUnder ? rawUnder : 0));
+    const later = roundMoney(
+      applyVouchers(datedBySubId.get(subId) || { paid: 0, closeUnder: false, lastDate: null }).remaining - remaining
+    );
+    if (later > 0.009) laterReductions.set(subId, later);
     const previousDate = autoMatch && row.last_settled_date ? String(row.last_settled_date) : null;
     const lastDate =
       previousDate && (!matched.lastDate || previousDate > matched.lastDate) ? previousDate : matched.lastDate;
-    const newAdjusted = roundMoney(baseManualAdj + newWriteoff);
-    const remaining = roundMoney(Math.max(0, initialDebt - newSettled - newAdjusted));
     const newStatus: SubledgerStatus =
       remaining <= 0.009 ? 'SETTLED' : newSettled > 0.009 || newAdjusted > 0.009 ? 'PARTIAL' : 'OPEN';
 
@@ -1241,6 +1255,7 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
       );
     }
   }
+  return laterReductions;
 }
 
 async function recalculateWithConnection(
@@ -1447,8 +1462,8 @@ async function recalculateWithConnection(
     }
   }
 
-  // 5) Sync subledger settlements up to end_date and compute itemized opening totals
-  await syncSubledgerSettlements(connection, period.end_date);
+  // 5) Sync subledger settlements and compute itemized opening totals as of end_date
+  const laterReductions = await syncSubledgerSettlements(connection, period.end_date);
 
   const [itemizedRows] = await connection.query(
     `SELECT account_code, SUM(remaining_balance) AS opening_item_total
@@ -1466,6 +1481,28 @@ async function recalculateWithConnection(
   for (const r of itemizedRows || []) {
     const code = normalizeAccountCode(String(r.account_code || ''));
     itemizedOpeningMap.set(code, roundMoney(r.opening_item_total));
+  }
+  // หนี้ยกมาที่รับเงินหลังสิ้นงวดยังเป็นยอดค้างของงวดนี้ ไม่ใช่ยอดยกมาที่หารายตัวไม่พบ
+  const laterIds = [...laterReductions.keys()];
+  for (let start = 0; start < laterIds.length; start += 1000) {
+    const [laterRows] = await connection.query(
+      `SELECT id, account_code
+       FROM ar_subledger_item
+       WHERE id IN (?)
+         AND (
+           origin_type IN ('OPENING_IMPORT', 'OPENING_HOSXP')
+           OR origin_period_ym < ?
+         )
+         AND service_date < ?`,
+      [laterIds.slice(start, start + 1000), period.period_ym, period.start_date]
+    );
+    for (const r of laterRows || []) {
+      const code = normalizeAccountCode(String(r.account_code || ''));
+      itemizedOpeningMap.set(
+        code,
+        roundMoney((itemizedOpeningMap.get(code) || 0) + (laterReductions.get(Number(r.id)) || 0))
+      );
+    }
   }
 
   // Upsert all accounts

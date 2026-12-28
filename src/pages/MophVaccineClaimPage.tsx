@@ -9,6 +9,14 @@ import {
 } from '../services/hosxpService';
 import { formatLocalDateInput } from '../utils/dateUtils';
 import { consumeDashboardNavigation } from '../utils/navigationState';
+import {
+  isMophUnknown,
+  mergeMophResult,
+  MOPH_CHECK_FIRST_MESSAGE,
+  MOPH_UNKNOWN_LABEL,
+  shouldDeselectMophRow,
+  summarizeMophResults,
+} from '../utils/mophActionResult';
 
 const today = formatLocalDateInput();
 
@@ -31,12 +39,13 @@ const hasError = (row: MophVaccineCandidate) => String(row.errorname || '').star
 const hasWarn = (row: MophVaccineCandidate) => String(row.errorname || '').startsWith('Warn');
 
 const isDefaultSelectable = (row: MophVaccineCandidate) =>
-  Boolean(row.ready) && hasAuthen(row) && !hasError(row) && !isSent(row);
+  Boolean(row.ready) && hasAuthen(row) && !hasError(row) && !isSent(row) && !isMophUnknown(row.moph);
 
 const mophLabel = (value?: string | null) => {
   const flag = String(value || '').toUpperCase();
   if (flag === 'Y') return 'ส่งแล้ว/ปิดเคส';
   if (flag === 'C') return 'ตรวจแล้วส่งไม่ได้';
+  if (isMophUnknown(flag)) return MOPH_UNKNOWN_LABEL;
   return 'ยังไม่ส่ง';
 };
 
@@ -51,12 +60,7 @@ const applyActionResults = (
   return rows.map((row) => {
     const result = resultByKey.get(rowKey(row));
     if (!result) return row;
-    return {
-      ...row,
-      moph: result.flag || row.moph,
-      transaction_uid: result.transaction_uid || row.transaction_uid,
-      note: result.message || row.note,
-    };
+    return mergeMophResult(row, result);
   });
 };
 
@@ -167,10 +171,11 @@ export const MophVaccineClaimPage = () => {
   };
 
   const runAction = async (action: 'check' | 'send') => {
-    const actionRows = selectedRows.filter((row) => !isSent(row));
+    const pendingRows = selectedRows.filter((row) => !isSent(row));
+    const actionRows = action === 'send' ? pendingRows.filter((row) => !isMophUnknown(row.moph)) : pendingRows;
     if (actionRows.length === 0) {
       setNotice('');
-      setError('กรุณาเลือกรายการก่อนทำงาน');
+      setError(pendingRows.length > 0 ? MOPH_CHECK_FIRST_MESSAGE : 'กรุณาเลือกรายการก่อนทำงาน');
       return;
     }
 
@@ -185,12 +190,13 @@ export const MophVaccineClaimPage = () => {
       setSelected((current) => {
         const next = { ...current };
         for (const result of results) {
-          if (String(result.flag || '').trim()) delete next[rowKey(result)];
+          if (shouldDeselectMophRow(result)) delete next[rowKey(result)];
         }
         return next;
       });
-      const saved = results.filter((result) => String(result.flag || '').trim()).length;
-      setNotice(`${actionLabel(action)} แล้ว ${results.length.toLocaleString('th-TH')} รายการ บันทึกสถานะ ${saved.toLocaleString('th-TH')} รายการ`);
+      const { notice: summaryText, warning } = summarizeMophResults(actionLabel(action), results);
+      setNotice(summaryText);
+      setError(warning);
     } catch (err) {
       setError(err instanceof Error ? err.message : `${actionLabel(action)} ไม่สำเร็จ`);
     } finally {
@@ -203,7 +209,7 @@ export const MophVaccineClaimPage = () => {
     const worksheet = XLSX.utils.json_to_sheet(rows.map((row, index) => ({
       ลำดับ: index + 1,
       เลือก: selected[rowKey(row)] ? 'Y' : 'N',
-      ส่งแล้ว: isSent(row) ? 'Y' : 'N',
+      ส่งแล้ว: isSent(row) ? 'Y' : isMophUnknown(row.moph) ? MOPH_UNKNOWN_LABEL : 'N',
       VN: row.vn,
       HN: row.hn || '',
       CID: row.cid || '',
@@ -395,7 +401,7 @@ export const MophVaccineClaimPage = () => {
                       />
                     </td>
                     <td>{index + 1}</td>
-                    <td><strong>{sent ? 'Y' : 'N'}</strong></td>
+                    <td><strong>{sent ? 'Y' : isMophUnknown(row.moph) ? MOPH_UNKNOWN_LABEL : 'N'}</strong></td>
                     <td className="workflow-code-cell">{row.vn}</td>
                     <td className="workflow-code-cell">{row.cid || '-'}</td>
                     <td className="workflow-code-cell">{row.hn || '-'}</td>
@@ -415,7 +421,7 @@ export const MophVaccineClaimPage = () => {
                       {row.preg_no || row.ga ? `ครรภ์ ${row.preg_no || '-'} / GA ${row.ga || '-'}` : '-'}
                       {row.ap_rule_label && <div className="text-muted">{row.ap_rule_label}</div>}
                     </td>
-                    <td className="workflow-note-cell">{row.errorname || row.missing_reason || row.note || mophLabel(row.moph)}</td>
+                    <td className="workflow-note-cell">{(isMophUnknown(row.moph) && row.note) || row.errorname || row.missing_reason || row.note || mophLabel(row.moph)}</td>
                   </tr>
                 );
               })}

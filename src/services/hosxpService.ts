@@ -807,6 +807,8 @@ export interface MophDmhtActionResult {
   message?: string;
   transaction_uid?: string;
   flag?: string;
+  /** saved, rejected, skipped, not_sent, unknown, resendable, failed */
+  outcome?: string;
 }
 
 export const fetchMophDmhtCandidates = async (params: {
@@ -921,6 +923,8 @@ export interface MophVaccineActionResult {
   message?: string;
   transaction_uid?: string;
   flag?: string;
+  /** saved, rejected, skipped, not_sent, unknown, resendable, failed */
+  outcome?: string;
 }
 
 export const fetchMophVaccineCandidates = async (params: {

@@ -146,6 +146,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getPpfsNhsoReport } from './ppfsReport.js';
 import { fetchWithTimeout } from './httpClient.js';
+import { processMophRows, type MophRowJob } from './mophSubmission.js';
 import {
   anonymousApiWriteGuard,
   apiErrorHandler,
@@ -1662,7 +1663,7 @@ app.post('/api/daily-claim-monitor/close-privilege', async (req, res) => {
     });
 
     const firstResult = (summary.results?.[0] || {}) as Record<string, unknown>;
-    if (summary.errors > 0 || firstResult.status === 'skipped') {
+    if (summary.errors > 0 || firstResult.status === 'skipped' || firstResult.status === 'unknown') {
       return res.status(400).json({
         success: false,
         error: String(firstResult.message || 'ยิงปิดสิทธิ์ NHSO ไม่สำเร็จ'),
@@ -2048,20 +2049,6 @@ const formatMophVisitDateTime = (value: unknown) => {
     return `${year}-${month}-${day} ${hours}:${minutes}`;
   }
   return normalized.slice(0, 16);
-};
-
-const shouldPersistMophResult = (statusNo: number, message: string) => {
-  const normalizedMessage = message.toLowerCase();
-  return (
-    statusNo === 200 ||
-    normalizedMessage.includes("don't have authen_code") ||
-    normalizedMessage.includes('dm patient unable to claim') ||
-    normalizedMessage.includes('dm patient received service less than 3 months') ||
-    normalizedMessage.includes('ht patient unable to claim') ||
-    normalizedMessage.includes('vaccine patient unable to claim') ||
-    normalizedMessage.includes('dt patient unable to claim') ||
-    normalizedMessage.includes('patient not new ht')
-  );
 };
 
 const extractTokenFromPayload = (payload: unknown): string | null => {
@@ -5983,7 +5970,8 @@ app.post('/api/moph-claim/dmht/check', async (req, res) => {
     const apiBaseUrl = getMophClaimApiBaseUrl(config, isTruthyFlag(req.body?.testZone));
     const hcode = String(config.hcode || '').trim();
     const connection = await getUTFConnection();
-    const results: Record<string, unknown>[] = [];
+    const jobs: MophRowJob[] = [];
+    let results: Record<string, unknown>[] = [];
     try {
       await connection.query(`CREATE TABLE IF NOT EXISTS mophclaim_send (
         vn VARCHAR(25) NOT NULL,
@@ -6005,24 +5993,10 @@ app.post('/api/moph-claim/dmht/check', async (req, res) => {
           hcode,
           visit_date_time: formatMophVisitDateTime(row.visit_datetime || row.service_date),
         };
-        const result = await postMophClaimJson(`${apiBaseUrl}/api/v1/opd/${type}`, token, payload);
-        const json = result.json;
-        const statusNo = Number(json.code || json.status || result.status || 0);
-        const messageTh = String(json.message_th || '');
-        const messageEn = String(json.message || '');
-        const message = `${messageTh}${messageTh && messageEn ? '(' : ''}${messageEn}${messageTh && messageEn ? ')' : ''}`;
-        const transactionUid = String((json.data as Record<string, unknown> | undefined)?.transaction_uid || '');
-        let flag = '';
-        if (shouldPersistMophResult(statusNo, `${messageTh} ${messageEn}`)) {
-          flag = `${messageTh} ${messageEn}`.toLowerCase().includes('patient not new ht') ? 'C' : 'Y';
-          await connection.query(
-            `REPLACE INTO mophclaim_send (vn, type, senddate, flag, transaction_uid, note)
-             VALUES (?, ?, CURDATE(), ?, ?, ?)`,
-            [String(row.vn || ''), type.toUpperCase(), flag, transactionUid, flag === 'C' ? messageEn.slice(0, 200) : '']
-          );
-        }
-        results.push({ vn: row.vn, diag: type.toUpperCase(), statusNo, message, transaction_uid: transactionUid, flag });
+        jobs.push({ vn: String(row.vn || '').trim(), type: type.toUpperCase(), post: () => postMophClaimJson(`${apiBaseUrl}/api/v1/opd/${type}`, token, payload) });
       }
+      const outcomes = await processMophRows(connection, 'check', jobs);
+      results = rows.map((row, index) => ({ vn: row.vn, diag: jobs[index].type, ...outcomes[index] }));
     } finally {
       connection.release();
     }
@@ -6050,7 +6024,8 @@ app.post('/api/moph-claim/dmht/send', async (req, res) => {
     try { hospitalName = (await readHospitalIdentity(identityConnection)).hospital_name; }
     finally { identityConnection.release(); }
     const connection = await getUTFConnection();
-    const results: Record<string, unknown>[] = [];
+    const jobs: MophRowJob[] = [];
+    let results: Record<string, unknown>[] = [];
     try {
       await connection.query(`CREATE TABLE IF NOT EXISTS mophclaim_send (
         vn VARCHAR(25) NOT NULL,
@@ -6078,7 +6053,7 @@ app.post('/api/moph-claim/dmht/send', async (req, res) => {
           claimServices.push({ name: 'Potassium (K)', code: '32103', lab_result: String(row.result_potassium) });
         }
         if (claimServices.length === 0) {
-          results.push({ vn: row.vn, diag: type.toUpperCase(), statusNo: 0, message: 'ไม่มีผล Lab สำหรับส่ง', flag: '' });
+          jobs.push({ vn: String(row.vn || '').trim(), type: type.toUpperCase(), skipReason: 'ไม่มีผล Lab สำหรับส่ง' });
           continue;
         }
 
@@ -6105,24 +6080,10 @@ app.post('/api/moph-claim/dmht/send', async (req, res) => {
           claim_services: claimServices,
         };
 
-        const result = await postMophClaimJson(`${apiBaseUrl}/api/v1/opd/service-admissions/dmht`, token, payload);
-        const json = result.json;
-        const statusNo = Number(json.code || json.status || result.status || 0);
-        const messageTh = String(json.message_th || '');
-        const messageEn = String(json.message || '');
-        const message = `${messageTh}${messageTh && messageEn ? '(' : ''}${messageEn}${messageTh && messageEn ? ')' : ''}`;
-        const transactionUid = String((json.data as Record<string, unknown> | undefined)?.transaction_uid || '');
-        let flag = '';
-        if (shouldPersistMophResult(statusNo, `${messageTh} ${messageEn}`)) {
-          flag = `${messageTh} ${messageEn}`.toLowerCase().includes('patient not new ht') ? 'C' : 'Y';
-          await connection.query(
-            `REPLACE INTO mophclaim_send (vn, type, senddate, flag, transaction_uid, note)
-             VALUES (?, ?, CURDATE(), ?, ?, ?)`,
-            [String(row.vn || ''), type.toUpperCase(), flag, transactionUid, flag === 'C' ? messageEn.slice(0, 200) : '']
-          );
-        }
-        results.push({ vn: row.vn, diag: type.toUpperCase(), statusNo, message, transaction_uid: transactionUid, flag });
+        jobs.push({ vn: String(row.vn || '').trim(), type: type.toUpperCase(), post: () => postMophClaimJson(`${apiBaseUrl}/api/v1/opd/service-admissions/dmht`, token, payload) });
       }
+      const outcomes = await processMophRows(connection, 'send', jobs);
+      results = rows.map((row, index) => ({ vn: row.vn, diag: jobs[index].type, ...outcomes[index] }));
     } finally {
       connection.release();
     }
@@ -6170,7 +6131,8 @@ app.post('/api/moph-claim/vaccine/check', async (req, res) => {
     const apiBaseUrl = getMophClaimApiBaseUrl(config, isTruthyFlag(req.body?.testZone));
     const hcode = String(config.hcode || '').trim();
     const connection = await getUTFConnection();
-    const results: Record<string, unknown>[] = [];
+    const jobs: MophRowJob[] = [];
+    let results: Record<string, unknown>[] = [];
     try {
       await connection.query(`CREATE TABLE IF NOT EXISTS mophclaim_send (
         vn VARCHAR(25) NOT NULL,
@@ -6195,24 +6157,10 @@ app.post('/api/moph-claim/vaccine/check', async (req, res) => {
           vaccine_code: vaccineCode,
           dob: String(row.dob || '').slice(0, 10),
         };
-        const result = await postMophClaimJson(`${apiBaseUrl}/api/v1/opd/${endpointType}`, token, payload);
-        const json = result.json;
-        const statusNo = Number(json.code || json.status || result.status || 0);
-        const messageTh = String(json.message_th || '');
-        const messageEn = String(json.message || '');
-        const message = `${messageTh}${messageTh && messageEn ? '(' : ''}${messageEn}${messageTh && messageEn ? ')' : ''}`;
-        const transactionUid = String((json.data as Record<string, unknown> | undefined)?.transaction_uid || '');
-        let flag = '';
-        if (shouldPersistMophResult(statusNo, `${messageTh} ${messageEn}`)) {
-          flag = 'Y';
-          await connection.query(
-            `REPLACE INTO mophclaim_send (vn, type, senddate, flag, transaction_uid, note)
-             VALUES (?, ?, CURDATE(), ?, ?, ?)`,
-            [String(row.vn || ''), vaccineCode, flag, transactionUid, '']
-          );
-        }
-        results.push({ vn: row.vn, vaccine_code: vaccineCode, type: row.type, statusNo, message, transaction_uid: transactionUid, flag });
+        jobs.push({ vn: String(row.vn || '').trim(), type: vaccineCode, post: () => postMophClaimJson(`${apiBaseUrl}/api/v1/opd/${endpointType}`, token, payload) });
       }
+      const outcomes = await processMophRows(connection, 'check', jobs);
+      results = rows.map((row, index) => ({ vn: row.vn, vaccine_code: jobs[index].type, type: row.type, ...outcomes[index] }));
     } finally {
       connection.release();
     }
@@ -6241,7 +6189,8 @@ app.post('/api/moph-claim/vaccine/send', async (req, res) => {
     try { hospitalName = (await readHospitalIdentity(identityConnection)).hospital_name; }
     finally { identityConnection.release(); }
     const connection = await getUTFConnection();
-    const results: Record<string, unknown>[] = [];
+    const jobs: MophRowJob[] = [];
+    let results: Record<string, unknown>[] = [];
     try {
       await connection.query(`CREATE TABLE IF NOT EXISTS mophclaim_send (
         vn VARCHAR(25) NOT NULL,
@@ -6301,24 +6250,10 @@ app.post('/api/moph-claim/vaccine/send', async (req, res) => {
           payload.diagnosis = diagnosis;
         }
 
-        const result = await postMophClaimJson(`${apiBaseUrl}/api/v1/opd/service-admissions/${endpointType}`, token, payload);
-        const json = result.json;
-        const statusNo = Number(json.code || json.status || result.status || 0);
-        const messageTh = String(json.message_th || '');
-        const messageEn = String(json.message || '');
-        const message = `${messageTh}${messageTh && messageEn ? '(' : ''}${messageEn}${messageTh && messageEn ? ')' : ''}`;
-        const transactionUid = String((json.data as Record<string, unknown> | undefined)?.transaction_uid || '');
-        let flag = '';
-        if (shouldPersistMophResult(statusNo, `${messageTh} ${messageEn}`)) {
-          flag = 'Y';
-          await connection.query(
-            `REPLACE INTO mophclaim_send (vn, type, senddate, flag, transaction_uid, note)
-             VALUES (?, ?, CURDATE(), ?, ?, ?)`,
-            [String(row.vn || ''), vaccineCode, flag, transactionUid, '']
-          );
-        }
-        results.push({ vn: row.vn, vaccine_code: vaccineCode, type: row.type, statusNo, message, transaction_uid: transactionUid, flag });
+        jobs.push({ vn: String(row.vn || '').trim(), type: vaccineCode, post: () => postMophClaimJson(`${apiBaseUrl}/api/v1/opd/service-admissions/${endpointType}`, token, payload) });
       }
+      const outcomes = await processMophRows(connection, 'send', jobs);
+      results = rows.map((row, index) => ({ vn: row.vn, vaccine_code: jobs[index].type, type: row.type, ...outcomes[index] }));
     } finally {
       connection.release();
     }
@@ -7035,7 +6970,7 @@ app.get('/api/nhso/close/candidates', async (req, res) => {
 app.post('/api/nhso/close/submit', async (req, res) => {
   try {
     const { items } = req.body as {
-      items?: Array<{ vn: string }>;
+      items?: Array<{ vn: string; confirmedNotClosed?: boolean }>;
     };
 
     if (!items || !Array.isArray(items) || items.length === 0) {
@@ -7069,7 +7004,9 @@ app.post('/api/nhso/close/submit', async (req, res) => {
       sourceId,
       claimServiceCode,
       environment,
-      items: items.map((item) => ({ vn: String(item?.vn || '').trim() })).filter((item) => item.vn),
+      items: items
+        .map((item) => ({ vn: String(item?.vn || '').trim(), confirmedNotClosed: item?.confirmedNotClosed === true }))
+        .filter((item) => item.vn),
     });
     res.json({ success: true, summary });
   } catch (error) {

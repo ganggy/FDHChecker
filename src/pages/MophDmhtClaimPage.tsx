@@ -9,6 +9,14 @@ import {
 } from '../services/hosxpService';
 import { formatLocalDateInput } from '../utils/dateUtils';
 import { consumeDashboardNavigation } from '../utils/navigationState';
+import {
+  isMophUnknown,
+  mergeMophResult,
+  MOPH_CHECK_FIRST_MESSAGE,
+  MOPH_UNKNOWN_LABEL,
+  shouldDeselectMophRow,
+  summarizeMophResults,
+} from '../utils/mophActionResult';
 
 const today = formatLocalDateInput();
 
@@ -28,12 +36,13 @@ const isSent = (row: MophDmhtCandidate) => {
 
 const hasAuthen = (row: MophDmhtCandidate) => String(row.authencode || '').trim().length > 0;
 
-const isDefaultSelectable = (row: MophDmhtCandidate) => Boolean(row.ready) && hasAuthen(row) && !isSent(row);
+const isDefaultSelectable = (row: MophDmhtCandidate) => Boolean(row.ready) && hasAuthen(row) && !isSent(row) && !isMophUnknown(row.moph);
 
 const mophLabel = (value?: string | null) => {
   const flag = String(value || '').toUpperCase();
   if (flag === 'Y') return 'ส่งแล้ว/ปิดเคส';
   if (flag === 'C') return 'ตรวจแล้วส่งไม่ได้';
+  if (isMophUnknown(flag)) return MOPH_UNKNOWN_LABEL;
   return 'ยังไม่ส่ง';
 };
 
@@ -46,12 +55,7 @@ const applyActionResults = (
   return rows.map((row) => {
     const result = resultByKey.get(rowKey(row));
     if (!result) return row;
-    return {
-      ...row,
-      moph: result.flag || row.moph,
-      transaction_uid: result.transaction_uid || row.transaction_uid,
-      note: result.message || row.note,
-    };
+    return mergeMophResult(row, result);
   });
 };
 
@@ -139,10 +143,11 @@ export const MophDmhtClaimPage = () => {
   };
 
   const runAction = async (action: 'check' | 'send') => {
-    const actionRows = selectedRows.filter((row) => !isSent(row));
+    const pendingRows = selectedRows.filter((row) => !isSent(row));
+    const actionRows = action === 'send' ? pendingRows.filter((row) => !isMophUnknown(row.moph)) : pendingRows;
     if (actionRows.length === 0) {
       setNotice('');
-      setError('กรุณาเลือกรายการก่อนทำงาน');
+      setError(pendingRows.length > 0 ? MOPH_CHECK_FIRST_MESSAGE : 'กรุณาเลือกรายการก่อนทำงาน');
       return;
     }
 
@@ -157,14 +162,15 @@ export const MophDmhtClaimPage = () => {
       setSelected((current) => {
         const next = { ...current };
         for (const result of results) {
-          if (String(result.flag || '').trim()) {
+          if (shouldDeselectMophRow(result)) {
             delete next[rowKey(result)];
           }
         }
         return next;
       });
-      const successCount = results.filter((result) => String(result.flag || '').trim()).length;
-      setNotice(`${action === 'check' ? 'ตรวจสอบสถานะ' : 'ส่ง MOPH Claim'} แล้ว ${results.length} รายการ บันทึกสถานะ ${successCount} รายการ`);
+      const { notice: summaryText, warning } = summarizeMophResults(action === 'check' ? 'ตรวจสอบสถานะ' : 'ส่ง MOPH Claim', results);
+      setNotice(summaryText);
+      setError(warning);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'ทำรายการไม่สำเร็จ');
     } finally {
@@ -348,7 +354,7 @@ export const MophDmhtClaimPage = () => {
                       />
                     </td>
                     <td>{index + 1}</td>
-                    <td><strong>{sent ? 'Y' : 'N'}</strong></td>
+                    <td><strong>{sent ? 'Y' : isMophUnknown(row.moph) ? MOPH_UNKNOWN_LABEL : 'N'}</strong></td>
                     <td className="mono">{row.vn}</td>
                     <td className="mono">{row.cid || '-'}</td>
                     <td className="mono">{row.hn || '-'}</td>

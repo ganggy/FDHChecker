@@ -5,6 +5,7 @@ import {
   evaluateNhsoCloseVisit,
   hosxpDateTimeToMillis,
   isNhsoAuthRejection,
+  isNhsoCloseUnknown,
   validateNhsoCloseBaseUrl,
 } from './nhsoClosePolicy.js';
 
@@ -61,4 +62,12 @@ test('โหมด UAT ต้องไม่ส่งเข้าระบบจ
   assert.equal(validateNhsoCloseBaseUrl('https://nhsoapi.nhso.go.th/nhsoendpoint'), '');
   assert.notEqual(validateNhsoCloseBaseUrl('https://nhso.go.th.example.com'), '');
   assert.notEqual(validateNhsoCloseBaseUrl('http://nhsoapi.nhso.go.th'), '');
+});
+
+test('a close that was sent without a reply is recognised as unknown', () => {
+  const sent = { nhso_status: 'E', nhso_requst_datetime: new Date(), nhso_response_datetime: null };
+  assert.equal(isNhsoCloseUnknown(sent), true);
+  assert.equal(isNhsoCloseUnknown({ ...sent, nhso_response_datetime: new Date() }), false);
+  assert.equal(isNhsoCloseUnknown({ ...sent, nhso_status: 'Y' }), false);
+  assert.equal(isNhsoCloseUnknown({}), false);
 });

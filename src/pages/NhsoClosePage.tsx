@@ -34,6 +34,7 @@ interface CloseRow {
   close_state?: 'closed' | 'ready' | 'blocked';
   block_reason?: string;
   last_error?: string;
+  result_unknown?: number;
 }
 
 interface HistoryRow {
@@ -89,6 +90,7 @@ const getCategory = (row: CloseRow): Category => {
   if (row.nhso_status === 'E') return 'error';
   return row.close_state === 'ready' ? 'ready' : 'blocked';
 };
+const isUnknown = (row: CloseRow) => Number(row.result_unknown || 0) === 1;
 const isSelectable = (row: CloseRow) => Number(row.can_close || 0) === 1;
 
 const moneyFormatter = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -149,6 +151,7 @@ export const NhsoClosePage: React.FC = () => {
   const [result, setResult] = useState<{ summary: SubmitSummary; names: Record<string, string> } | null>(null);
   const [confirming, setConfirming] = useState<'selected' | 'auto' | null>(null);
   const [busy, setBusy] = useState<'submit' | 'auto' | null>(null);
+  const [statusChecked, setStatusChecked] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const requestId = useRef(0);
   const knownVns = useRef<Set<string>>(new Set());
@@ -273,6 +276,7 @@ export const NhsoClosePage: React.FC = () => {
   const selectableRows = useMemo(() => visibleRows.filter(isSelectable), [visibleRows]);
   // ส่งเฉพาะรายการที่เลือกและอยู่ในตัวกรองปัจจุบัน เพื่อไม่ให้มีรายการที่มองไม่เห็นถูกส่งไปด้วย
   const selectedRows = useMemo(() => selectableRows.filter((row) => selected.has(row.vn)), [selectableRows, selected]);
+  const unknownSelected = selectedRows.filter(isUnknown).length;
   const selectedTotal = selectedRows.reduce((total, row) => total + Number(row.income || 0), 0);
 
   const pageCount = Math.max(1, Math.ceil(visibleRows.length / PAGE_SIZE));
@@ -301,7 +305,7 @@ export const NhsoClosePage: React.FC = () => {
       const json = await readJson(await fetch('/api/nhso/close/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: selectedRows.map((row) => ({ vn: row.vn })) }),
+        body: JSON.stringify({ items: selectedRows.map((row) => ({ vn: row.vn, confirmedNotClosed: isUnknown(row) && statusChecked })) }),
       }), 'ส่งปิดสิทธิไม่สำเร็จ');
       setResult({ summary: json.summary, names });
     } catch (error) {
@@ -496,7 +500,7 @@ export const NhsoClosePage: React.FC = () => {
                             {category === 'closed'
                               ? <span className="nclose-code">{row.close_code || '-'}</span>
                               : category === 'ready' ? <span>{row.visit_outcome || '-'}</span>
-                              : <span className={`nclose-pill is-${category}`}>{category === 'blocked' ? row.block_reason : categoryLabel[category]}</span>}
+                              : <span className={`nclose-pill is-${category}`}>{category === 'blocked' ? row.block_reason : isUnknown(row) ? 'ไม่ทราบผล' : categoryLabel[category]}</span>}
                             {category !== 'closed' && category !== 'ready' && (
                               <small>{category === 'error' ? row.last_error || 'สปสช. ไม่ได้แจ้งสาเหตุ' : row.visit_outcome || 'ไม่ระบุสถานะผู้ป่วย'}</small>
                             )}
@@ -535,7 +539,7 @@ export const NhsoClosePage: React.FC = () => {
                     <tr key={row.nhso_confirm_privilege_id}>
                       <td data-label="เวลา">{thaiDateTime(row.nhso_response_datetime || row.nhso_requst_datetime)}</td>
                       <td data-label="VN">{row.vn}</td>
-                      <td data-label="ผล"><span className={`nclose-pill is-${status}`}>{status === 'closed' ? 'สำเร็จ' : status === 'cancelled' ? 'ยกเลิก' : 'ผิดพลาด'}</span>{detail && <small>{detail}</small>}</td>
+                      <td data-label="ผล"><span className={`nclose-pill is-${status}`}>{status === 'closed' ? 'สำเร็จ' : status === 'cancelled' ? 'ยกเลิก' : row.nhso_requst_datetime && !row.nhso_response_datetime ? 'ไม่ทราบผล' : 'ผิดพลาด'}</span>{detail && <small>{detail}</small>}</td>
                       <td data-label="รหัส EP"><span className="nclose-code">{row.nhso_authen_code || '-'}</span>{row.nhso_seq && <small>Seq {row.nhso_seq}</small>}</td>
                       <td data-label="ส่งจาก">{row.sourceID || '-'}{row.confirm_staff && <small>ผู้บันทึก {row.confirm_staff}</small>}</td>
                       <td data-label="ค่าใช้จ่าย" className="is-number">{money(row.nhso_total_amount)}</td>
@@ -551,7 +555,7 @@ export const NhsoClosePage: React.FC = () => {
       {view === 'list' && selectedRows.length > 0 && (
         <div className="nclose-action" role="region" aria-label="ส่งรายการที่เลือก">
           <p><strong>เลือก {count(selectedRows.length)} รายการ</strong><span>ค่าใช้จ่ายรวม {money(selectedTotal)} บาท</span></p>
-          <button type="button" className="nclose-button is-primary" disabled={busy !== null || loading || !connectionReady} onClick={() => setConfirming('selected')}>ส่งปิดสิทธิ</button>
+          <button type="button" className="nclose-button is-primary" disabled={busy !== null || loading || !connectionReady} onClick={() => { setStatusChecked(false); setConfirming('selected'); }}>ส่งปิดสิทธิ</button>
         </div>
       )}
 
@@ -576,11 +580,17 @@ export const NhsoClosePage: React.FC = () => {
               </ul>
             </>
           )}
+          {confirming === 'selected' && unknownSelected > 0 && (
+            <label className="nclose-confirm-check">
+              <input type="checkbox" checked={statusChecked} disabled={busy !== null} onChange={(event) => setStatusChecked(event.target.checked)} />
+              <span>ตรวจกับ สปสช. แล้ว รายการที่ไม่ทราบผล {count(unknownSelected)} รายการยังไม่ถูกปิดสิทธิ</span>
+            </label>
+          )}
           <p className="nclose-hint">ข้อมูลจะส่งเข้าระบบ{settings.environment === 'uat' ? 'ทดสอบ' : 'จริง'}ของ สปสช. และยกเลิกจากหน้านี้ไม่ได้</p>
         </div>
         <footer className="nclose-dialog-foot">
           <button type="button" className="nclose-button" disabled={busy !== null} onClick={() => setConfirming(null)}>ยกเลิก</button>
-          <button type="button" className="nclose-button is-primary" disabled={busy !== null} onClick={() => void (confirming === 'auto' ? runAutoNow() : submitSelected())}>{busy ? 'กำลังส่ง…' : 'ยืนยันส่ง'}</button>
+          <button type="button" className="nclose-button is-primary" disabled={busy !== null || (confirming === 'selected' && unknownSelected > 0 && !statusChecked)} onClick={() => void (confirming === 'auto' ? runAutoNow() : submitSelected())}>{busy ? 'กำลังส่ง…' : 'ยืนยันส่ง'}</button>
         </footer>
       </dialog>
 

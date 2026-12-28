@@ -8,8 +8,12 @@ import {
   evaluateNhsoCloseVisit,
   hosxpDateTimeToMillis,
   isNhsoAuthRejection,
+  isNhsoCloseUnknown,
   isValidThaiCid,
+  NHSO_CLOSE_UNKNOWN_MESSAGE,
 } from '../nhsoClosePolicy.js';
+import { MOPH_UNKNOWN_FLAG } from '../mophSubmission.js';
+import { isGatewayWithoutReply, MAX_CONSECUTIVE_NO_REPLY, wasRequestNotSent } from '../outboundFailure.js';
 import mysql from 'mysql2/promise';
 import { pool, getUTFConnection, getRepstmConnection, repstmDatabaseName } from '../db/connection.js';
 import {
@@ -624,7 +628,9 @@ export const getNhsoClosePrivilegeCandidates = async (options: {
          IFNULL(ncp.nhso_total_amount, 0) AS nhso_total_amount,
          IFNULL(ncp.nhso_privilege_amount, 0) AS nhso_privilege_amount,
          IFNULL(ncp.nhso_cash_amount, 0) AS nhso_cash_amount,
-         ncp.nhso_reponse_json
+         ncp.nhso_reponse_json,
+         ncp.nhso_requst_datetime,
+         ncp.nhso_response_datetime
        FROM ovst o
        LEFT JOIN patient pt ON pt.hn = o.hn
        LEFT JOIN pttype ptt ON ptt.pttype = o.pttype
@@ -638,14 +644,18 @@ export const getNhsoClosePrivilegeCandidates = async (options: {
       params
     );
 
-    return (Array.isArray(rows) ? rows as Record<string, unknown>[] : []).map(({ nhso_reponse_json, ...row }) => {
+    return (Array.isArray(rows) ? rows as Record<string, unknown>[] : []).map(({ nhso_reponse_json, nhso_requst_datetime, nhso_response_datetime, ...row }) => {
+      const resultUnknown = isNhsoCloseUnknown({ nhso_status: row.nhso_status, nhso_requst_datetime, nhso_response_datetime });
       const verdict = evaluateNhsoCloseVisit({ ...row, hipdata_code: row.maininscl });
       return {
         ...row,
         can_close: verdict.state === 'ready' ? 1 : 0,
         close_state: verdict.state,
         block_reason: verdict.reason,
-        last_error: row.nhso_status === 'E' ? getCloseResponseError(parseCloseResponse(nhso_reponse_json)) : '',
+        result_unknown: resultUnknown ? 1 : 0,
+        last_error: resultUnknown
+          ? NHSO_CLOSE_UNKNOWN_MESSAGE
+          : row.nhso_status === 'E' ? getCloseResponseError(parseCloseResponse(nhso_reponse_json)) : '',
       };
     });
   } finally {
@@ -824,6 +834,44 @@ export const getNhsoClosePrivilegeHistory = async (limit = 100): Promise<Record<
   }
 };
 
+/**
+ * จองรายการก่อนส่ง โดยบันทึกเวลาส่งและเว้นเวลาตอบไว้ หากไม่ได้คำตอบหรือเซิร์ฟเวอร์หยุดกลางคัน
+ * รายการจะค้างเป็น "ไม่ทราบผล" คืนวิธียกเลิกการจองเมื่อแน่ใจว่าข้อมูลยังไม่ถูกส่ง
+ */
+const reserveNhsoClose = async (
+  connection: HospitalConnection,
+  vn: string,
+  request: { payload: Record<string, unknown>; requestAt: Date; confirmStaff: string | null; sourceId: string; testzone: string | null },
+) => {
+  const requestJson = JSON.stringify(request.payload);
+  const [rows] = await connection.query(
+    `SELECT nhso_request_json, nhso_reponse_json, nhso_requst_datetime, nhso_response_datetime, nhso_status
+     FROM nhso_confirm_privilege WHERE vn = ? LIMIT 1`,
+    [vn],
+  );
+  const previous = Array.isArray(rows) && rows.length > 0 ? rows[0] as Record<string, unknown> : null;
+  if (previous) {
+    const restoreSql = `UPDATE nhso_confirm_privilege
+       SET nhso_request_json = ?, nhso_reponse_json = ?, nhso_requst_datetime = ?, nhso_response_datetime = ?, nhso_status = ?
+       WHERE vn = ?`;
+    await connection.query(restoreSql, [requestJson, null, request.requestAt, null, 'E', vn]);
+    return () => connection.query(restoreSql, [
+      previous.nhso_request_json, previous.nhso_reponse_json, previous.nhso_requst_datetime,
+      previous.nhso_response_datetime, previous.nhso_status, vn,
+    ]);
+  }
+  await connection.query(
+    `INSERT INTO nhso_confirm_privilege
+       (vn, nhso_request_json, nhso_requst_datetime, confirm_staff, nhso_status, testzone, sourceID)
+     VALUES (?, ?, ?, ?, 'E', ?, ?)`,
+    [vn, requestJson, request.requestAt, request.confirmStaff, request.testzone, request.sourceId],
+  );
+  return () => connection.query(
+    "DELETE FROM nhso_confirm_privilege WHERE vn = ? AND nhso_status = 'E' AND nhso_response_datetime IS NULL",
+    [vn],
+  );
+};
+
 /** กันการกดส่งเองกับรอบอัตโนมัติส่ง VN เดียวกันพร้อมกัน */
 const closingVns = new Set<string>();
 
@@ -836,7 +884,12 @@ export const submitNhsoClosePrivileges = async (options: {
   claimServiceCode: string;
   environment: 'prd' | 'uat';
   /** ใช้ข้อมูลจาก HOSxP ตาม VN เสมอ cid ใช้เฉพาะเมื่อใน HOSxP ไม่มีเลขที่ถูกต้อง */
-  items: Array<{ vn: string; cid?: string }>;
+  items: Array<{
+    vn: string;
+    cid?: string;
+    /** ผู้ใช้ยืนยันว่าตรวจกับ สปสช. แล้ว รายการที่ไม่ทราบผลนี้ยังไม่ถูกปิด */
+    confirmedNotClosed?: boolean;
+  }>;
 }) => {
   assertNhsoCloseEnvironment(options.environment, options.baseUrl);
   await ensureNhsoClosePrivilegeTable();
@@ -850,9 +903,16 @@ export const submitNhsoClosePrivileges = async (options: {
     results: [] as Record<string, unknown>[],
   };
 
+  let noReply = 0;
+
   try {
     for (const item of options.items) {
       const vn = normalizeImportCellValue(item.vn);
+      if (noReply >= MAX_CONSECUTIVE_NO_REPLY) {
+        summary.skipped += 1;
+        summary.results.push({ vn, status: 'skipped', message: 'ยังไม่ได้ส่งรายการนี้ เพราะ สปสช. ไม่ตอบติดกันหลายรายการ กรุณาลองใหม่ภายหลัง' });
+        continue;
+      }
       if (closingVns.has(vn)) {
         summary.skipped += 1;
         summary.results.push({ vn, status: 'skipped', message: 'รายการนี้กำลังถูกส่งอยู่' });
@@ -867,6 +927,7 @@ export const submitNhsoClosePrivileges = async (options: {
                 DATE_FORMAT(o.vstdate, '%Y-%m-%d') AS service_date, TIME_FORMAT(o.vsttime, '%H:%i:%s') AS service_time,
                 IFNULL(v.income, 0) AS income, IFNULL(v.uc_money, 0) AS uc_money, IFNULL(v.rcpt_money, 0) AS rcpt_money,
                 IFNULL(v.debt_id_list, '') AS invno, IFNULL(ncp.nhso_status, '') AS nhso_status, ncp.nhso_seq,
+                ncp.nhso_requst_datetime, ncp.nhso_response_datetime,
                 COALESCE(
                   (SELECT ah2.claim_code FROM authenhos ah2 WHERE ah2.vn = o.vn AND ah2.claim_code REGEXP '^EP' LIMIT 1),
                   (SELECT vp2.auth_code FROM visit_pttype vp2 WHERE vp2.vn = o.vn AND vp2.auth_code REGEXP '^EP' LIMIT 1),
@@ -902,6 +963,11 @@ export const submitNhsoClosePrivileges = async (options: {
         });
         continue;
       }
+      if (isNhsoCloseUnknown(visit) && !item.confirmedNotClosed) {
+        summary.skipped += 1;
+        summary.results.push({ vn, status: 'unknown', message: NHSO_CLOSE_UNKNOWN_MESSAGE });
+        continue;
+      }
       const income = Number(visit.income || 0);
       const cashAmount = Number(visit.rcpt_money || 0);
       const privilegeAmount = Number(visit.uc_money || 0);
@@ -924,9 +990,28 @@ export const submitNhsoClosePrivileges = async (options: {
         recorderPid: options.recorderPid,
       };
 
+      let undoReservation: (() => Promise<unknown>) | null = null;
+      let replied = false;
       try {
         const requestAt = new Date();
+        try {
+          undoReservation = await reserveNhsoClose(connection, vn, {
+            payload: requestPayload,
+            requestAt,
+            confirmStaff: confirmStaff || null,
+            sourceId: options.sourceId,
+            testzone: options.environment === 'uat' ? 'Y' : null,
+          });
+        } catch (error) {
+          console.error('NHSO close reservation was not saved:', error instanceof Error ? error.message : error);
+        }
         const apiResult = await callNhsoClosePrivilegeApi(options.baseUrl, options.token, requestPayload);
+        if (isGatewayWithoutReply(apiResult.responseStatus)
+          || (apiResult.responseStatus >= 500 && !getCloseResponseError(apiResult.parsedPayload))) {
+          throw new Error(`NHSO gateway replied HTTP ${apiResult.responseStatus}`);
+        }
+        replied = true;
+        noReply = 0;
         const seq = getCloseResponseValue(apiResult.parsedPayload, ['Seq', 'seq']);
         const authenCode = getCloseResponseValue(apiResult.parsedPayload, ['authenCode', 'AuthenCode', 'nhso_authen_code']);
         const sourceId = getCloseResponseValue(apiResult.parsedPayload, ['sourceID', 'sourceId']) || options.sourceId;
@@ -1005,11 +1090,25 @@ export const submitNhsoClosePrivileges = async (options: {
         }
       } catch (error) {
         summary.errors += 1;
-        summary.results.push({
-          vn,
-          status: 'error',
-          message: error instanceof Error ? error.message : 'ส่งข้อมูลปิดสิทธิไม่สำเร็จ',
-        });
+        if (replied) {
+          summary.results.push({
+            vn,
+            status: 'error',
+            message: error instanceof Error ? error.message : 'ส่งข้อมูลปิดสิทธิไม่สำเร็จ',
+          });
+        } else {
+          noReply += 1;
+          let notSent = wasRequestNotSent(error);
+          try {
+            if (notSent) await undoReservation?.();
+          } catch {
+            // ยกเลิกการจองไม่ได้ รายการยังเป็น "ไม่ทราบผล" ในฐานข้อมูล จึงแจ้งตามนั้น
+            notSent = false;
+          }
+          summary.results.push(notSent
+            ? { vn, status: 'error', message: 'ติดต่อ สปสช. ไม่ได้ ข้อมูลยังไม่ถูกส่ง ส่งใหม่ได้' }
+            : { vn, status: 'unknown', message: NHSO_CLOSE_UNKNOWN_MESSAGE });
+        }
       }
       } finally {
         closingVns.delete(vn);
@@ -1572,8 +1671,8 @@ export const getMophVaccineCandidates = async (params: MophVaccineQueryParams): 
     const rawConditions = [`${mophVaccineTypeSql('te.vaccine_code')} IN (${typePlaceholders})`];
     const rawValues: Array<string | number> = [...typeSet];
     if (params.authenOnly) rawConditions.push(`TRIM(COALESCE(auth.authencode, '')) <> ''`);
-    if (sendFilter === 'SENT') rawConditions.push(`TRIM(COALESCE(ms.flag, '')) <> ''`);
-    if (sendFilter === 'UNSENT') rawConditions.push(`TRIM(COALESCE(ms.flag, '')) = ''`);
+    if (sendFilter === 'SENT') rawConditions.push(`TRIM(COALESCE(ms.flag, '')) NOT IN ('', '${MOPH_UNKNOWN_FLAG}')`);
+    if (sendFilter === 'UNSENT') rawConditions.push(`TRIM(COALESCE(ms.flag, '')) IN ('', '${MOPH_UNKNOWN_FLAG}')`);
     if (search) {
       rawConditions.push(`(te.vn LIKE CONCAT('%', ?, '%') OR te.hn LIKE CONCAT('%', ?, '%') OR te.vaccine_code LIKE CONCAT('%', ?, '%'))`);
       rawValues.push(search, search, search);

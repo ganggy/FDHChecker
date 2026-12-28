@@ -25,6 +25,7 @@ import { RepStmImportDetail } from '../components/RepStmImportDetail';
 import { ArTabs } from '../components/ArPage';
 import { Progress, RsDialog } from '../components/RepStmParts';
 import { CountTabs, Field, Notice, Pill, WorkHead } from '../components/WorkPage';
+import { mergeEclaimFiles, summarizeEclaimFiles } from '../utils/eclaimFileList';
 import { collectRowHeaders, parseWorksheetRows } from '../utils/repstmWorksheetParsing';
 
 type ImportType = RepstmImportType;
@@ -132,21 +133,6 @@ const getEclaimStableSignature = (file: Record<string, unknown>) => [
 
 const isPermanentEclaimDownloadError = (message: string) =>
   /มีเฉพาะไฟล์สรุป PDF|ไม่พบไฟล์ดาวน์โหลด|is not defined|รูปแบบไฟล์ยังไม่รองรับ|โหลดสคริปต์ดาวน์โหลดไม่สมบูรณ์|ไฟล์ว่างหรือไม่สมบูรณ์|ไฟล์ที่ดาวน์โหลดไม่สมบูรณ์|หน้าเว็บ Error\/Login|ไฟล์ ZIP เสียหาย|ไฟล์ ZIP ว่าง|รูปแบบไฟล์ไม่ถูกต้อง/i.test(message);
-
-const getEclaimCanonicalDedupKey = (file: Record<string, unknown>) => {
-  const dtype = String(file.detectedType || '').trim().toUpperCase();
-  const fname = String(file.filename || '').trim();
-  const stem = fname
-    .replace(/\.(?:ecd|xlsx?|zip|csv|txt)$/i, '')
-    .replace(/\s*\(\d+\)\s*$/, '')
-    .replace(/^((?:eclaim|rep|stm)_[a-z0-9_]+_\d{8}_\d{6,9})_\d{1,4}$/i, '$1')
-    .toLowerCase();
-  const isConcrete = /^(?:eclaim_\d{5}_|\d{5}_|stm_\d{5}_|rep_\d{5}_|dcmh|ddow|ddsa|dmtb|lgo-hd)/i.test(stem);
-  if (isConcrete) {
-    return `${dtype}__FILE__${stem}`;
-  }
-  return `${dtype}__${fname}__${String(file.downloadHref || '')}__${String(file.downloadOnclick || '')}`;
-};
 
 const detectImportType = detectRepstmImportType;
 
@@ -390,7 +376,8 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
   const [eclaimFiles, setEclaimFiles] = useState<Record<string, unknown>[]>([]);
   const [eclaimSelected, setEclaimSelected] = useState<Set<string>>(new Set());
   const [eclaimDownloading, setEclaimDownloading] = useState(false);
-  const [eclaimAutoDownload, setEclaimAutoDownload] = useState(true);
+  const [eclaimAutoDownload, setEclaimAutoDownload] = useState(false);
+  const [eclaimListedIn, setEclaimListedIn] = useState<string | null>(null);
   const [eclaimAutoImport, setEclaimAutoImport] = useState(true);
   const [eclaimPipeline, setEclaimPipeline] = useState<Record<string, EclaimPipelineState>>({});
   const [eclaimDebugLog, setEclaimDebugLog] = useState<{ period: string; url: string; title: string; rowCount: number; htmlSnippet: string }[]>([]);
@@ -640,8 +627,8 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
       const finishedWorkCount = successCount + errorCount;
       const fileRatio = Math.min(1, (finishedWorkCount + activeCount * 0.45) / targetWorkCount);
       if (eclaimLoading && eclaimPeriodProgress && eclaimPeriodProgress.total > 0) {
-        const periodRatio = eclaimPeriodProgress.current / eclaimPeriodProgress.total;
-        progressPercent = Math.min(98, Math.max(5, Math.round((periodRatio * 0.55 + fileRatio * 0.45) * 100)));
+        // ช่วงนี้ตรวจรายชื่ออย่างเดียว ยังไม่มีการโหลด จึงนับจากงวดที่ตรวจเสร็จแล้ว
+        progressPercent = Math.round(((eclaimPeriodProgress.current - 1) / eclaimPeriodProgress.total) * 100);
       } else if (eclaimDownloading || importing) {
         progressPercent = Math.min(98, Math.max(10, Math.round(fileRatio * 100)));
       } else if (waitingCount > 0) {
@@ -1093,6 +1080,8 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
     setEclaimSelected(new Set());
     setEclaimPipeline({});
     setEclaimDebugLog([]);
+    setEclaimListedIn(null);
+    setEclaimTableFilter('new');
     eclaimStopSearchRef.current = false;
 
     if (eclaimPeriods.length === 0) {
@@ -1108,17 +1097,21 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
 
     try {
       setEclaimLoading(true);
-      setImportModalOpen(true);
       setImportModalTab('all');
+      const startedAt = Date.now();
       if (eclaimSyncSmtBudget) {
         void triggerSmtBudgetSync(eclaimPeriods);
       }
 
       // Walk backwards from newest month first (e.g. 202610 -> 202609 -> ... -> previous fiscal year)
       const orderedPeriods = [...eclaimPeriods].reverse();
-      const accumulatedFiles: Record<string, unknown>[] = [];
-      const seenDownloads = new Set<string>();
-      const allowedPeriodsSet = new Set(eclaimPeriods);
+      let accumulatedFiles: Record<string, unknown>[] = [];
+      const keysToDownload = new Set<string>();
+      // ตาราง REP และ Statement ของเว็บใหม่ไม่ได้แยกตามเดือน จึงอ่านครั้งเดียวต่อรอบ
+      let clientRepScanned = false;
+      let clientRepCutOff = false;
+      let clientStatementScanned = false;
+      let loginLost = false;
       let repSupportsPeriodFilter = true;
       let repMayBeIncomplete = false;
       let workerBusyMessage = '';
@@ -1127,9 +1120,9 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
         if (eclaimStopSearchRef.current) break;
         const period = orderedPeriods[idx];
         setEclaimPeriodProgress({ current: idx + 1, total: orderedPeriods.length, period });
-        setCurrentActiveStepLabel(`กำลังค้นหาไฟล์จาก สปสช. งวด ${period} (เดือนที่ ${idx + 1}/${orderedPeriods.length})`);
+        setCurrentActiveStepLabel(`กำลังตรวจรายชื่อไฟล์จาก สปสช. งวด ${period} (เดือนที่ ${idx + 1}/${orderedPeriods.length})`);
         setEclaimSearchProgress(
-          `งวด ${period} (${idx + 1}/${orderedPeriods.length}): กำลังค้นหาไฟล์${accumulatedFiles.length > 0 ? ` (พบสะสม ${accumulatedFiles.length} ไฟล์)` : ''}...`
+          `งวด ${period} (${idx + 1}/${orderedPeriods.length}): กำลังตรวจรายชื่อไฟล์${accumulatedFiles.length > 0 ? ` (พบสะสม ${accumulatedFiles.length} ไฟล์)` : ''}...`
         );
 
         const res = await fetch('/api/nhso-eclaim/browser-search', {
@@ -1143,6 +1136,9 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
             // If ValidationMainAction.do has no month/year filter, scrape it deeply on the first pass (idx === 0) and skip on idx > 0
             skipRep: idx > 0 && !repSupportsPeriodFilter,
             maxPagesPerSource: 25,
+            skipClientRep: clientRepScanned,
+            knownClientRepCutOff: clientRepCutOff,
+            skipClientStatement: clientStatementScanned,
           }),
         });
         const json = await res.json() as {
@@ -1152,6 +1148,9 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
           existingCount?: number;
           repHasPeriodFilter?: boolean;
           repMayBeIncomplete?: boolean;
+          clientRepScanned?: boolean;
+          clientRepCutOff?: boolean;
+          clientStatementScanned?: boolean;
           workerBusy?: boolean;
           needRelogin?: boolean;
           debug?: typeof eclaimDebugLog;
@@ -1192,6 +1191,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
               idx -= 1; // Retry the same period!
               continue;
             } else {
+              loginLost = true;
               setEclaimError(`หมดเวลารอสแกน ThaID ที่งวด ${period} (สแกนได้แล้ว ${accumulatedFiles.length} ไฟล์)`);
               break;
             }
@@ -1208,75 +1208,55 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
           setEclaimDebugLog((prev) => [...prev, ...(json.debug || [])]);
         }
 
-        const periodFiles = json.data || [];
-        const prevLen = accumulatedFiles.length;
-        for (const f of periodFiles) {
-          const fPeriod = String(f.period || '');
-          if (orderedPeriods.length > 1 && fPeriod && /^\d{6}$/.test(fPeriod) && !allowedPeriodsSet.has(fPeriod)) {
-            continue;
-          }
-          const dedupKey = getEclaimCanonicalDedupKey(f);
-          if (seenDownloads.has(dedupKey)) continue;
-          seenDownloads.add(dedupKey);
-          accumulatedFiles.push(f);
+        if (json.clientRepScanned) {
+          clientRepScanned = true;
+          clientRepCutOff = Boolean(json.clientRepCutOff);
         }
+        if (json.clientStatementScanned) clientStatementScanned = true;
 
-        const addedCount = accumulatedFiles.length - prevLen;
-        if (addedCount > 0 || idx === 0) {
-          const snapshot = [...accumulatedFiles];
-          setEclaimFiles(snapshot);
+        const previousFiles = accumulatedFiles;
+        const merged = mergeEclaimFiles(previousFiles, json.data || [], eclaimPeriods);
+        accumulatedFiles = merged.files;
+        if (merged.changedIndexes.length === 0) continue;
 
-          const stepDuplicatePipeline: Record<string, EclaimPipelineState> = {};
-          const stepNewKeys = new Set<string>();
+        const listedPipeline: Record<string, EclaimPipelineState> = {};
+        const replacedKeys: string[] = [];
+        const newKeys: string[] = [];
+        for (const fileIdx of merged.changedIndexes) {
+          const file = accumulatedFiles[fileIdx];
+          const key = getEclaimFileKey(file, fileIdx);
+          if (previousFiles[fileIdx]) replacedKeys.push(getEclaimFileKey(previousFiles[fileIdx], fileIdx));
+          const priorFailure = failedEclaimFilesRef.current.get(getEclaimStableSignature(file));
+          const skipBecauseFailed = isAutoSync && Boolean(priorFailure && (priorFailure.permanent || priorFailure.count >= 2));
 
-          for (let fileIdx = prevLen; fileIdx < snapshot.length; fileIdx++) {
-            const file = snapshot[fileIdx];
-            const key = getEclaimFileKey(file, fileIdx);
-            const sig = getEclaimStableSignature(file);
-            const priorFailure = failedEclaimFilesRef.current.get(sig);
-            const skipBecauseFailed = isAutoSync && Boolean(priorFailure && (priorFailure.permanent || priorFailure.count >= 2));
-
-            if (file.alreadyImported) {
-              stepDuplicatePipeline[key] = {
-                status: 'duplicate',
-                message: `มีในระบบแล้ว (Batch #${String(file.importedBatchId || '-')}${file.importedAt ? ` · ${String(file.importedAt)}` : ''})`,
-              };
-            } else if (skipBecauseFailed && priorFailure) {
-              stepDuplicatePipeline[key] = {
-                status: 'error',
-                message: `ข้ามในรอบ Auto-Sync (${priorFailure.message})`,
-              };
-            }
-            if ((!eclaimSkipExisting || !file.alreadyImported) && !skipBecauseFailed) {
-              stepNewKeys.add(key);
-            }
+          if (file.alreadyImported) {
+            listedPipeline[key] = {
+              status: 'duplicate',
+              message: `มีในระบบแล้ว (Batch #${String(file.importedBatchId || '-')}${file.importedAt ? ` · ${String(file.importedAt)}` : ''})`,
+            };
+          } else if (skipBecauseFailed && priorFailure) {
+            listedPipeline[key] = {
+              status: 'error',
+              message: `ข้ามในรอบ Auto-Sync (${priorFailure.message})`,
+            };
           }
-
-          if (Object.keys(stepDuplicatePipeline).length > 0) {
-            setEclaimPipeline((current) => ({ ...stepDuplicatePipeline, ...current }));
-          }
-
-          if (stepNewKeys.size > 0) {
-            setEclaimSelected((current) => {
-              const next = new Set(current);
-              stepNewKeys.forEach((k) => next.add(k));
-              return next;
-            });
-          }
-
-          // Immediately download & import new files found in this period before stepping back to the older month!
-          if (eclaimAutoDownload && stepNewKeys.size > 0 && !eclaimStopSearchRef.current) {
-            setEclaimSearchProgress(
-              `งวด ${period} (${idx + 1}/${orderedPeriods.length}): กำลังดาวน์โหลดและนำเข้า ${stepNewKeys.size} ไฟล์ใหม่...`
-            );
-            await handleEclaimDownloadFiles(snapshot, stepNewKeys);
-            setEclaimSelected((current) => {
-              const next = new Set(current);
-              stepNewKeys.forEach((k) => next.delete(k));
-              return next;
-            });
-          }
+          if ((!eclaimSkipExisting || !file.alreadyImported) && !skipBecauseFailed) newKeys.push(key);
         }
+        replacedKeys.forEach((key) => keysToDownload.delete(key));
+        newKeys.forEach((key) => keysToDownload.add(key));
+
+        setEclaimFiles(accumulatedFiles);
+        setEclaimPipeline((current) => {
+          const next = { ...current, ...listedPipeline };
+          replacedKeys.forEach((key) => { if (!listedPipeline[key]) delete next[key]; });
+          return next;
+        });
+        setEclaimSelected((current) => {
+          const next = new Set(current);
+          replacedKeys.forEach((key) => next.delete(key));
+          newKeys.forEach((key) => next.add(key));
+          return next;
+        });
       }
 
       setEclaimSearchProgress(null);
@@ -1289,6 +1269,16 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
       } else if (repMayBeIncomplete) {
         const notice = 'รายการ REP อาจไม่ครบ เพราะอ่านจากเว็บใหม่ได้จำกัดจำนวนหน้า กรุณากด “เริ่มซิงค์ในพื้นหลัง” เพื่อดึงส่วนที่เหลือ';
         setEclaimError((current) => (current ? `${current} | ${notice}` : notice));
+      }
+
+      const elapsedSeconds = Math.round((Date.now() - startedAt) / 1000);
+      setEclaimListedIn(elapsedSeconds >= 60 ? `${Math.floor(elapsedSeconds / 60)} นาที ${elapsedSeconds % 60} วินาที` : `${elapsedSeconds} วินาที`);
+      setEclaimPeriodProgress(null);
+      setEclaimLoading(false);
+
+      // เริ่มโหลดหลังได้รายชื่อครบทุกงวดเท่านั้น ถ้าถูกหยุดกลางทางให้ผู้ใช้ตรวจรายชื่อแล้วกดโหลดเอง
+      if ((isAutoSync || eclaimAutoDownload) && keysToDownload.size > 0 && !eclaimStopSearchRef.current && !workerBusyMessage && !loginLost) {
+        await handleEclaimDownloadFiles(accumulatedFiles, keysToDownload);
       }
     } catch (err) {
       setEclaimError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาด');
@@ -1316,7 +1306,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
       .filter(({ key }) => selectedKeys.has(key));
     setEclaimPipeline((current) => {
       const next = { ...current };
-      filesToDownload.forEach(({ key }) => { next[key] = { status: 'downloading', message: 'กำลังดาวน์โหลด Excel' }; });
+      filesToDownload.forEach(({ key }) => { delete next[key]; });
       return next;
     });
 
@@ -1410,6 +1400,13 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
     for (let rowIdx = 0; rowIdx < filesToDownload.length; rowIdx += 1) {
       if (eclaimStopSearchRef.current) break;
       const { file: fileObj, key } = filesToDownload[rowIdx];
+      // ไฟล์ที่ยังไม่ถึงคิวคงสถานะรอและยังถูกเลือกไว้ เพื่อกดโหลดต่อได้หากหยุดกลางทาง
+      setEclaimPipeline((current) => ({ ...current, [key]: { status: 'downloading', message: 'กำลังดาวน์โหลด Excel' } }));
+      setEclaimSelected((current) => {
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
       const fileSig = getEclaimStableSignature(fileObj);
       const filename = String(fileObj.filename || fileObj.fileName || fileObj.name || `download_${rowIdx + 1}.xlsx`);
       setCurrentActiveFileLabel(filename);
@@ -1547,6 +1544,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
     }
     if (downloadErrors.length > 0) setEclaimError(downloadErrors.join(' | '));
     setEclaimDownloading(false);
+    setEclaimSearchProgress(null);
     if (!eclaimLoading) {
       setCurrentActiveFileLabel(null);
       setCurrentActiveStepLabel(null);
@@ -2048,6 +2046,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
     }
   };
 
+  const listedSummary = summarizeEclaimFiles(eclaimFiles);
   const eclaimErrorNotice = eclaimError ? <Notice tone="danger" title={eclaimError} /> : null;
   const { isWorking, errorCount } = liveDashboardStats;
   const importButton = (
@@ -2293,8 +2292,8 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
           <section className="wp-panel" aria-label="ดึงไฟล์">
             <div className="ar-panel-head">
               <div>
-                <h2>2. เลือกช่วงและดึงไฟล์</h2>
-                <p>ค้นจากเดือนล่าสุดย้อนหลังทีละเดือน รวม {eclaimPeriods.length.toLocaleString()} งวด{eclaimPeriods.length > 0 && ` (${eclaimPeriods[0]} ถึง ${eclaimPeriods[eclaimPeriods.length - 1]})`}</p>
+                <h2>2. เลือกช่วงและตรวจรายชื่อไฟล์</h2>
+                <p>ตรวจจากเดือนล่าสุดย้อนหลังทีละเดือน รวม {eclaimPeriods.length.toLocaleString()} งวด{eclaimPeriods.length > 0 && ` (${eclaimPeriods[0]} ถึง ${eclaimPeriods[eclaimPeriods.length - 1]})`}</p>
               </div>
               <div className="wp-presets" role="group" aria-label="ช่วงวันที่">
                 {[
@@ -2365,16 +2364,16 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
                 </label>
                 <label className="wp-check">
                   <input type="checkbox" checked={eclaimAutoDownload} onChange={(e) => setEclaimAutoDownload(e.target.checked)} />
-                  ดาวน์โหลดอัตโนมัติ
+                  โหลดเองทันทีเมื่อได้รายชื่อครบ
                 </label>
                 <label className="wp-check">
                   <input type="checkbox" checked={eclaimAutoImport} onChange={(e) => setEclaimAutoImport(e.target.checked)} />
-                  นำเข้าฐานข้อมูลทันที
+                  นำเข้าฐานข้อมูลหลังโหลดเสร็จ
                 </label>
               </fieldset>
               <div className="wp-actions">
                 <button type="button" className="wp-button is-primary" onClick={handleEclaimSearch} disabled={eclaimLoading || eclaimDownloading || !eclaimBrowserReady}>
-                  {eclaimLoading ? 'กำลังค้นหาไฟล์...' : eclaimAutoDownload && eclaimAutoImport ? 'ดึงไฟล์และนำเข้า' : 'ค้นหาไฟล์'}
+                  {eclaimLoading ? 'กำลังตรวจรายชื่อไฟล์...' : eclaimAutoDownload ? 'ตรวจรายชื่อแล้วโหลดต่อเลย' : 'ตรวจรายชื่อไฟล์ที่ต้องโหลด'}
                 </button>
                 {eclaimLoading && (
                   <button
@@ -2382,15 +2381,16 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
                     className="wp-button is-danger rs-stop"
                     onClick={() => {
                       eclaimStopSearchRef.current = true;
-                      setEclaimSearchProgress('กำลังหยุดค้นหางวดถัดไป และดึงไฟล์ที่พบแล้ว...');
+                      setEclaimSearchProgress('กำลังหยุดหลังตรวจงวดนี้เสร็จ...');
                     }}
                   >
-                    หยุดค้นหางวดถัดไป (ใช้ {eclaimFiles.length.toLocaleString()} ไฟล์ที่พบแล้ว)
+                    หยุดตรวจงวดถัดไป
                   </button>
                 )}
                 {eclaimLoading && eclaimSearchProgress && <span className="rs-note" role="status">{eclaimSearchProgress}</span>}
                 {!eclaimBrowserReady && <span className="rs-note">เชื่อมต่อ e-Claim ในขั้นที่ 1 ก่อนจึงจะดึงไฟล์ได้</span>}
               </div>
+              {eclaimLoading && <Progress percent={liveDashboardStats.progressPercent} label="ความคืบหน้าการตรวจรายชื่อไฟล์" />}
             </div>
             <div className="rs-body rs-divided">
               <p className="rs-note"><strong>หรือให้ทำงานเบื้องหลัง</strong> แล้วไปทำงานหน้าอื่นได้ทันที ดูความคืบหน้าที่แถบมุมบนขวา</p>
@@ -2418,12 +2418,15 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
             <section className="wp-panel" aria-label="ไฟล์ที่พบ">
               <div className="ar-panel-head">
                 <div>
-                  <h2>ไฟล์ที่พบใน e-Claim</h2>
-                  <p>เลือกไว้ {eclaimSelected.size.toLocaleString()} จาก {eclaimFiles.length.toLocaleString()} ไฟล์</p>
+                  <h2>3. รายชื่อไฟล์ที่ต้องโหลด{eclaimLoading ? ' (กำลังตรวจ ยังไม่ครบ)' : ''}</h2>
+                  <p>
+                    ไฟล์ใหม่ {listedSummary.newCount.toLocaleString()} (REP {listedSummary.newByType.REP.toLocaleString()} · STM {listedSummary.newByType.STM.toLocaleString()}{listedSummary.newByType.INV > 0 ? ` · INV ${listedSummary.newByType.INV.toLocaleString()}` : ''}) · มีในระบบแล้ว {listedSummary.existingCount.toLocaleString()} · เลือกไว้ {eclaimSelected.size.toLocaleString()} ไฟล์
+                    {eclaimListedIn && ` · ใช้เวลาตรวจ ${eclaimListedIn}`}
+                  </p>
                 </div>
                 <div className="wp-actions">
                   <button type="button" className="wp-button" onClick={() => setImportModalOpen(true)}>ดูความคืบหน้า ({liveDashboardStats.progressPercent}%)</button>
-                  <button type="button" className="wp-button is-primary" onClick={handleEclaimDownload} disabled={eclaimDownloading || eclaimSelected.size === 0 || !eclaimBrowserReady}>
+                  <button type="button" className="wp-button is-primary" onClick={handleEclaimDownload} disabled={eclaimLoading || eclaimDownloading || eclaimSelected.size === 0 || !eclaimBrowserReady}>
                     {eclaimDownloading
                       ? (importing ? 'กำลังนำเข้าข้อมูล...' : 'กำลังดาวน์โหลดและตรวจไฟล์...')
                       : `ดาวน์โหลด${eclaimAutoImport ? 'และนำเข้า' : 'เข้าคิว'} (${eclaimSelected.size.toLocaleString()} ไฟล์)`}
@@ -2433,7 +2436,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
               <CountTabs
                 label="กรองไฟล์ที่พบ"
                 items={[
-                  { key: 'new', label: 'ไฟล์ใหม่', count: eclaimFiles.filter((f) => !f.alreadyImported).length },
+                  { key: 'new', label: 'ไฟล์ใหม่', count: listedSummary.newCount },
                   { key: 'success', label: 'นำเข้าแล้ว', count: liveDashboardStats.successCount },
                   { key: 'error', label: 'ผิดพลาด', count: errorCount, tone: errorCount > 0 ? 'danger' : 'neutral' },
                   { key: 'duplicate', label: 'มีในระบบแล้ว', count: liveDashboardStats.duplicateCount },
@@ -2466,7 +2469,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
                 </div>
               </div>
               {eclaimRows.length === 0 ? (
-                <div className="wp-empty">ไม่มีไฟล์ในหมวดนี้ กด “ทั้งหมด” เพื่อดูทุกไฟล์</div>
+                <div className="wp-empty">{eclaimTableFilter === 'new' ? (eclaimLoading ? 'ยังไม่พบไฟล์ใหม่ กำลังตรวจงวดถัดไป' : 'ไม่มีไฟล์ใหม่ที่ต้องโหลด ไฟล์ที่พบมีในระบบครบแล้ว') : 'ไม่มีไฟล์ในหมวดนี้ กด “ทั้งหมด” เพื่อดูทุกไฟล์'}</div>
               ) : (
                 <div className="wp-table-wrap rs-scroll" tabIndex={0} role="region" aria-label="รายการไฟล์ที่พบ">
                   <table className="wp-table">
@@ -2783,7 +2786,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
       {!importModalOpen && (isWorking || liveDashboardStats.totalFiles > 0) && (
         <button type="button" className={`rs-float ${isWorking ? 'is-working' : errorCount > 0 ? 'is-danger' : ''}`} onClick={() => setImportModalOpen(true)}>
           {isWorking
-            ? `กำลังนำเข้า ${liveDashboardStats.progressPercent}% (สำเร็จ ${liveDashboardStats.successCount.toLocaleString()})`
+            ? eclaimLoading ? `กำลังตรวจรายชื่อไฟล์ ${liveDashboardStats.progressPercent}% (พบใหม่ ${listedSummary.newCount.toLocaleString()})` : `กำลังนำเข้า ${liveDashboardStats.progressPercent}% (สำเร็จ ${liveDashboardStats.successCount.toLocaleString()})`
             : errorCount > 0
               ? `ไม่สมบูรณ์: ผิดพลาด ${errorCount.toLocaleString()} ไฟล์ · สำเร็จ ${liveDashboardStats.successCount.toLocaleString()}`
               : liveDashboardStats.waitingCount > 0
@@ -2796,7 +2799,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
       {importModalOpen && createPortal(
         <RsDialog
           title={isWorking
-            ? 'กำลังดึงและนำเข้าข้อมูล REP / STM'
+            ? eclaimLoading ? 'กำลังตรวจรายชื่อไฟล์ REP / STM' : 'กำลังดึงและนำเข้าข้อมูล REP / STM'
             : readyItems.length > 0
               ? `อ่านไฟล์เสร็จแล้ว พร้อมนำเข้า ${readyItems.length.toLocaleString()} ไฟล์${errorCount > 0 ? ` (อ่านไม่ได้ ${errorCount.toLocaleString()} ไฟล์)` : ''}`
               : errorCount > 0

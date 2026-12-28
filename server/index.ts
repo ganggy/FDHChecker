@@ -8006,6 +8006,9 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
     maxPagesPerSource = 20,
     skipRep = false,
     oldestPeriod,
+    skipClientRep = false,
+    knownClientRepCutOff = false,
+    skipClientStatement = false,
   } = req.body as {
     periods?: string[];
     fileType?: string;
@@ -8013,6 +8016,11 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
     maxPagesPerSource?: number;
     skipRep?: boolean;
     oldestPeriod?: string;
+    /** The Client portal tables are not filtered by month, so a multi-month run reads them once and skips them afterwards. */
+    skipClientRep?: boolean;
+    /** clientRepCutOff returned by the request that did read the Client REP table. */
+    knownClientRepCutOff?: boolean;
+    skipClientStatement?: boolean;
   };
   const periods = Array.isArray(periodsBody) && periodsBody.length > 0 ? periodsBody : [];
   if (periods.length === 0) return res.status(400).json({ success: false, error: 'กรุณาระบุงวด' });
@@ -8418,7 +8426,9 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
 
   let repHasPeriodFilter = false;
   let repMayBeIncomplete = false;
-  let scrapedClientStatement = false;
+  let scrapedClientStatement = Boolean(skipClientStatement);
+  let clientRepScanned = false;
+  let clientRepCutOffSeen = Boolean(knownClientRepCutOff);
   const cachedClientStatementFiles: Record<string, unknown>[] = [];
 
   try {
@@ -8429,10 +8439,10 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
       const scraped: Record<string, unknown>[] = [];
       let usedUrl = '';
       let pageTitle = '';
-      let clientRepCutOff = false;
+      let clientRepCutOff = Boolean(skipClientRep && knownClientRepCutOff);
 
       // --- Strategy 0: New e-Claim Client portal (REP: /Client/service/download-validated) ---
-      if (!skipRep && (fileType === 'ALL' || fileType === 'REP')) {
+      if (!skipRep && !skipClientRep && (fileType === 'ALL' || fileType === 'REP')) {
         const newRepUrl = 'https://eclaim.nhso.go.th/Client/service/download-validated';
         try {
           await page.goto(newRepUrl, { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => undefined);
@@ -8486,6 +8496,7 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
                 && inferPeriodFromFilenameOrCells('', [lastRow?.sendDate || ''], period) >= (oldestPeriod || period);
             }
 
+            if (clientRows.some((r) => r.sendDate)) clientRepScanned = true;
             const processed = clientRows.filter((r) => r.isProcessed && (r.hasExcel || r.rawFileName));
             for (const item of processed) {
               const base = (item.rawFileName || `REP_${item.repNo}.xls`).replace(/\.ecd$/i, '.xls');
@@ -8964,6 +8975,7 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
           } catch { /* try next */ }
         }
 
+        if (clientRepCutOff) clientRepCutOffSeen = true;
         if (clientRepCutOff && !(foundRepInValidation && filteredRepInValidation)) {
           repMayBeIncomplete = true;
         }
@@ -9164,6 +9176,9 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
       existingCount,
       repHasPeriodFilter,
       repMayBeIncomplete,
+      clientRepScanned,
+      clientRepCutOff: clientRepCutOffSeen,
+      clientStatementScanned: cachedClientStatementFiles.length > 0,
       debug: debugLog,
     });
   } catch (error) {

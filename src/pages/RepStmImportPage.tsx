@@ -376,7 +376,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
   const [eclaimFiles, setEclaimFiles] = useState<Record<string, unknown>[]>([]);
   const [eclaimSelected, setEclaimSelected] = useState<Set<string>>(new Set());
   const [eclaimDownloading, setEclaimDownloading] = useState(false);
-  const [eclaimAutoDownload, setEclaimAutoDownload] = useState(false);
+  const [eclaimAutoDownload, setEclaimAutoDownload] = useState(true);
   const [eclaimListedIn, setEclaimListedIn] = useState<string | null>(null);
   const [eclaimAutoImport, setEclaimAutoImport] = useState(true);
   const [eclaimPipeline, setEclaimPipeline] = useState<Record<string, EclaimPipelineState>>({});
@@ -1115,6 +1115,8 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
       let repSupportsPeriodFilter = true;
       let repMayBeIncomplete = false;
       let workerBusyMessage = '';
+      // เก็บไว้แสดงต่อหลังโหลดและนำเข้าอัตโนมัติ ไม่ให้งวดที่ตรวจไม่สำเร็จหายไปเงียบ ๆ
+      const searchNotices: string[] = [];
 
       for (let idx = 0; idx < orderedPeriods.length; idx++) {
         if (eclaimStopSearchRef.current) break;
@@ -1197,7 +1199,8 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
             }
           }
           // Non-auth error on this specific period: warn and continue to next period!
-          setEclaimError(`งวด ${period}: ${json.error || 'ค้นหาไม่สำเร็จ'} (ข้ามไปสแกนงวดถัดไป...)`);
+          searchNotices.push(`งวด ${period}: ${json.error || 'ค้นหาไม่สำเร็จ'} (ข้ามงวดนี้)`);
+          setEclaimError(searchNotices.join(' | '));
           continue;
         }
         if (json.repMayBeIncomplete) repMayBeIncomplete = true;
@@ -1268,6 +1271,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
         setEclaimShowDebug(true);
       } else if (repMayBeIncomplete) {
         const notice = 'รายการ REP อาจไม่ครบ เพราะอ่านจากเว็บใหม่ได้จำกัดจำนวนหน้า กรุณากด “เริ่มซิงค์ในพื้นหลัง” เพื่อดึงส่วนที่เหลือ';
+        searchNotices.push(notice);
         setEclaimError((current) => (current ? `${current} | ${notice}` : notice));
       }
 
@@ -1278,7 +1282,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
 
       // เริ่มโหลดหลังได้รายชื่อครบทุกงวดเท่านั้น ถ้าถูกหยุดกลางทางให้ผู้ใช้ตรวจรายชื่อแล้วกดโหลดเอง
       if ((isAutoSync || eclaimAutoDownload) && keysToDownload.size > 0 && !eclaimStopSearchRef.current && !workerBusyMessage && !loginLost) {
-        await handleEclaimDownloadFiles(accumulatedFiles, keysToDownload);
+        await handleEclaimDownloadFiles(accumulatedFiles, keysToDownload, searchNotices);
       }
     } catch (err) {
       setEclaimError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาด');
@@ -1296,11 +1300,11 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
   };
 
   /** Core download logic — accepts files + selected set directly so it can be called from auto-download */
-  const handleEclaimDownloadFiles = async (filesToProcess: Record<string, unknown>[], selectedKeys: Set<string>) => {
+  const handleEclaimDownloadFiles = async (filesToProcess: Record<string, unknown>[], selectedKeys: Set<string>, priorNotices: string[] = []) => {
     if (selectedKeys.size === 0 || !eclaimBrowserReady) return;
     setEclaimDownloading(true);
     setImportModalOpen(true);
-    setEclaimError(null);
+    setEclaimError(priorNotices.length > 0 ? priorNotices.join(' | ') : null);
     const filesToDownload = filesToProcess
       .map((file, index) => ({ file, key: getEclaimFileKey(file, index) }))
       .filter(({ key }) => selectedKeys.has(key));
@@ -1542,7 +1546,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
     if (anyDownloaded) {
       void loadEclaimArchiveFiles();
     }
-    if (downloadErrors.length > 0) setEclaimError(downloadErrors.join(' | '));
+    if (downloadErrors.length > 0) setEclaimError([...priorNotices, ...downloadErrors].join(' | '));
     setEclaimDownloading(false);
     setEclaimSearchProgress(null);
     if (!eclaimLoading) {
@@ -2373,7 +2377,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
               </fieldset>
               <div className="wp-actions">
                 <button type="button" className="wp-button is-primary" onClick={handleEclaimSearch} disabled={eclaimLoading || eclaimDownloading || !eclaimBrowserReady}>
-                  {eclaimLoading ? 'กำลังตรวจรายชื่อไฟล์...' : eclaimAutoDownload ? 'ตรวจรายชื่อแล้วโหลดต่อเลย' : 'ตรวจรายชื่อไฟล์ที่ต้องโหลด'}
+                  {eclaimLoading ? 'กำลังตรวจรายชื่อไฟล์...' : eclaimAutoDownload ? (eclaimAutoImport ? 'ตรวจ ดาวน์โหลด และนำเข้าเลย' : 'ตรวจรายชื่อแล้วดาวน์โหลดเลย') : 'ตรวจรายชื่อไฟล์ที่ต้องโหลด'}
                 </button>
                 {eclaimLoading && (
                   <button
@@ -2864,6 +2868,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
             />
           )}
           {eclaimSmtSyncMessage && <Notice tone={smtSyncTone} title={eclaimSmtSyncMessage} />}
+          {!isWorking && eclaimErrorNotice}
           <div className="rs-split">
             {(['REP', 'STM'] as const).map((key) => {
               const stat = liveDashboardStats.byType[key];

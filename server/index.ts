@@ -279,6 +279,13 @@ import { completePpfsScreeningVisit, completePpfsScreeningVisitsBulk, isPpfsComp
 import { completeChangeRightVisit, completeChangeRightVisitsBulk } from './changeRightCompletion.js';
 import { annualHealthCheckupRouter } from './annualHealthCheckup.js';
 import {
+  createEclaimPageHistory,
+  openEclaimPage,
+  readEclaimPageState,
+  type EclaimOpenResult,
+  type EclaimPageHistory,
+} from './eclaimLoginRecovery.js';
+import {
   getEclaimWorkerStatus,
   startEclaimBackgroundSync,
   stopEclaimWorker,
@@ -496,6 +503,9 @@ type EclaimBrowserSession = {
   repPageUrl: string;
   createdAt: number;
   loginMode?: 'auto' | 'password' | 'thaid';
+  /** รหัสผ่านที่บันทึกไว้เคยเข้าสู่ระบบได้ในการเชื่อมต่อนี้ จึงใช้ต่อการล็อกอินได้โดยไม่เสี่ยงส่งรหัสผิดซ้ำ */
+  passwordLoginWorked?: boolean;
+  pageHistory: EclaimPageHistory;
 };
 let eclaimBrowserSession: EclaimBrowserSession | null = null;
 export const getEclaimBrowserSession = () => eclaimBrowserSession;
@@ -858,6 +868,29 @@ const monitorEclaimThaIdLogin = async (session: EclaimBrowserSession) => {
     session.message = 'QR/Session หมดเวลา กรุณาเริ่มเข้าสู่ระบบใหม่';
   }
 };
+
+/** ต่อการล็อกอินผ่าน SSO เดิม ถ้า สปสช. ยังจำการยืนยันตัวตนไว้จะกลับเข้าได้โดยไม่ต้องสแกน ThaID */
+const renewEclaimLogin = async (session: EclaimBrowserSession): Promise<void> => {
+  const { page } = session;
+  await page.goto('https://eclaim.nhso.go.th/webComponent/LoginSSOAction.do', { waitUntil: 'domcontentloaded', timeout: 20000 });
+  const loginFormSelector = '#social-thaid, a[href*="broker/thaid/login"], input[name="username"], input#username, #kc-login';
+  await Promise.race([
+    page.waitForSelector(loginFormSelector, { timeout: 8000 }),
+    page.waitForURL((url) => url.hostname === 'eclaim.nhso.go.th' && !/LoginSSOAction|\/Client\/login/i.test(url.href), { timeout: 8000 }),
+  ]).catch(() => undefined);
+  if (!session.passwordLoginWorked || !(await page.$(loginFormSelector).catch(() => null))) return;
+  const cfg = await getResolvedNhsoEclaimConfig();
+  const result = await tryPasswordLoginOnEclaim(page, String(cfg.username || '').trim(), String(cfg.password || ''));
+  if (result.submitted) await page.waitForTimeout(1800);
+  if (result.error) session.passwordLoginWorked = false;
+};
+
+/** เปิดหน้า e-Claim โดยต่อการล็อกอินให้เองเมื่อหลุด */
+export const openEclaimPageWithLogin = (
+  session: EclaimBrowserSession,
+  url: string,
+  options?: { timeout?: number; settleMs?: number },
+): Promise<EclaimOpenResult> => openEclaimPage(session.page, session.pageHistory, url, () => renewEclaimLogin(session), options);
 
 /** Puts a session that lost its login back to the ThaID step so the user can scan again. */
 export const markEclaimSessionExpired = async (session: EclaimBrowserSession): Promise<void> => {
@@ -7881,6 +7914,7 @@ app.post('/api/nhso-eclaim/browser-login', async (req, res) => {
       repPageUrl: '',
       createdAt: Date.now(),
       loginMode,
+      pageHistory: createEclaimPageHistory(),
     };
     context.on('page', async (newPage) => {
       try {
@@ -7920,6 +7954,7 @@ app.post('/api/nhso-eclaim/browser-login', async (req, res) => {
         if (await checkEclaimSessionReady(session)) {
           session.ready = true;
           session.phase = 'ready';
+          session.passwordLoginWorked = username === String(cfg.username || '').trim() && password === String(cfg.password || '');
           session.message = `เข้าสู่ระบบอัตโนมัติสำเร็จ (${username}) พร้อมดาวน์โหลด REP/STM`;
           session.repPageUrl = session.page.url();
           return res.status(200).json({
@@ -8433,6 +8468,37 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
   let clientRepCutOffSeen = Boolean(knownClientRepCutOff);
   const cachedClientStatementFiles: Record<string, unknown>[] = [];
 
+  let loginLost = false;
+  let openedLegacyPages = 0;
+  let blockedLegacyPages = 0;
+  const failedPages = new Set<string>();
+  /**
+   * เปิดหน้าเว็บเดิมแล้วอ่านรายการ ถ้าการล็อกอินหลุดระหว่างอ่านจะเปิดใหม่และอ่านซ้ำหนึ่งครั้ง (รายการซ้ำถูกตัดออกท้ายงวด)
+   * หน้าที่เปิดไม่ได้จะถูกจดไว้แจ้งผู้ใช้ ไม่นับเป็น "ไม่พบไฟล์"
+   */
+  const readLegacyPage = async (label: string, url: string, timeout: number, read: () => Promise<void>): Promise<void> => {
+    if (loginLost) return;
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const opened = await openEclaimPageWithLogin(activeSession, url, { timeout });
+        if (opened === 'expired') {
+          loginLost = true;
+          return;
+        }
+        if (opened === 'page_blocked') {
+          blockedLegacyPages += 1;
+          break;
+        }
+        openedLegacyPages += 1;
+        await read();
+        if (await readEclaimPageState(page) === 'ok') return;
+      }
+    } catch (err) {
+      console.warn('[eclaim-search] page error:', label, (err as Error)?.message || err);
+    }
+    failedPages.add(label);
+  };
+
   try {
     await withEclaimPageLock(async () => {
     for (const period of periods) {
@@ -8552,11 +8618,6 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
         } catch { /* continue to legacy strategies */ }
       }
 
-      const isLegacyErrorPage = async (titleStr: string) => (
-        titleStr.toLowerCase().includes('error')
-        || await page.evaluate(() => (document.body?.textContent || '').includes('has no explicit mapping for /error')).catch(() => false)
-      );
-
       // --- Strategy 1: Finance Report page (FinanceReportMainWebAction.do) ครบทุกกองทุน (LGO, SSS, BKK, OFC, UCS) ---
       const visitedFinanceFunds = new Set<string>();
       const scrapeFinanceReportForFunds = async (
@@ -8572,11 +8633,8 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
           if (visitedFinanceFunds.has(upperFund)) continue;
           visitedFinanceFunds.add(upperFund);
           const url = `https://eclaim.nhso.go.th/webComponent/finance_report/FinanceReportMainWebAction.do?maininscl=${fundCode}`;
-          try {
-            await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-            await page.waitForTimeout(450);
+          await readLegacyPage(`รายงานการเงิน ${upperFund}`, url, 30000, async () => {
             pageTitle = await page.title().catch(() => '');
-            if (await isLegacyErrorPage(pageTitle)) continue;
             await selectYearAndMonthOnPage(yearBE, yearCE, monthNum, monthTh);
 
             const found = await scrapeFilesAcrossPages(period);
@@ -8603,9 +8661,7 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
             console.log(`[eclaim-search] FinanceReport(${upperFund}) period=${period}: found=${keptCount} title="${pageTitle}"`);
             debugLog.push({ period, url, title: pageTitle, rowCount: keptCount, htmlSnippet: snippet });
             usedUrl = url;
-          } catch (err) {
-            console.warn('[eclaim-search] FinanceReport error:', upperFund, period, (err as Error)?.message || err);
-          }
+          });
         }
       };
 
@@ -8621,11 +8677,8 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
         // 2B. UCS legacy statementUCSAction
         if (!requestedFunds || requestedFunds.has('UCS')) {
           const ucsUrl = 'https://eclaim.nhso.go.th/webComponent/ucs/statementUCSAction.do?dynamicMenuFunctionUnitId=1578';
-          try {
-            await page.goto(ucsUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
-            await page.waitForTimeout(450);
-            pageTitle = await page.title().catch(() => '');
-            if (!(await isLegacyErrorPage(pageTitle))) {
+          await readLegacyPage('Statement บัตรทอง', ucsUrl, 20000, async () => {
+              pageTitle = await page.title().catch(() => '');
               await selectYearAndMonthOnPage(yearBE, yearCE, monthNum, monthTh);
               const statementFiles = await scrapeFilesAcrossPages(period);
               for (const file of statementFiles) {
@@ -8642,17 +8695,13 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
               }
               debugLog.push({ period, url: ucsUrl, title: pageTitle, rowCount: statementFiles.length, htmlSnippet: '' });
               usedUrl = ucsUrl;
-            }
-          } catch { /* ignore */ }
+          });
         }
 
         // 2C. StatementReportWebAction.do (OFC / ทุกสิทธิประโยชน์ x OP/IP)
         const statementReportUrl = 'https://eclaim.nhso.go.th/webComponent/nch/StatementReportWebAction.do?dynamicMenuFunctionUnitId=995';
-        try {
-          await page.goto(statementReportUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
-          await page.waitForTimeout(450);
-          pageTitle = await page.title().catch(() => '');
-          if (!(await isLegacyErrorPage(pageTitle))) {
+        await readLegacyPage('Statement ข้าราชการและสิทธิอื่น', statementReportUrl, 20000, async () => {
+            pageTitle = await page.title().catch(() => '');
             const filterMeta = await page.evaluate(() => {
               const selects = Array.from(document.querySelectorAll<HTMLSelectElement>('select'));
               const benefitOptions: Array<{ value: string; label: string }> = [];
@@ -8815,8 +8864,7 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
                 } catch { /* try next benefit/patient filter */ }
               }
             }
-          }
-        } catch { /* fallback to other statement sources */ }
+        });
 
         // 2D. New e-Claim Client portal Statement (/Client/service/download-statement) — run LAST with tighter timeouts
         if (!scrapedClientStatement) {
@@ -8933,19 +8981,8 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
         let filteredRepInValidation = false;
         for (const source of repSources) {
           if (scrapedGlobalRepUrls.has(source.url)) continue;
-          try {
-            await page.goto(source.url, { waitUntil: 'domcontentloaded', timeout: 20000 });
-            await page.waitForTimeout(450);
+          await readLegacyPage(`REP ${source.fund}`, source.url, 20000, async () => {
             pageTitle = await page.title().catch(() => '');
-
-            const isErrorPage = pageTitle.toLowerCase().includes('error') || await page.evaluate(() =>
-              (document.body?.textContent || '').includes('has no explicit mapping for /error')
-            ).catch(() => false);
-            if (isErrorPage) {
-              scrapedGlobalRepUrls.add(source.url);
-              continue;
-            }
-
             const hasFilter = await selectYearAndMonthOnPage(yearBE, yearCE, monthNum, monthTh);
             if (hasFilter) {
               repHasPeriodFilter = true;
@@ -8974,7 +9011,7 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
               };
             }));
             usedUrl = source.url;
-          } catch { /* try next */ }
+          });
         }
 
         if (clientRepCutOff) clientRepCutOffSeen = true;
@@ -8983,7 +9020,7 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
         }
 
         // Only try legacy RepAction.do if ValidationMainAction returned nothing
-        if (!foundRepInValidation && scrapedGlobalRepUrls.size === 0) {
+        if (!loginLost && !foundRepInValidation && scrapedGlobalRepUrls.size === 0) {
           const fallbackUrl = `https://eclaim.nhso.go.th/webComponent/rep/RepAction.do?method=list&period=${period}`;
           try {
             await page.goto(fallbackUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
@@ -9023,37 +9060,15 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
       const htmlSnippet = await page.evaluate(() => document.body?.innerHTML?.slice(0, 3000) || '').catch(() => '');
       debugLog.push({ period, url: usedUrl || 'none', title: pageTitle, rowCount: filteredPeriodFiles.length, htmlSnippet });
 
-      // If 0 files were found and the page indicates unauthorized / SSO announcement, check if the whole session is unauthenticated
-      if (
-        filteredPeriodFiles.length === 0
-        && (
-          pageTitle.toLowerCase().includes('error page')
-          || pageTitle.includes('ประกาศใช้งานระบบ SSO')
-          || htmlSnippet.includes('คุณไม่มีสิทธิ์เข้าใช้งานหน้าจอดังกล่าว')
-          || htmlSnippet.includes('LoginSSOAction')
-        )
-      ) {
-        await page.goto('https://eclaim.nhso.go.th/webComponent/main/MainWebAction.do', {
-          waitUntil: 'domcontentloaded',
-          timeout: 15000,
-        }).catch(() => undefined);
-        const stillAuthenticated = await checkEclaimSessionReady(activeSession);
-        if (!stillAuthenticated) {
-          activeSession.ready = false;
-          activeSession.phase = 'waiting_thaid';
-          activeSession.message = 'กำลังเปิดหน้าสแกน QR Code แอป ThaID...';
-          const opened = await tryOpenThaIdLogin(activeSession.page);
-          activeSession.message = opened
-            ? 'สแกน QR Code ด้านล่างด้วยแอป ThaID บนมือถือเพื่อยืนยันตัวตน'
-            : 'กรุณาสแกน QR Code แอป ThaID ด้านล่างเพื่อเข้าสู่ระบบ';
-          void monitorEclaimThaIdLogin(activeSession);
-          return res.status(401).json({
-            success: false,
-            needRelogin: true,
-            error: 'ยังไม่ได้ยืนยันตัวตนด้วยแอป ThaID (หรือเซสชันหมดอายุ) — ระบบได้เปิดหน้า QR Code ThaID ให้ด้านบนแล้ว กรุณาสแกน QR ก่อนกดค้นหาอีกครั้งครับ',
-            debug: debugLog,
-          });
-        }
+      // เปิดหน้าเว็บเดิมไม่ได้เลยสักหน้า ถือว่าการล็อกอินหลุด ไม่ใช่ "ไม่พบไฟล์"
+      if (loginLost || (openedLegacyPages === 0 && blockedLegacyPages > 0 && filteredPeriodFiles.length === 0)) {
+        await markEclaimSessionExpired(activeSession);
+        return res.status(401).json({
+          success: false,
+          needRelogin: true,
+          error: 'เซสชัน e-Claim หลุดระหว่างตรวจรายชื่อ กรุณาสแกน QR ThaID เพื่อทำงานต่อ',
+          debug: debugLog,
+        });
       }
     }
     });
@@ -9174,6 +9189,7 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
       clientRepScanned,
       clientRepCutOff: clientRepCutOffSeen,
       clientStatementScanned: cachedClientStatementFiles.length > 0,
+      failedPages: Array.from(failedPages),
       debug: debugLog,
     });
   } catch (error) {
@@ -9223,8 +9239,9 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
     forceRedownload?: boolean;
   };
 
-  const page = eclaimBrowserSession.page;
-  const context = eclaimBrowserSession.context;
+  const downloadSession = eclaimBrowserSession;
+  const page = downloadSession.page;
+  const context = downloadSession.context;
   const cfg = await getResolvedNhsoEclaimConfig().catch(() => getDefaultNhsoEclaimConfig());
 
   const isAllowedEclaimUrl = isAllowedNhsoUrl;
@@ -9530,9 +9547,20 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
     if (!targetUrl && candidates.some((c) => /getReportNCH/i.test(c.onclick))) {
       targetUrl = 'https://eclaim.nhso.go.th/webComponent/nch/StatementReportWebAction.do?dynamicMenuFunctionUnitId=995';
     }
-    if (targetUrl && page.url().split('#')[0] !== targetUrl) {
-      await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await page.waitForTimeout(600);
+    // หน้าเว็บเดิมที่การล็อกอินหลุดยังอยู่ที่ URL เดิม จึงต้องดูเนื้อหาด้วย ไม่ใช่เทียบแค่ URL
+    if (targetUrl && (page.url().split('#')[0] !== targetUrl || await readEclaimPageState(page) !== 'ok')) {
+      const opened = await openEclaimPageWithLogin(downloadSession, targetUrl, { timeout: 30000, settleMs: 600 });
+      if (opened === 'expired') {
+        await markEclaimSessionExpired(downloadSession);
+        return res.status(401).json({
+          success: false,
+          needRelogin: true,
+          error: 'เซสชัน e-Claim หลุดระหว่างดาวน์โหลด กรุณาสแกน QR ThaID เพื่อทำงานต่อ',
+        });
+      }
+      if (opened === 'page_blocked') {
+        throw new Error('เว็บ e-Claim แจ้งว่าไม่มีสิทธิ์เปิดหน้าของไฟล์นี้ กรุณาเชื่อมต่อ e-Claim ใหม่แล้วลองอีกครั้ง');
+      }
     }
 
     const fnameStem = String(filename || '').replace(/\.(ecd|xlsx?|zip|csv)$/i, '');

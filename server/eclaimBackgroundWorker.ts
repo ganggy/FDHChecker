@@ -9,7 +9,7 @@
 import path from 'path';
 import fs from 'fs';
 import * as xlsx from 'xlsx';
-import { getEclaimBrowserSession, isEclaimPageBusy, markEclaimSessionExpired } from './index.js';
+import { getEclaimBrowserSession, isEclaimPageBusy, markEclaimSessionExpired, openEclaimPageWithLogin } from './index.js';
 import { getRepstmConnection } from './db/connection.js';
 import { importRepstmRows } from './repositories/receivables.repository.js';
 import { analyzeRepstmArchive } from './repstmArchive.js';
@@ -1027,9 +1027,15 @@ export const startEclaimBackgroundSync = async (options: {
           if (stopRequested) break;
           addLog('info', `กำลังตรวจสอบ STM สิทธิ ${legacySource.label}...`);
           try {
-            await page.goto(legacySource.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-            await page.waitForTimeout(1200);
-            await assertEclaimLoggedIn(page);
+            const opened = await openEclaimPageWithLogin(session, legacySource.url, { timeout: 30000, settleMs: 1200 });
+            if (opened === 'expired') {
+              throw new EclaimSessionExpiredError('เซสชัน e-Claim หลุดระหว่างตรวจ Statement ข้อมูลยังไม่ครบ กรุณาสแกน ThaID ใหม่แล้วซิงค์อีกครั้ง');
+            }
+            if (opened === 'page_blocked') {
+              incompleteReasons.push(`เปิดหน้า ${legacySource.label} ไม่ได้`);
+              addLog('warning', `⚠️ เปิดหน้า ${legacySource.label} ไม่ได้ เว็บแจ้งว่าไม่มีสิทธิ์`);
+              continue;
+            }
 
             const legacyTitle = await page.title().catch(() => '');
             const isLegacyErr = legacyTitle.toLowerCase().includes('error')

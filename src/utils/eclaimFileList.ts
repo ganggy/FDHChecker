@@ -18,6 +18,24 @@ export const getEclaimCanonicalDedupKey = (file: EclaimListedFile): string => {
   return `${dtype}__${fname}__${String(file.downloadHref || '')}__${String(file.downloadOnclick || '')}`;
 };
 
+/** ไฟล์จากหน้า Statement ของเว็บเดิม ต้องกดโหลดบนหน้าเว็บ จึงใช้ได้เฉพาะตอนที่การล็อกอินยังไม่หลุด */
+const needsLegacyStatementPage = (file: EclaimListedFile): boolean => (
+  /statementUCSAction|StatementReportWebAction/i.test(String(file.sourcePage || ''))
+);
+
+/** เรียงให้ไฟล์จากหน้า Statement ของเว็บเดิมโหลดก่อน ที่เหลือคงลำดับเดิม */
+export const orderEclaimDownloads = <T extends { file: EclaimListedFile }>(items: T[]): T[] => [
+  ...items.filter((item) => needsLegacyStatementPage(item.file)),
+  ...items.filter((item) => !needsLegacyStatementPage(item.file)),
+];
+
+/** สรุปหน้าที่เปิดไม่ได้เป็นข้อความเดียวต่อหน้า */
+export const describeFailedEclaimPages = (periodsByPage: Map<string, string[]>): string[] => (
+  Array.from(periodsByPage, ([page, periods]) => (
+    `เปิดหน้า ${page} ไม่ได้ ${periods.length > 3 ? `${periods.length} งวด` : `งวด ${periods.join(', ')}`} รายชื่ออาจไม่ครบ`
+  ))
+);
+
 /**
  * รวมไฟล์ของงวดที่เพิ่งตรวจเข้ากับรายชื่อเดิม โดยไม่ให้ไฟล์เดียวกันซ้ำ
  * ไฟล์ที่พบครั้งแรกโดยไม่มีลิงก์ จะถูกแทนด้วยรายการเดียวกันที่มีลิงก์ดาวน์โหลด ณ ตำแหน่งเดิม

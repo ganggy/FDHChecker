@@ -25,7 +25,7 @@ import { RepStmImportDetail } from '../components/RepStmImportDetail';
 import { ArTabs } from '../components/ArPage';
 import { Progress, RsDialog } from '../components/RepStmParts';
 import { CountTabs, Field, Notice, Pill, WorkHead } from '../components/WorkPage';
-import { hasDownloadLink, mergeEclaimFiles, summarizeEclaimFiles } from '../utils/eclaimFileList';
+import { describeFailedEclaimPages, hasDownloadLink, mergeEclaimFiles, orderEclaimDownloads, summarizeEclaimFiles } from '../utils/eclaimFileList';
 import { collectRowHeaders, parseWorksheetRows } from '../utils/repstmWorksheetParsing';
 
 type ImportType = RepstmImportType;
@@ -122,9 +122,15 @@ interface EclaimDownloadRun {
   started: boolean;
   importedFiles: number;
   failedFiles: number;
+  /** จำนวนครั้งที่รอสแกน ThaID ใหม่ในรอบนี้ */
+  relogins: number;
+  loginLost: boolean;
 }
 
-const createEclaimDownloadRun = (): EclaimDownloadRun => ({ usedFilenames: new Set(), errors: [], started: false, importedFiles: 0, failedFiles: 0 });
+/** กันไม่ให้ขอสแกนวนไม่จบ หากสแกนแล้วเว็บยังไม่ยอมให้เข้า */
+const MAX_ECLAIM_RELOGINS = 3;
+
+const createEclaimDownloadRun = (): EclaimDownloadRun => ({ usedFilenames: new Set(), errors: [], started: false, importedFiles: 0, failedFiles: 0, relogins: 0, loginLost: false });
 
 const getEclaimFileKey = (file: Record<string, unknown>, index = 0) => [
   String(file.period || file._period || ''),
@@ -1130,6 +1136,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
       // เก็บไว้แสดงต่อหลังโหลดและนำเข้าอัตโนมัติ ไม่ให้งวดที่ตรวจไม่สำเร็จหายไปเงียบ ๆ
       const searchNotices: string[] = [];
       const downloadRun = createEclaimDownloadRun();
+      const failedPages = new Map<string, string[]>();
       let downloadMs = 0;
       const showNotices = () => setEclaimError([...searchNotices, ...downloadRun.errors].join(' | ') || null);
       const downloadNow = async (keys: Set<string>) => {
@@ -1174,6 +1181,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
           clientRepScanned?: boolean;
           clientRepCutOff?: boolean;
           clientStatementScanned?: boolean;
+          failedPages?: string[];
           workerBusy?: boolean;
           needRelogin?: boolean;
           debug?: typeof eclaimDebugLog;
@@ -1185,37 +1193,12 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
             break;
           }
           if (json.needRelogin) {
-            setEclaimBrowserReady(false);
-            setEclaimBrowserAlive(true);
-            setEclaimBrowserPhase('waiting_thaid');
-            setEclaimBrowserMessage('สแกน QR Code ด้านล่างด้วยแอป ThaID บนมือถือเพื่อยืนยันตัวตน');
-            setEclaimQrModalOpen(true);
-            setEclaimSearchProgress(`เซสชันหมดอายุที่งวด ${period} — กรุณาสแกน QR ThaID บนหน้าจอเพื่อทำงานต่ออัตโนมัติ...`);
-
-            // Wait for user to scan QR Code (poll status up to 3 minutes)
-            const deadline = Date.now() + 180000;
-            let reloggedIn = false;
-            while (Date.now() < deadline && !eclaimStopSearchRef.current) {
-              await new Promise((r) => setTimeout(r, 2000));
-              try {
-                const checkRes = await fetch('/api/nhso-eclaim/browser-status', { cache: 'no-store' });
-                const checkData = await checkRes.json() as { ready?: boolean };
-                if (checkData.ready) {
-                  reloggedIn = true;
-                  break;
-                }
-              } catch { /* retry */ }
-            }
-
-            if (reloggedIn) {
-              setEclaimQrModalOpen(false);
-              setEclaimBrowserReady(true);
-              setEclaimSearchProgress(`ยืนยันตัวตนสำเร็จ! กำลังสแกนงวด ${period} ต่อทันที...`);
-              idx -= 1; // Retry the same period!
+            if (await waitForEclaimRelogin(downloadRun, `ตรวจงวด ${period}`)) {
+              idx -= 1; // ตรวจงวดเดิมต่อ
               continue;
             } else {
               loginLost = true;
-              searchNotices.push(`หมดเวลารอสแกน ThaID ที่งวด ${period} (สแกนได้แล้ว ${accumulatedFiles.length} ไฟล์)`);
+              searchNotices.push(`ยังไม่ได้สแกน ThaID ใหม่ หยุดตรวจที่งวด ${period} (พบแล้ว ${accumulatedFiles.length} ไฟล์)`);
               break;
             }
           }
@@ -1225,6 +1208,7 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
           continue;
         }
         if (json.repMayBeIncomplete) repMayBeIncomplete = true;
+        (json.failedPages || []).forEach((label) => failedPages.set(label, [...(failedPages.get(label) || []), period]));
         if (idx === 0 && json.repHasPeriodFilter !== undefined) {
           repSupportsPeriodFilter = Boolean(json.repHasPeriodFilter);
         }
@@ -1292,10 +1276,15 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
           setEclaimSearchProgress(`งวด ${period} (${idx + 1}/${orderedPeriods.length}): พบไฟล์ใหม่ ${readyKeys.size} ไฟล์ กำลังโหลดก่อนตรวจงวดถัดไป...`);
           await downloadNow(readyKeys);
           readyKeys.forEach((key) => keysToDownload.delete(key));
+          if (downloadRun.loginLost) {
+            loginLost = true;
+            break;
+          }
         }
       }
 
       setEclaimSearchProgress(null);
+      searchNotices.push(...describeFailedEclaimPages(failedPages));
 
       if (workerBusyMessage) {
         searchNotices.push(workerBusyMessage);
@@ -1325,6 +1314,36 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
     }
   };
 
+  /** เปิดหน้าต่าง QR แล้วรอให้ผู้ใช้สแกน ThaID สูงสุด 3 นาที คืน true เมื่อเข้าสู่ระบบได้ */
+  const waitForEclaimRelogin = async (run: EclaimDownloadRun, workLabel: string): Promise<boolean> => {
+    if (run.relogins >= MAX_ECLAIM_RELOGINS) return false;
+    run.relogins += 1;
+    setEclaimBrowserReady(false);
+    setEclaimBrowserAlive(true);
+    setEclaimBrowserPhase('waiting_thaid');
+    setEclaimBrowserMessage('สแกน QR Code ด้านล่างด้วยแอป ThaID บนมือถือเพื่อยืนยันตัวตน');
+    setEclaimQrModalOpen(true);
+    const waitingLabel = `เซสชัน e-Claim หลุดระหว่าง${workLabel} กรุณาสแกน QR ThaID เพื่อทำงานต่ออัตโนมัติ...`;
+    setEclaimSearchProgress(waitingLabel);
+    setCurrentActiveStepLabel(waitingLabel);
+
+    const deadline = Date.now() + 180000;
+    while (Date.now() < deadline && !eclaimStopSearchRef.current) {
+      await new Promise((r) => setTimeout(r, 2000));
+      try {
+        const checkRes = await fetch('/api/nhso-eclaim/browser-status', { cache: 'no-store' });
+        const checkData = await checkRes.json() as { ready?: boolean };
+        if (checkData.ready) {
+          setEclaimQrModalOpen(false);
+          setEclaimBrowserReady(true);
+          setEclaimSearchProgress(`ยืนยันตัวตนสำเร็จ กำลัง${workLabel}ต่อ...`);
+          return true;
+        }
+      } catch { /* retry */ }
+    }
+    return false;
+  };
+
   const handleEclaimSearch = () => {
     void runEclaimSearch(false);
   };
@@ -1337,9 +1356,9 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
     if (!run.started) setImportModalOpen(true);
     run.started = true;
     setEclaimError([...priorNotices, ...run.errors].join(' | ') || null);
-    const filesToDownload = filesToProcess
+    const filesToDownload = orderEclaimDownloads(filesToProcess
       .map((file, index) => ({ file, key: getEclaimFileKey(file, index) }))
-      .filter(({ key }) => selectedKeys.has(key));
+      .filter(({ key }) => selectedKeys.has(key)));
     setEclaimPipeline((current) => {
       const next = { ...current };
       filesToDownload.forEach(({ key }) => { delete next[key]; });
@@ -1499,8 +1518,26 @@ export const RepStmImportPage: React.FC<{ currentUserName: string }> = ({ curren
           contentType?: string;
           savedArchivePath?: string | null;
           reusedFromArchive?: boolean;
+          needRelogin?: boolean;
           error?: string;
         };
+        if (dlJson.needRelogin) {
+          window.clearTimeout(timeoutId);
+          if (await waitForEclaimRelogin(run, 'ดาวน์โหลด')) {
+            rowIdx -= 1; // โหลดไฟล์เดิมต่อ
+            continue;
+          }
+          // ไฟล์นี้และไฟล์ที่เหลือยังไม่ได้โหลด คงสถานะรอและเลือกไว้ให้กดโหลดต่อ
+          run.loginLost = true;
+          downloadErrors.push(`ยังไม่ได้สแกน ThaID ใหม่ เหลือไฟล์ที่ยังไม่โหลด ${filesToDownload.length - rowIdx} ไฟล์ในชุดนี้`);
+          setEclaimPipeline((current) => {
+            const next = { ...current };
+            delete next[key];
+            return next;
+          });
+          setEclaimSelected((current) => new Set(current).add(key));
+          break;
+        }
         if (dlJson.success && (dlJson.skipped || dlJson.alreadyImported)) {
           failedEclaimFilesRef.current.delete(fileSig);
           setEclaimPipeline((current) => ({

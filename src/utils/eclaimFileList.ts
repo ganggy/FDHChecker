@@ -1,7 +1,7 @@
 /** รายชื่อไฟล์ที่พบใน e-Claim ก่อนเริ่มดาวน์โหลด */
 export type EclaimListedFile = Record<string, unknown>;
 
-const hasDownloadLink = (file: EclaimListedFile): boolean => Boolean(file.downloadHref || file.downloadOnclick);
+export const hasDownloadLink = (file: EclaimListedFile): boolean => Boolean(file.downloadHref || file.downloadOnclick);
 
 export const getEclaimCanonicalDedupKey = (file: EclaimListedFile): string => {
   const dtype = String(file.detectedType || '').trim().toUpperCase();

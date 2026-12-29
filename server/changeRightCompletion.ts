@@ -2,6 +2,8 @@ import type { RowDataPacket } from 'mysql2/promise';
 import { activeHospitalDatabaseConfig, type HospitalConnection } from './hospitalDatabase.js';
 import { getUTFConnection, getAppSetting } from './db.js';
 import { toIsoDate } from './fundEligibility.js';
+import { getHospitalProfile } from './hospitalNetwork.js';
+import { loadPriorUnitDecisions, type PriorUnitDecision, type ServiceNetwork } from './changeRightPriorUnit.js';
 
 export interface ChangeRightCompletionSnapshot {
   vn: string;
@@ -21,6 +23,7 @@ export interface ChangeRightCompletionSnapshot {
   zeroPriceWalkinCount: number;
   zeroPriceWalkinIcodes: string[];
   nhsoRightConfirmed?: boolean;
+  priorUnit?: PriorUnitDecision;
 }
 
 export interface ChangeRightCompletionAssessment extends ChangeRightCompletionSnapshot {
@@ -119,6 +122,7 @@ export const assessChangeRightCompletion = (
   if (!isOwnHospMain) {
     blockers.push(`HMAIN (${hospmain || '-'}) ยังไม่ใช่ รพ.ตนเอง (${hospitalCode || '-'})`);
   }
+  if (snapshot.priorUnit?.inNetwork) blockers.push(snapshot.priorUnit.reason);
   if (needsUcaeC && !withinImmediateWindow) {
     blockers.push(windowCheck.reason);
   }
@@ -126,7 +130,7 @@ export const assessChangeRightCompletion = (
     blockers.push('ต้องยืนยันรายเคสว่าผลตรวจสิทธิ สปสช. ณ วันรับบริการระบุ “เปลี่ยนหน่วยบริการเกิดสิทธิทันที”');
   }
 
-  const ready = isOpd && isUcWel && isOwnHospMain && hasUcaeC && !needsWalkinCleanup;
+  const ready = isOpd && isUcWel && isOwnHospMain && hasUcaeC && !needsWalkinCleanup && !snapshot.priorUnit?.inNetwork;
   const canComplete = !ready && blockers.length === 0 && (needsUcaeC || needsWalkinCleanup);
 
   return {
@@ -184,10 +188,11 @@ const loadWalkinIcode = async (): Promise<string> => {
 const loadChangeRightSnapshot = async (
   connection: HospitalConnection,
   vn: string,
-  hospitalCode: string,
+  network: ServiceNetwork,
   walkinIcode: string,
   nhsoRightConfirmed: boolean,
 ): Promise<ChangeRightCompletionSnapshot> => {
+  const { hospitalCode } = network;
   const [rows] = await connection.query<RowDataPacket[]>(`
     SELECT
       o.vn,
@@ -197,6 +202,7 @@ const loadChangeRightSnapshot = async (
       o.pttype,
       UPPER(COALESCE(p.hipdata_code, '')) AS hipdata_code,
       COALESCE(o.hospmain, '') AS hospmain,
+      (SELECT pt.cid FROM patient pt WHERE pt.hn = o.hn LIMIT 1) AS cid,
       vp.begin_date,
       CASE WHEN vp.begin_date IS NOT NULL THEN DATEDIFF(o.vstdate, vp.begin_date) ELSE NULL END AS days_since_begin,
       UPPER(TRIM(COALESCE(vp.nhso_ucae_type_code, ''))) AS ucae_code,
@@ -256,16 +262,22 @@ const loadChangeRightSnapshot = async (
     && lastPrevHospmain !== hospitalCode
     && (lastPrevHipdataCode === 'UCS' || lastPrevHipdataCode === 'WEL');
 
+  const serviceDate = sqlDate(row.vstdate);
+  const beginDate = sqlDate(row.begin_date);
+  const priorUnit = (await loadPriorUnitDecisions(connection, [{
+    vn, hn: String(row.hn || '').trim(), cid: String(row.cid || '').trim(), beginDate, serviceDate,
+  }], network)).get(vn);
+
   return {
     vn: String(row.vn || vn),
     hn: String(row.hn || ''),
     an: String(row.an || ''),
-    serviceDate: sqlDate(row.vstdate),
+    serviceDate,
     pttype: String(row.pttype || ''),
     hipdataCode: String(row.hipdata_code || ''),
     hospmain: String(row.hospmain || ''),
     hospitalCode,
-    beginDate: sqlDate(row.begin_date),
+    beginDate,
     daysSinceBegin: row.days_since_begin == null ? null : Number(row.days_since_begin),
     ucaeCode: String(row.ucae_code || ''),
     prevHospmain: lastPrevHospmain,
@@ -274,6 +286,7 @@ const loadChangeRightSnapshot = async (
     zeroPriceWalkinCount: zeroPriceWalkinIcodes.length,
     zeroPriceWalkinIcodes,
     nhsoRightConfirmed,
+    priorUnit,
   };
 };
 
@@ -281,7 +294,7 @@ const runCompleteSingleOnConnection = async (
   connection: HospitalConnection,
   vn: string,
   actor: { id?: number | string | null; name?: string | null },
-  hospitalCode: string,
+  network: ServiceNetwork,
   walkinIcode: string,
   nhsoRightConfirmed: boolean,
 ) => {
@@ -295,7 +308,7 @@ const runCompleteSingleOnConnection = async (
 
     await connection.beginTransaction();
     const before = assessChangeRightCompletion(
-      await loadChangeRightSnapshot(connection, vn, hospitalCode, walkinIcode, nhsoRightConfirmed),
+      await loadChangeRightSnapshot(connection, vn, network, walkinIcode, nhsoRightConfirmed),
     );
     if (before.ready) {
       await connection.rollback();
@@ -354,7 +367,7 @@ const runCompleteSingleOnConnection = async (
     }
 
     const after = assessChangeRightCompletion(
-      await loadChangeRightSnapshot(connection, vn, hospitalCode, walkinIcode, true),
+      await loadChangeRightSnapshot(connection, vn, network, walkinIcode, true),
     );
     if (!after.ready) {
       throw new Error('ตรวจซ้ำหลังแก้ไขแล้วยังไม่ผ่านเกณฑ์ ระบบยกเลิกการเปลี่ยนแปลงทั้งหมด');
@@ -411,6 +424,7 @@ export const completeChangeRightVisit = async (
   if (!cleanVn) throw new Error('กรุณาระบุ VN');
 
   const walkinIcode = await loadWalkinIcode();
+  const { network: { units } } = await getHospitalProfile();
   const connection = await getUTFConnection();
   try {
     await ensureAuditTable(connection);
@@ -420,7 +434,7 @@ export const completeChangeRightVisit = async (
       connection,
       cleanVn,
       actor,
-      hospitalCode,
+      { hospitalCode, units },
       walkinIcode,
       Boolean(options.nhsoRightConfirmed),
     );
@@ -444,6 +458,7 @@ export const completeChangeRightVisitsBulk = async (
   if (uniqueVns.length === 0) throw new Error('ไม่พบรายการ VN ที่ต้องการเติมข้อมูล');
 
   const walkinIcode = await loadWalkinIcode();
+  const { network: { units } } = await getHospitalProfile();
   const connection = await getUTFConnection();
   try {
     await ensureAuditTable(connection);
@@ -462,7 +477,7 @@ export const completeChangeRightVisitsBulk = async (
           connection,
           vn,
           actor,
-          hospitalCode,
+          { hospitalCode, units },
           walkinIcode,
           false,
         );

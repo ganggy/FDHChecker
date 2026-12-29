@@ -21,6 +21,8 @@ import { mergeFdhClaimDetails } from '../fdhClaimDetailMerge.js';
 import { deleteIpdWalkinFees } from '../ipdWalkinClean.js';
 import { evaluateInstrumentVisit2569 } from '../instrumentRules.js';
 import { evaluateImmediateChangeRightWindow } from '../changeRightCompletion.js';
+import { loadPriorUnitDecisions } from '../changeRightPriorUnit.js';
+import { getHospitalProfile } from '../hospitalNetwork.js';
 import { attachLatestFdhClaimDetails } from './claims.repository.js';
 import {
   ANC_DENTAL_CLEAN_ICD9,
@@ -1121,8 +1123,32 @@ export const getSpecificFundData = async (
           last_eligible_date: windowCheck.lastEligibleDate,
           immediate_window_reason: windowCheck.reason,
         }];
-      });
-      return await finalizeRows(normalized);
+      }) as Array<Record<string, unknown>>;
+      if (normalized.length === 0) return await finalizeRows(normalized);
+      const { network } = await getHospitalProfile();
+      const priorUnits = await loadPriorUnitDecisions(connection, normalized.map((row) => ({
+        vn: String(row.vn || ''),
+        hn: String(row.hn || '').trim(),
+        cid: String(row.cid || '').trim(),
+        beginDate: String(row.begin_date || ''),
+        serviceDate: String(row.serviceDate || ''),
+        serviceTime: String(row.vsttime || ''),
+      })), { hospitalCode: String(normalized[0].hospital_code || '').trim(), units: network.units });
+      return await finalizeRows(normalized.map((row) => {
+        const prior = priorUnits.get(String(row.vn || ''));
+        return {
+          ...row,
+          prior_unit_source: prior?.source || 'none',
+          prior_unit_hospmain: prior?.hospmain || '',
+          prior_unit_hospsub: prior?.hospsub || '',
+          prior_unit_date: prior?.date || '',
+          // เตือนอย่างเดียว ไม่ปิดกั้น: รายที่ไม่เข้าเงื่อนไขอยู่แล้วแสดงเหตุผลหลักแทน
+          late_right_seen_at: !prior?.inNetwork && row.within_immediate_window ? prior?.lateRightSeenAt || '' : '',
+          eligibility_blocked: Boolean(prior?.inNetwork),
+          eligibility_review: Boolean(prior?.needsReview),
+          eligibility_reason: prior?.reason || '',
+        };
+      }));
     }
 
     if (fundType === 'telemedicine') {

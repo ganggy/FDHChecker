@@ -692,6 +692,7 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
         setSelectedVns([]);
         setFdhSubmitResult(null);
         setChangeRightCompletionMessage(null);
+        setShowPalliativeReviewOnly(false);
     }, [activeFund]);
 
     useEffect(() => {
@@ -1051,6 +1052,7 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
             } else {
                 subfunds.push('🕒 รอตรวจสิทธิ สปสช. ก่อนตั้ง C');
             }
+            if (item?.late_right_seen_at) subfunds.push('⚠️ เปิด visit ก่อนสิทธิใหม่ขึ้น เสี่ยงติด 936');
             if (noBillableItem) subfunds.push('⚠️ ไม่พบรายการที่มีรหัสเบิก ตรวจ FS (เสี่ยงติด 939)');
             const missingChangeRight = [
                 hasUcaeC ? '' : ' UCAE = C (ย้ายหน่วยบริการ)',
@@ -2054,7 +2056,11 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
     };
 
     // Show only visits that either match the fund or are close enough to warn what is missing.
-    const actionableData = data.filter((item) => getStatus(item).status !== 'ยังไม่เข้าเงื่อนไข');
+    // คนที่สิทธิเดิมอยู่ในเครือข่ายไม่เข้าเงื่อนไขย้ายสิทธิทันที: แยกไปมุมมอง "ไม่เข้าเกณฑ์" ไม่นับและไม่ให้เลือกส่งเบิก
+    const isChangeRightExcluded = (item: any, fundId: string = activeFund) => fundId === 'change_right' && Boolean(item?.eligibility_blocked);
+    const actionableData = data.filter((item) => getStatus(item).status !== 'ยังไม่เข้าเงื่อนไข' && !isChangeRightExcluded(item));
+    const changeRightExcludedData = data.filter((item) => isChangeRightExcluded(item));
+    const changeRightLateCount = activeFund === 'change_right' ? actionableData.filter((item) => item?.late_right_seen_at).length : 0;
     const excludedAncServiceRows = activeFund === 'anc'
         ? data.filter((item) => (
             !toFlag(item?.has_anc_visit)
@@ -2071,6 +2077,8 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
         : [];
     const filteredData = showPalliativeReviewOnly && activeFund === 'palliative'
         ? palliativeReviewData
+        : showPalliativeReviewOnly && activeFund === 'change_right'
+        ? changeRightExcludedData
         : showRepCOnly
         ? actionableData.filter(hasRepCError)
         : showIncompleteOnly
@@ -2078,8 +2086,9 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
             : actionableData;
 
     const visibleSelectedVns = useMemo(
-        () => selectedVns.filter((vn) => filteredData.some((item: any) => String(item.vn || '') === vn)),
-        [filteredData, selectedVns]
+        () => selectedVns.filter((vn) => filteredData.some((item: any) => String(item.vn || '') === vn
+            && !(activeFund === 'change_right' && item?.eligibility_blocked))),
+        [activeFund, filteredData, selectedVns]
     );
 
     const toggleSelectVn = (vn: string) => {
@@ -2087,7 +2096,7 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
     };
 
     const toggleSelectAllVisible = () => {
-        const allVisibleVns = filteredData.map((item: any) => String(item.vn || '')).filter(Boolean);
+        const allVisibleVns = filteredData.filter((item: any) => !isChangeRightExcluded(item)).map((item: any) => String(item.vn || '')).filter(Boolean);
         if (allVisibleVns.length === 0) return;
         if (visibleSelectedVns.length === allVisibleVns.length) {
             setSelectedVns((prev) => prev.filter((vn) => !allVisibleVns.includes(vn)));
@@ -2098,6 +2107,7 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
 
     const selectUnsubmittedOrFixableVns = () => {
         const target = filteredData
+            .filter((item: any) => !isChangeRightExcluded(item))
             .filter((item: any) => !hasFdhSubmissionData(item) || isFdhProcessingFailed(item) || hasRepCError(item))
             .map((item: any) => String(item.vn || ''))
             .filter(Boolean);
@@ -2162,6 +2172,7 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
     };
 
     const isChangeRightAutoCompletable = useCallback((item: any) => {
+        if (item?.eligibility_blocked) return false;
         const hospitalCode = String(item?.hospital_code || '').trim();
         const hospmain = String(item?.hospmain || '').trim();
         const ownHmain = !hospitalCode || hospmain === hospitalCode;
@@ -2192,7 +2203,10 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
             ? '\n\n⚠️ กด OK เฉพาะเมื่อตรวจสิทธิ สปสช. ณ วันรับบริการแล้ว และพบข้อความ “เปลี่ยนหน่วยบริการเกิดสิทธิทันที”'
                 + (hadPrevOther ? '' : '\nไม่พบว่า visit ก่อนหน้าเป็นบัตรทองของ รพ.อื่นใน HOSxP')
             : '';
-        if (!window.confirm(`ยืนยันแก้ไขข้อมูล เปลี่ยนสิทธิทันที สำหรับ VN ${vn} (${item.patientName || ''})?\nระบบจะดำเนินการ: ${actions || 'ตรวจสอบสถานะ'}${rightCheckNote}`)) return;
+        const lateRightNote = item?.late_right_seen_at
+            ? `\n\n⚠️ เปิด visit เวลา ${String(item.vsttime || '').slice(0, 5)} แต่เห็นสิทธิใหม่ครั้งแรก ${item.late_right_seen_at} เสี่ยงติด 936`
+            : '';
+        if (!window.confirm(`ยืนยันแก้ไขข้อมูล เปลี่ยนสิทธิทันที สำหรับ VN ${vn} (${item.patientName || ''})?\nระบบจะดำเนินการ: ${actions || 'ตรวจสอบสถานะ'}${rightCheckNote}${lateRightNote}`)) return;
 
         setChangeRightCompletingVn(vn);
         setChangeRightCompletionMessage(null);
@@ -2611,6 +2625,9 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                 fundSpecificCols['ADP Code'] = item.has_telmed ? 'TELMED' : '';
             } else if (fundId === 'change_right') {
                 fundSpecificCols['HMAIN / รพ.เดิม'] = `${item.hospmain || '-'} / ${item.prev_hospmain || '-'}`;
+                fundSpecificCols['สิทธิเดิมก่อนย้าย (HMAIN / HSUB)'] = item.prior_unit_hospmain ? `${item.prior_unit_hospmain} / ${item.prior_unit_hospsub || '-'}` : 'ไม่พบ';
+                fundSpecificCols['คำเตือน 936'] = item.late_right_seen_at ? `เปิด visit ${item.vsttime || '-'} ก่อนเห็นสิทธิใหม่ ${item.late_right_seen_at}` : '';
+                fundSpecificCols['เหตุผลที่ไม่เข้าเงื่อนไข'] = item.eligibility_blocked ? item.eligibility_reason || '' : '';
                 fundSpecificCols['วันเริ่มสิทธิ'] = item.begin_date || '';
                 fundSpecificCols['ห่างวันเริ่มสิทธิ (วัน)'] = item.days_since_begin ?? '';
                 fundSpecificCols['UCAE'] = item.nhso_ucae_type_code || '-';
@@ -2786,7 +2803,8 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
         try {
             const rows = await fetchFundDataByType(fundId);
             const evaluateStatus = getStatusForFundRef.current;
-            const actionableRows = rows.filter((item) => evaluateStatus(item, fundId).status !== 'ยังไม่เข้าเงื่อนไข');
+            const actionableRows = rows.filter((item) => evaluateStatus(item, fundId).status !== 'ยังไม่เข้าเงื่อนไข'
+                && !(fundId === 'change_right' && item?.eligibility_blocked));
             const exportRows = showIncompleteOnly
                 ? actionableRows.filter((item) => evaluateStatus(item, fundId).status !== 'สมบูรณ์')
                 : actionableRows;
@@ -3517,6 +3535,28 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                                         {showPalliativeReviewOnly ? `✓ แสดงเฉพาะไม่เข้าเกณฑ์ (${palliativeReviewData.length})` : `⚠️ แสดงเฉพาะไม่เข้าเกณฑ์ (${palliativeReviewData.length})`}
                                     </button>
                                 )}
+                                {activeFund === 'change_right' && (
+                                    <button
+                                        type="button"
+                                        className="btn"
+                                        style={{
+                                            background: showPalliativeReviewOnly ? '#b91c1c' : '#fff7ed',
+                                            color: showPalliativeReviewOnly ? 'white' : '#9a3412',
+                                            borderColor: '#fb923c',
+                                            padding: '6px 12px',
+                                            fontSize: '12px',
+                                            fontWeight: 700,
+                                        }}
+                                        onClick={() => {
+                                            setShowPalliativeReviewOnly(!showPalliativeReviewOnly);
+                                            setShowIncompleteOnly(false);
+                                            setShowRepCOnly(false);
+                                        }}
+                                        title="สิทธิเดิมอยู่ในเครือข่าย รพ./รพ.สต. อยู่แล้ว จึงไม่เข้าเงื่อนไขย้ายสิทธิทันที"
+                                    >
+                                        {showPalliativeReviewOnly ? '✓' : '⚠️'} แสดงเฉพาะไม่เข้าเกณฑ์ ({changeRightExcludedData.length})
+                                    </button>
+                                )}
                                 {activeFund === 'palliative' && palliativeRestorableVisits.length > 0 && (
                                     <button
                                         type="button"
@@ -3660,6 +3700,14 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                         {activeFund === 'change_right' && changeRightCompletionMessage && (
                             <div className={`alert ${changeRightCompletionMessage.kind === 'success' ? 'alert-success' : 'alert-warning'}`}>
                                 {changeRightCompletionMessage.text}
+                            </div>
+                        )}
+                        {changeRightLateCount > 0 && !loading && (
+                            <div className="alert alert-warning">
+                                <strong>⚠️ เปิด visit ก่อนสิทธิใหม่ขึ้น {changeRightLateCount.toLocaleString()} เคส เสี่ยงติด 936</strong>
+                                <div style={{ fontSize: '12px', marginTop: '2px' }}>
+                                    เทียบเวลาเปิด visit กับเวลาที่ HOSxP เห็นสิทธิใหม่ครั้งแรก ตรวจเวลาย้ายสิทธิกับ สปสช. ก่อนส่ง ครั้งต่อไปให้ย้ายสิทธิเสร็จก่อนเปิด visit
+                                </div>
                             </div>
                         )}
                         {activeFund === 'change_right' && !loading && (
@@ -3947,6 +3995,7 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                                         <input
                                             type="checkbox"
                                             checked={filteredData.length > 0 && visibleSelectedVns.length === filteredData.length}
+                                            disabled={filteredData.every((item) => isChangeRightExcluded(item))}
                                             onChange={toggleSelectAllVisible}
                                             title="เลือก/ยกเลิกเลือกทั้งหมดในหน้านี้"
                                         />
@@ -4213,7 +4262,8 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                                                     <input
                                                         type="checkbox"
                                                         aria-label={`เลือก VN ${item.vn}`}
-                                                        checked={selectedVns.includes(String(item.vn || ''))}
+                                                        checked={selectedVns.includes(String(item.vn || '')) && !isChangeRightExcluded(item)}
+                                                        disabled={isChangeRightExcluded(item)}
                                                         onChange={() => toggleSelectVn(String(item.vn || ''))}
                                                     />
                                                 </td>
@@ -4372,6 +4422,17 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                                                                 {item.days_since_begin != null ? `ห่าง ${item.days_since_begin} วัน` : '-'}
                                                                 {item.last_eligible_date ? ` (ใช้ได้ถึง ${item.last_eligible_date})` : ''}
                                                             </div>
+                                                            {item.late_right_seen_at && (
+                                                                <div style={{ fontSize: 10, color: '#b45309', fontWeight: 600 }}>
+                                                                    เปิด visit {String(item.vsttime || '').slice(0, 5)} ก่อนเห็นสิทธิใหม่ {item.late_right_seen_at}
+                                                                </div>
+                                                            )}
+                                                            {item.prior_unit_hospmain && (
+                                                                <div style={{ fontSize: 10, color: item.eligibility_blocked ? '#b91c1c' : '#1d4ed8' }}>
+                                                                    สิทธิเดิม: {item.prior_unit_hospmain}{item.prior_unit_hospsub ? ` / ${item.prior_unit_hospsub}` : ''}
+                                                                    {item.prior_unit_source === 'right_check' ? ' (ผลตรวจสิทธิ)' : ' (visit ก่อนย้าย)'}
+                                                                </div>
+                                                            )}
                                                             <div style={{ fontSize: 10, color: toFlag(item.had_prev_other_hmain) ? '#1d4ed8' : 'var(--text-muted)' }}>
                                                                 {item.prev_hospmain
                                                                     ? `รพ.เดิม: ${item.prev_hospmain}${item.prev_hipdata_code ? ` (${item.prev_hipdata_code})` : ''}`
@@ -4405,6 +4466,11 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                                                         </td>
                                                         <td style={{ textAlign: 'center', padding: '6px 4px' }} onClick={(e) => e.stopPropagation()}>
                                                             {(() => {
+                                                                if (item.eligibility_blocked) {
+                                                                    return toFlag(item.eligibility_review)
+                                                                        ? <span className="badge badge-warning" style={{ fontSize: 10 }}>ต้องตรวจสิทธิเดิม</span>
+                                                                        : <span className="badge badge-danger" style={{ fontSize: 10 }}>ไม่เข้าเงื่อนไข</span>;
+                                                                }
                                                                 const hasUcaeC = String(item.nhso_ucae_type_code || '').trim().toUpperCase() === 'C';
                                                                 const zeroWalkin = Number(item.zero_price_walkin_count || 0);
                                                                 const ownHmain = !item.hospital_code || String(item.hospmain || '') === String(item.hospital_code || '');
@@ -4413,6 +4479,9 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                                                                 if (hasUcaeC && zeroWalkin === 0) {
                                                                     if (withinWindow && (toFlag(item.has_refer) || toFlag(item.has_er_ucae))) {
                                                                         return <span className="badge badge-warning" style={{ fontSize: 10 }}>⚠️ refer/ER ไม่ส่ง C</span>;
+                                                                    }
+                                                                    if (withinWindow && item.late_right_seen_at) {
+                                                                        return <span className="badge badge-warning" style={{ fontSize: 10 }}>⚠️ เสี่ยงติด 936</span>;
                                                                     }
                                                                     return withinWindow
                                                                         ? <span className="badge badge-success" style={{ fontSize: 10 }}>✓ พร้อมส่ง API</span>
@@ -5273,8 +5342,13 @@ export const SpecificFundPage: React.FC<SpecificFundPageProps> = ({ channelView 
                                                             ...(st.manualEvidenceConditions || []).map((text: string) => `ตรวจเอกสาร: ${text}`),
                                                         ].join('\n')}
                                                     >
-                                                        {st.icon} {st.status}
+                                                        {st.icon} {isChangeRightExcluded(item) ? 'ไม่เข้าเงื่อนไข' : st.status}
                                                     </span>
+                                                    {isChangeRightExcluded(item) && (
+                                                        <div style={{ marginTop: 4, fontSize: 10, lineHeight: 1.4, color: '#b91c1c', whiteSpace: 'normal', textAlign: 'left' }}>
+                                                            {String(item.eligibility_reason || '').replace('ไม่เข้าเงื่อนไขย้ายสิทธิทันที: ', '')}
+                                                        </div>
+                                                    )}
                                                     {st.manualEvidenceConditions?.length > 0 && (
                                                         <div style={{ marginTop: 4, fontSize: 9, color: 'var(--text-muted)' }}>
                                                             📎 มีหลักฐานเอกสารต้องตรวจ

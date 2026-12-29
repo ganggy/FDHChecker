@@ -1,7 +1,10 @@
 type ApiPageRule = { pattern: RegExp; pages?: string[]; adminOnly?: boolean; authenticated?: boolean; methods?: string[] };
 const apiPageRules: ApiPageRule[] = [
   { pattern: /^\/admin(\/|$)/, adminOnly: true },
-  { pattern: /^\/ai(\/|$)/, authenticated: true },
+  // ปุ่ม AI ใช้ status/session ตรวจสถานะ ส่วนที่คืนข้อมูลต้องมีเมนู aiReports
+  { pattern: /^\/ai\/(status|session)(\/|$)/, authenticated: true },
+  { pattern: /^\/ai\/vault\/(note|reindex|export)(\/|$)/, adminOnly: true },
+  { pattern: /^\/ai(\/|$)/, pages: ['aiReports'] },
   { pattern: /^\/wiki(\/|$)/, pages: ['aiReports', 'guide', 'settings'] },
   { pattern: /^\/config\/(hospital-options|hospital-profile|app-settings)(\/|$)/, authenticated: true },
   { pattern: /^\/uuc1-tracking(\/|$)/, pages: ['uuc1Tracking'] },
@@ -77,7 +80,9 @@ const apiPageRules: ApiPageRule[] = [
 ];
 export function canAccessApiPage(path: string, method: string, user: { is_admin?: boolean | number; group_is_admin?: boolean | number; menu_permissions?: unknown }) {
   if (user.is_admin || user.group_is_admin) return true;
-  const rule = apiPageRules.find(item => item.pattern.test(path) && (!item.methods || item.methods.includes(method)));
+  // Express จับ route โดยไม่แยกตัวพิมพ์ กฎสิทธิ์จึงต้องเทียบแบบเดียวกัน
+  const normalizedPath = path.toLowerCase();
+  const rule = apiPageRules.find(item => item.pattern.test(normalizedPath) && (!item.methods || item.methods.includes(method)));
   if (!rule || rule.adminOnly) return false;
   if (rule.authenticated) return true;
   const permissions = new Set(Array.isArray(user.menu_permissions) ? user.menu_permissions.map(String) : []);

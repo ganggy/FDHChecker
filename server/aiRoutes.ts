@@ -58,12 +58,28 @@ import {
   runHospitalReport,
   type HospitalReportRequest,
 } from './hospitalReportTools.js';
+import { canAccessApiPage } from './apiPagePermissions.js';
 
 export const aiRouter = Router();
 
 type AppAuthenticatedRequest = Request & {
-  authUser?: { id?: number; username?: string; is_admin?: number | boolean; group_is_admin?: number | boolean };
+  authUser?: {
+    id?: number;
+    username?: string;
+    is_admin?: number | boolean;
+    group_is_admin?: number | boolean;
+    menu_permissions?: unknown;
+  };
 };
+
+const isAdminUser = (req: AppAuthenticatedRequest) => Boolean(req.authUser?.is_admin || req.authUser?.group_is_admin);
+
+const canRunHospitalReports = (req: AppAuthenticatedRequest) => (
+  Boolean(req.authUser && canAccessApiPage('/hospital-reports', 'POST', req.authUser))
+);
+
+const HOSPITAL_REPORT_DENIED = 'บัญชีนี้ไม่มีสิทธิ์ใช้ศูนย์รายงานโรงพยาบาล';
+const VAULT_EDIT_DENIED = 'ต้องเป็นผู้ดูแลระบบจึงจะแก้คลังความรู้ได้';
 
 const suppliedConversationId = (req: Request) => {
   const supplied = typeof req.body?.conversationId === 'string' ? req.body.conversationId.trim() : '';
@@ -75,8 +91,13 @@ const conversationKey = (req: Request, res: Response) => (
 );
 
 const requireLearningAdmin = (req: AppAuthenticatedRequest, res: Response, next: NextFunction) => {
-  if (req.authUser?.is_admin || req.authUser?.group_is_admin) return next();
+  if (isAdminUser(req)) return next();
   return res.status(403).json({ error: 'ต้องเป็นผู้ดูแลระบบจึงจะอนุมัติชุดเรียนรู้ได้' });
+};
+
+const requireVaultAdmin = (req: AppAuthenticatedRequest, res: Response, next: NextFunction) => {
+  if (isAdminUser(req)) return next();
+  return res.status(403).json({ error: VAULT_EDIT_DENIED });
 };
 
 aiRouter.get('/status', async (_req, res) => {
@@ -101,7 +122,7 @@ aiRouter.get('/vault/search', requireAiAuth, async (req, res) => {
   return res.json({ matches: await getKnowledgeVault().search(query, Math.min(20, Number(req.query.limit) || 5)) });
 });
 
-aiRouter.post('/vault/note', requireAiAuth, aiRequestRateLimit, aiAuditTrail, async (req: AppAuthenticatedRequest, res) => {
+aiRouter.post('/vault/note', requireAiAuth, requireVaultAdmin, aiRequestRateLimit, aiAuditTrail, async (req: AppAuthenticatedRequest, res) => {
   try {
     const saved = await saveManagedVaultNote({
       title: String(req.body?.title || ''),
@@ -119,11 +140,11 @@ aiRouter.post('/vault/note', requireAiAuth, aiRequestRateLimit, aiAuditTrail, as
   }
 });
 
-aiRouter.post('/vault/reindex', requireAiAuth, async (_req, res) => (
+aiRouter.post('/vault/reindex', requireAiAuth, requireVaultAdmin, async (_req, res) => (
   res.json({ vault: await getKnowledgeVault().reindex(true) })
 ));
 
-aiRouter.get('/vault/export', requireAiAuth, async (_req, res) => {
+aiRouter.get('/vault/export', requireAiAuth, requireVaultAdmin, async (_req, res) => {
   const buffer = await buildKspVaultExport();
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', 'attachment; filename="FDHChecker-ksp-vault.zip"');
@@ -191,6 +212,7 @@ aiRouter.post('/chat', requireAiAuth, aiRequestRateLimit, aiAuditTrail, async (r
       return reply({ answer });
     }
     if (isVaultManagementQuestion(question)) {
+      if (!isAdminUser(req)) return res.status(403).json({ error: VAULT_EDIT_DENIED });
       const result = await answerVaultManagementQuestion(
         question,
         req.authUser?.username || String(res.locals.aiAccessIdentity || ''),
@@ -226,6 +248,7 @@ aiRouter.post('/chat', requireAiAuth, aiRequestRateLimit, aiAuditTrail, async (r
         return reply(result);
       }
       if (lastAction.kind === 'hospital-report') {
+        if (!canRunHospitalReports(req)) return res.status(403).json({ error: HOSPITAL_REPORT_DENIED });
         const intent = { ...(lastAction.payload as HospitalReportRequest), format: formatOnly };
         const result = await runHospitalReport(intent);
         const title = 'title' in result ? result.title : 'รายงานโรงพยาบาล';
@@ -240,6 +263,7 @@ aiRouter.post('/chat', requireAiAuth, aiRequestRateLimit, aiAuditTrail, async (r
     }
     const hospitalReportIntent = parseHospitalReportIntent(question);
     if (hospitalReportIntent) {
+      if (!canRunHospitalReports(req)) return res.status(403).json({ error: HOSPITAL_REPORT_DENIED });
       const result = await runHospitalReport(hospitalReportIntent);
       const title = 'title' in result ? result.title : 'รายงานโรงพยาบาล';
       rememberConversationExchange(currentConversationKey, question, result.answer);

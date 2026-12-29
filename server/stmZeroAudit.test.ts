@@ -8,7 +8,7 @@ import { readZeroAuditSourceRows } from './repositories/stmZero.repository.js';
 import { PGlite } from '@electric-sql/pglite';
 import { compilePostgresQuery } from './postgresSql.js';
 import type { PoolConnection } from 'mysql2/promise';
-import { isExplicitZero, originalPaidAmount, classifyZeroAction, canPrepareZeroResend, resolveUniqueRepVisit, type StmZeroRow } from '../src/utils/stmZeroAudit.js';
+import { isExplicitZero, originalPaidAmount, classifyZeroAction, canPrepareZeroResend, resolveUniqueRepVisit, isFdhStatusPassed, computeZeroLifecycle, type StmZeroRow } from '../src/utils/stmZeroAudit.js';
 const row = { matched: true, has_payment: false, paid_amount: 0, action: 'review', errorcode: '', verifycode: '', maininscl: '', raw_data: {} } as StmZeroRow;
 test('REP Data Sheet 0 is always archived as a supplement without including unrelated sheets', () => {
   for (const name of ['Data Sheet 0', 'data_sheet_0', ' Data sheet 0 ', 'Sheet0']) {
@@ -115,4 +115,21 @@ test('OP recovery uses the service minute, permits omitted seconds, and rejects 
   assert.equal(await findStatementEncounter({ async query() { return [[{ visit_code: 'DEMO-V1', hn: 'DEMO-H' }, { visit_code: 'DEMO-V2', hn: 'DEMO-H' }]]; } }, identity), null);
   assert.equal(uniqueHisEncounter('DEMO-H', 'UNKNOWN', [{ kind: 'OP', visit_code: 'DEMO-V', hn: 'DEMO-H' }, { kind: 'IP', visit_code: 'DEMO-A', hn: 'DEMO-H' }]), null);
   assert.equal(uniqueHisEncounter('OTHER-H', 'OP', [{ kind: 'OP', visit_code: 'DEMO-V', hn: 'DEMO-H' }]), null);
+});
+test('rejected FDH statuses are never treated as passed or settled', () => {
+  const lifecycle = (fdh_status_message: string) => computeZeroLifecycle({ last_fdh_sent_at: '2026-01-02 09:00:00', fdh_sent_today: true, fdh_status_message });
+  for (const status of ['ไม่ผ่าน', 'ไม่ผ่าน - ข้อมูลไม่ครบ', 'ประมวลผลไม่ผ่าน', 'ไม่อนุมัติ', 'ไม่ได้รับการอนุมัติ', 'ส่งไม่สำเร็จ', 'failed to pass validation', 'unsuccessful', 'Rejected', 'not passed']) {
+    assert.equal(isFdhStatusPassed(status), false, status);
+    assert.equal(lifecycle(status), 'action_required', status);
+  }
+  for (const status of ['ผ่าน', 'ผ่าน - ส่งใหม่', 'ประมวลผลผ่าน', 'อนุมัติ', 'โอนเงินแล้ว', 'success', 'passed', 'settled']) {
+    assert.equal(isFdhStatusPassed(status), true, status);
+    assert.equal(lifecycle(status), 'resolved', status);
+  }
+  for (const status of ['รับข้อมูลรอประมวลผล', 'รออนุมัติ', 'รอการโอนเงิน', 'unsettled', 'ไม่ผ่าน - เคยส่งแล้ว (รับข้อมูลรอประมวลผล)', 'ไม่ผ่าน - เคยส่งแล้ว (ประมวลผลผ่าน)']) {
+    assert.equal(isFdhStatusPassed(status), false, status);
+    assert.equal(lifecycle(status), 'pending', status);
+  }
+  assert.equal(isFdhStatusPassed(null), false);
+  assert.equal(computeZeroLifecycle({ has_payment: true, fdh_status_message: 'ไม่ผ่าน' }), 'resolved');
 });

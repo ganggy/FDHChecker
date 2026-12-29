@@ -1,4 +1,4 @@
-import { Router, type Request } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 import {
   getPcuHerbalReconciliation,
   getPcuHerbalDrillDown,
@@ -16,6 +16,16 @@ import {
 import { getHospitalProfile } from '../hospitalNetwork.js';
 
 export const pcuHerbalRouter = Router();
+
+const isAdminActor = (req: Request) => {
+  const actor = (req as Request & { authUser?: { is_admin?: boolean | number; group_is_admin?: boolean | number } }).authUser;
+  return Boolean(actor?.is_admin || actor?.group_is_admin);
+};
+
+const requirePcuAdmin: RequestHandler = (req, res, next) => {
+  if (isAdminActor(req)) return next();
+  return res.status(403).json({ success: false, error: 'ต้องเป็นผู้ดูแลระบบ' });
+};
 
 // GET /api/pcu-herbal/master-items - รายการยาเวชภัณฑ์สมุนไพร 46 รายการ และ Triferdine/Folic
 pcuHerbalRouter.get('/master-items', async (req, res) => {
@@ -38,7 +48,7 @@ pcuHerbalRouter.get('/master-items', async (req, res) => {
 });
 
 // GET /api/pcu-herbal/config - ดูค่าคอนฟิกการเชื่อมต่อ รพ.สต.
-pcuHerbalRouter.get('/config', async (_req, res) => {
+pcuHerbalRouter.get('/config', requirePcuAdmin, async (_req, res) => {
   try {
     const configs = await getActivePcuConfigs();
     return res.json({
@@ -54,7 +64,7 @@ pcuHerbalRouter.get('/config', async (_req, res) => {
 });
 
 // POST /api/pcu-herbal/config - บันทึกค่าคอนฟิกการเชื่อมต่อ รพ.สต.
-pcuHerbalRouter.post('/config', async (req, res) => {
+pcuHerbalRouter.post('/config', requirePcuAdmin, async (req, res) => {
   try {
     const { configs } = req.body as { configs: PcuConfig[] };
     if (!Array.isArray(configs) || configs.length === 0) {
@@ -71,7 +81,7 @@ pcuHerbalRouter.post('/config', async (req, res) => {
 });
 
 // POST /api/pcu-herbal/test-single - ทดสอบการเชื่อมต่อ รพ.สต. แห่งเดียว
-pcuHerbalRouter.post('/test-single', async (req, res) => {
+pcuHerbalRouter.post('/test-single', requirePcuAdmin, async (req, res) => {
   try {
     const config = req.body as PcuConfig;
     if (!config || !config.host) {
@@ -92,8 +102,7 @@ pcuHerbalRouter.post('/test-connections', async (req, res) => {
   try {
     const active = await getActivePcuConfigs();
     // ทดสอบปลายทางที่ส่งมาเองได้เฉพาะผู้ดูแลระบบ ผู้ใช้อื่นทดสอบค่าที่บันทึกไว้เท่านั้น
-    const actor = (req as Request & { authUser?: { is_admin?: boolean | number; group_is_admin?: boolean | number } }).authUser;
-    const mayUseCustomTarget = Boolean(actor?.is_admin || actor?.group_is_admin);
+    const mayUseCustomTarget = isAdminActor(req);
     const targetConfigs: PcuConfig[] = (mayUseCustomTarget && req.body?.configs && Array.isArray(req.body.configs) && req.body.configs.length > 0)
       ? (req.body.configs as PcuConfig[]).map((item) => keepExistingPassword(item, active))
       : active;

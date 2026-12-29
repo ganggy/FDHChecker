@@ -930,7 +930,7 @@ function App() {
           </section>
         </ModalDialog>
       )}
-      {!mobileMenuOpen && currentPage !== 'aiReports' && (
+      {!mobileMenuOpen && currentPage !== 'aiReports' && canOpenPage('aiReports') && (
         <LocalAiAssistant avoidBottomActionBar={currentPage === 'fdh' || currentPage === 'ipdExport'} />
       )}
       {!mobileMenuOpen && <TableScrollNavigator />}

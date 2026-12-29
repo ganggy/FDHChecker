@@ -139,6 +139,10 @@ FDH_DEPLOY_BACKUP=0
 
 ปุ่มอัปเดตจะแสดงเฉพาะหน้า admin และ backend จะไม่เริ่มงานเมื่อ branch ไม่ตรง, working tree มีไฟล์ค้าง, ไม่มีรุ่นใหม่ หรือ commit บน GitHub เปลี่ยนหลังหน้าจอยืนยัน Log อยู่ที่ `.update-state/update-<job-id>.log` และถูกกันออกจาก Git แล้ว
 
+ระบบอัปเดตตรวจใบรับรอง TLS ของ GitHub เสมอ และไม่ใช้ `GIT_SSL_NO_VERIFY` หากพบข้อความ
+`certificate` หรือ `SSL` ให้อัปเดตแพ็กเกจ `ca-certificates` ของ server หากเครือข่ายใช้ CA ภายใน
+ให้ตั้ง `FDH_GIT_CA_FILE` เป็น path ของไฟล์ PEM ที่รวม CA ที่ต้องใช้ แล้วรีสตาร์ต backend
+
 ### การป้องกันสถานะค้างระหว่างรีสตาร์ต
 
 ตัวอัปเดตและตัวย้อนเวอร์ชันเปิดผ่าน PM2 daemon เป็น process แยกชื่อ

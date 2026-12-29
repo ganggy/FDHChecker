@@ -28,6 +28,7 @@ import {
   resolveFinanceReportImportType,
   scoreEclaimDownloadLink,
   validateDownloadedRepstmBuffer,
+  isAllowedNhsoUrl,
 } from './eclaimScrapingUtils.js';
 import {
   getUcWalkinBatchStatus,
@@ -4707,14 +4708,9 @@ app.post('/api/fdh/import-status', async (req, res) => {
       ...(hcode ? { hcode } : {})
     });
 
-    const token = jwtToken?.trim();
     const finalHcode = String(hcode || mergedConfig.hcode || '').trim();
     const finalEnvironment = String(environment || mergedConfig.environment || 'prd') as 'prd' | 'uat';
     const apiBaseUrl = String(mergedConfig.apiBaseUrl || '').replace(/\/+$/, '');
-
-    if (!token) {
-      return res.status(400).json({ success: false, error: 'กรุณาระบุ JWT token' });
-    }
 
     if (!finalHcode) {
       return res.status(400).json({ success: false, error: 'กรุณาระบุ HCODE' });
@@ -4722,6 +4718,15 @@ app.post('/api/fdh/import-status', async (req, res) => {
 
     if (!transactionUids || !Array.isArray(transactionUids) || transactionUids.length === 0) {
       return res.status(400).json({ success: false, error: 'กรุณาระบุ transaction_uid อย่างน้อย 1 รายการ' });
+    }
+
+    let token = jwtToken?.trim() || '';
+    if (!token) {
+      try {
+        token = await getCachedFdhAccessToken(await getResolvedFdhApiConfig());
+      } catch {
+        return res.status(502).json({ success: false, error: 'ขอ token จาก FDH ไม่สำเร็จ กรุณาตรวจ username/password ในการตั้งค่า FDH API' });
+      }
     }
 
     const uniqueTransactionUids = Array.from(new Set(transactionUids.map(item => String(item).trim()).filter(Boolean)));
@@ -7072,7 +7077,8 @@ app.post('/api/nhso/close/test-token', async (_req, res) => {
 
 app.post('/api/fdh/request-token', async (req, res) => {
   try {
-    const mergedConfig = await getResolvedFdhApiConfig(req.body || {});
+    // ใช้ปลายทางและ credential ที่ผู้ดูแลบันทึกไว้เท่านั้น ห้ามให้ request เปลี่ยนค่าเหล่านี้
+    const mergedConfig = await getResolvedFdhApiConfig();
 
     const tokenUrl = String(mergedConfig.tokenUrl || '').trim();
     const username = String(mergedConfig.username || '').trim();
@@ -7143,15 +7149,8 @@ app.post('/api/fdh/request-token', async (req, res) => {
           responseMessage: payloadRecord.Message || payloadRecord.message || null
         });
 
-        if (token) {
-          return res.json({
-            success: true,
-            token,
-            method: attempt.label,
-            tokenUrl: attempt.url.replace(/password_hash=[^&]+/, 'password_hash=***'),
-            debugAttempts
-          });
-        }
+        // token อยู่ฝั่ง server เท่านั้น หน้าเว็บต้องการทราบแค่ว่าเชื่อมต่อได้
+        if (token) return res.json({ success: true });
       } catch (error) {
         debugAttempts.push({
           label: attempt.label,
@@ -9232,14 +9231,7 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
   const context = eclaimBrowserSession.context;
   const cfg = await getResolvedNhsoEclaimConfig().catch(() => getDefaultNhsoEclaimConfig());
 
-  const isAllowedEclaimUrl = (rawUrl: string) => {
-    try {
-      const parsed = new URL(rawUrl);
-      return parsed.protocol === 'https:' && (parsed.hostname === 'nhso.go.th' || parsed.hostname.endsWith('.nhso.go.th'));
-    } catch {
-      return false;
-    }
-  };
+  const isAllowedEclaimUrl = isAllowedNhsoUrl;
 
   const filenameFromDisposition = (disposition: string) => {
     const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
@@ -9977,6 +9969,9 @@ app.get('/api/nhso-eclaim/file-list', async (req, res) => {
     const sessionCookie = String(req.query.sessionCookie || '').trim();
     // repUrl: a discovered URL from browser-login that we know works with this session
     const repUrl = String(req.query.repUrl || '').trim();
+    if (repUrl && !isAllowedNhsoUrl(repUrl)) {
+      return res.status(400).json({ success: false, error: 'repUrl ต้องเป็น https และอยู่ภายใต้ nhso.go.th' });
+    }
 
     // Build auth headers — Bearer token (new system) or Cookie session (old system)
     const makeAuthHeaders = (extra: Record<string, string> = {}) => {
@@ -10055,7 +10050,10 @@ app.post('/api/nhso-eclaim/download', async (req, res) => {
 
     if (!token && !sessionCookie) return res.status(400).json({ success: false, error: 'กรุณาส่ง token หรือ sessionCookie' });
 
-    const targetUrl = downloadUrl || String(cfg.downloadUrl);
+    if (downloadUrl && !isAllowedNhsoUrl(String(downloadUrl))) {
+      return res.status(400).json({ success: false, error: 'downloadUrl ต้องเป็น https และอยู่ภายใต้ nhso.go.th' });
+    }
+    const targetUrl = downloadUrl ? String(downloadUrl) : String(cfg.downloadUrl);
     const body = downloadPayload || { filename, period, hcode };
 
     const dlHeaders: Record<string, string> = token

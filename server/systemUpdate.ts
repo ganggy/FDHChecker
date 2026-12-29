@@ -104,19 +104,23 @@ const run = (command: string, args: string[], timeout = commandTimeoutMs, extraE
   });
 });
 
-const runGit = (args: string[], timeout?: number) => {
-  const sslSkip = process.env.GIT_SSL_NO_VERIFY !== 'false';
-  const prefixArgs: string[] = [];
-  if (sslSkip) {
-    prefixArgs.push('-c', 'http.sslVerify=false');
-  }
-  const token = String(process.env.GITHUB_TOKEN || process.env.GH_TOKEN || process.env.FDH_GITHUB_TOKEN || '').trim();
+/** ตรวจใบรับรอง TLS เสมอ เพราะโค้ดที่ดึงมาจะถูกติดตั้งบน server; เครือข่ายที่ใช้ CA ภายในให้ตั้ง FDH_GIT_CA_FILE */
+export const buildGitArgs = (args: string[], source: NodeJS.ProcessEnv = process.env) => {
+  const prefixArgs = ['-c', 'http.sslVerify=true'];
+  const caFile = String(source.FDH_GIT_CA_FILE || '').trim();
+  if (caFile) prefixArgs.push('-c', `http.sslCAInfo=${caFile}`);
+  const token = String(source.GITHUB_TOKEN || source.GH_TOKEN || source.FDH_GITHUB_TOKEN || '').trim();
   if (token) {
     const authHeader = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
     prefixArgs.push('-c', `http.extraHeader=${authHeader}`);
   }
-  return run('git', [...prefixArgs, ...args], timeout, sslSkip ? { GIT_SSL_NO_VERIFY: 'true' } : {});
+  return [...prefixArgs, ...args];
 };
+
+// Git ปิดการตรวจ TLS ทันทีที่มีตัวแปรนี้ แม้ค่าเป็น false จึงต้องเอาออกจาก environment
+const runGit = (args: string[], timeout?: number) => (
+  run('git', buildGitArgs(args), timeout, { GIT_SSL_NO_VERIFY: undefined })
+);
 
 const runNpm = (args: string[], timeout = 300_000, extraEnv: NodeJS.ProcessEnv = {}) => {
   const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -367,6 +371,7 @@ export const buildUpdateRunnerConfig = (job: SystemUpdateJob, directory: string,
       FDH_UPDATE_CHANGE_SUMMARY: job.changeSummary, FDH_DEPLOY_BRANCH: job.branch,
       FDH_UPDATE_RUNNER_NAME: `fdh-update-${job.id}`,
       FDH_PM2_APPS: process.env.FDH_PM2_APPS || 'fdh-backend fdh-frontend',
+      FDH_GIT_CA_FILE: process.env.FDH_GIT_CA_FILE || '',
       GITHUB_TOKEN: process.env.GITHUB_TOKEN || process.env.GH_TOKEN || process.env.FDH_GITHUB_TOKEN || '',
     },
   }],

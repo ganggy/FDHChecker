@@ -3,6 +3,16 @@
  * fund/type classification, and download link scoring.
  */
 
+/** ปลายทางที่ระบบยอมส่ง token หรือ session ของ สปสช. ไปให้ */
+export function isAllowedNhsoUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' && (parsed.hostname === 'nhso.go.th' || parsed.hostname.endsWith('.nhso.go.th'));
+  } catch {
+    return false;
+  }
+}
+
 export type EclaimFileType = 'REP' | 'STM' | 'INV';
 
 /**

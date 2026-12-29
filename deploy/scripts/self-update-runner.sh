@@ -144,10 +144,15 @@ cd "$APP_DIR"
 CURRENT_STAGE="connecting"
 write_state "running" "$CURRENT_STAGE" 8 "กำลังเชื่อมต่อ GitHub"
 log "$ACTION requested by=$ACTOR branch=$DEPLOY_BRANCH from=$FROM_COMMIT to=$TO_COMMIT"
-GIT_AUTH_ARGS=()
+# Fetched code is installed on this server, so TLS verification must stay on.
+unset GIT_SSL_NO_VERIFY
+GIT_AUTH_ARGS=("-c" "http.sslVerify=true")
+if [[ -n "${FDH_GIT_CA_FILE:-}" ]]; then
+  GIT_AUTH_ARGS+=("-c" "http.sslCAInfo=$FDH_GIT_CA_FILE")
+fi
 if [[ -n "${GITHUB_TOKEN:-}" ]]; then
   BASIC_AUTH="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
-  GIT_AUTH_ARGS=("-c" "http.extraHeader=AUTHORIZATION: basic $BASIC_AUTH")
+  GIT_AUTH_ARGS+=("-c" "http.extraHeader=AUTHORIZATION: basic $BASIC_AUTH")
 fi
 run_step 120 "git fetch" git "${GIT_AUTH_ARGS[@]}" fetch --prune origin "$DEPLOY_BRANCH"
 

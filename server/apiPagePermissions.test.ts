@@ -74,12 +74,24 @@ test('HTTP permissions separate reading from imports and match settlement menu',
       ['/wiki/lint', 'POST', 'aiReports', 200],
       ['/wiki/index', 'GET', 'staff', 403],
       ['/wiki/ingest', 'POST', 'staff', 403],
+      ['/ai/status', 'GET', 'staff', 200],
+      ['/ai/session/auto', 'POST', 'staff', 200],
+      ['/ai/chat', 'POST', 'staff', 403],
+      ['/ai/chat', 'POST', 'aiReports', 200],
+      ['/ai/vault/search', 'GET', 'staff', 403],
+      ['/ai/vault/note', 'POST', 'aiReports', 403],
+      ['/ai/vault/export', 'GET', 'aiReports', 403],
+      ['/pcu-herbal/config', 'GET', 'pcuHerbal', 403],
+      ['/pcu-herbal/test-single', 'POST', 'pcuPayout', 403],
       ['/new-unregistered-route', 'GET', 'staff', 403],
       ['/hosxp/audit', 'POST', '', 401],
     ] as const;
     for (const [path, method, role, status] of cases) {
       const result = await fetch(base + path, { method, headers: { 'x-fixture-role': role } });
       assert.equal(result.status, status, `${role} ${method} ${path}`);
+      // Express routes ignore letter case, so the permission result must too.
+      const upper = await fetch(base + path.toUpperCase(), { method, headers: { 'x-fixture-role': role } });
+      assert.equal(upper.status, status, `${role} ${method} ${path.toUpperCase()}`);
     }
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });

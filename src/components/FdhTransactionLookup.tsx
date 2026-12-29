@@ -24,7 +24,7 @@ const postJson = async (url: string, body: unknown, fallback: string) => {
   return json;
 };
 
-/** ดึงสถานะด้วย transaction_uid; ขอ token ให้อัตโนมัติ เว้นแต่ผู้ใช้วาง token เอง */
+/** ดึงสถานะด้วย transaction_uid; server ใช้ token ที่ขอเอง เว้นแต่ผู้ใช้วาง token เอง */
 export const FdhTransactionLookup: React.FC = () => {
   const [settings, setSettings] = useState<FdhApiSettings>({});
   const [environment, setEnvironment] = useState<'prd' | 'uat'>('prd');
@@ -47,13 +47,6 @@ export const FdhTransactionLookup: React.FC = () => {
 
   const uids = useMemo(() => [...new Set(uidText.split(/\r?\n/).map((item) => item.trim()).filter(Boolean))], [uidText]);
 
-  const requestToken = async () => {
-    const json = await postJson('/api/fdh/request-token', { environment }, 'เชื่อมต่อ FDH ไม่สำเร็จ');
-    const token = String(json.token || '').trim();
-    if (!token) throw new Error('FDH ไม่ได้ส่ง token กลับมา');
-    return token;
-  };
-
   const run = async (kind: 'lookup' | 'test', work: () => Promise<string>) => {
     try {
       setBusy(kind);
@@ -69,7 +62,7 @@ export const FdhTransactionLookup: React.FC = () => {
   const lookup = () => run('lookup', async () => {
     setResults([]);
     const json = await postJson('/api/fdh/import-status', {
-      jwtToken: manualToken.trim() || await requestToken(),
+      jwtToken: manualToken.trim() || undefined,
       hcode: settings.hcode,
       environment,
       transactionUids: uids,
@@ -91,7 +84,7 @@ export const FdhTransactionLookup: React.FC = () => {
           <button type="button" className="fdhs-button is-primary" disabled={busy !== null || uids.length === 0} onClick={() => void lookup()}>
             {busy === 'lookup' ? 'กำลังดึง…' : uids.length ? `ดึงสถานะ ${uids.length.toLocaleString('th-TH')} รายการ` : 'ดึงสถานะ'}
           </button>
-          <button type="button" className="fdhs-button" disabled={busy !== null} onClick={() => void run('test', async () => { await requestToken(); return 'เชื่อมต่อ FDH ได้ปกติ'; })}>
+          <button type="button" className="fdhs-button" disabled={busy !== null} onClick={() => void run('test', async () => { await postJson('/api/fdh/request-token', {}, 'เชื่อมต่อ FDH ไม่สำเร็จ'); return 'เชื่อมต่อ FDH ได้ปกติ'; })}>
             {busy === 'test' ? 'กำลังทดสอบ…' : 'ทดสอบการเชื่อมต่อ'}
           </button>
         </div>

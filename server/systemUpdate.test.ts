@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildUpdateRunnerConfig, parsePm2ProcessList, reconcileUpdateJob, resetSystemUpdateLock, validateUpdateBranch, validateUpdateRuntime, type SystemUpdateJob } from './systemUpdate.js';
+import { buildGitArgs, buildUpdateRunnerConfig, parsePm2ProcessList, reconcileUpdateJob, resetSystemUpdateLock, validateUpdateBranch, validateUpdateRuntime, type SystemUpdateJob } from './systemUpdate.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -12,6 +12,13 @@ test('update preflight rejects absent, offline and wrong-directory PM2 services'
   assert.throws(() => validateUpdateRuntime([], '/app', ['fdh-backend']), /systemd/);
   assert.throws(() => validateUpdateRuntime([{ ...entry, pm2_env: { ...entry.pm2_env, status: 'stopped' } }], '/app', ['fdh-backend']));
   assert.throws(() => validateUpdateRuntime([entry], '/other', ['fdh-backend']), /ecosystem/);
+});
+test('update always verifies TLS, whatever GIT_SSL_NO_VERIFY says', () => {
+  for (const value of [undefined, 'true', '1', 'false']) {
+    const args = buildGitArgs(['fetch'], { GIT_SSL_NO_VERIFY: value });
+    assert.deepEqual(args, ['-c', 'http.sslVerify=true', 'fetch']);
+  }
+  assert.ok(buildGitArgs(['fetch'], { FDH_GIT_CA_FILE: '/ca.pem' }).includes('http.sslCAInfo=/ca.pem'));
 });
 const job: SystemUpdateJob = {
   id: 'fixture-job', status: 'running', stage: 'restarting', progress: 89,

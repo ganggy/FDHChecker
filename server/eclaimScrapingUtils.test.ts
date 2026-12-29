@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  isAllowedNhsoUrl,
   buildTypedFilenameCacheKey,
   getFilenameStemAliases,
   inferDetectedTypeFromFilename,
@@ -157,4 +158,9 @@ test('validateDownloadedRepstmBuffer accepts valid OLE2/ZIP and rejects empty, P
   assert.equal(validateDownloadedRepstmBuffer(htmlErrBuf, 'test.xls').kind, 'html');
 
   assert.equal(validateDownloadedRepstmBuffer(Buffer.alloc(10), 'tiny.xls').valid, false);
+});
+
+test('isAllowedNhsoUrl only accepts https hosts under nhso.go.th', () => {
+  for (const url of ['https://eclaim.nhso.go.th/a', 'https://nhso.go.th/', 'https://EClaim.NHSO.go.th/a']) assert.equal(isAllowedNhsoUrl(url), true, url);
+  for (const url of ['http://eclaim.nhso.go.th/a', 'https://nhso.go.th.example.test/', 'https://fakenhso.go.th/', 'https://user@example.test/nhso.go.th', 'https://127.0.0.1/', 'file:///nhso.go.th', '']) assert.equal(isAllowedNhsoUrl(url), false, url);
 });

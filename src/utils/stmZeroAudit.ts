@@ -25,8 +25,15 @@ export const ZERO_ACTION_LABELS: Record<ZeroAction, string> = {
   deferred: 'ตรวจรอบจ่ายกองทุน', correction: 'ตรวจการเปิดแก้ไขส่งใหม่', paid: 'พบยอดจ่ายใน Visit เดียวกัน',
 };
 
+// "ไม่ผ่าน" มีคำว่า "ผ่าน" อยู่ในตัว จึงต้องตรวจคำปฏิเสธก่อนคำบวกเสมอ
+const FDH_REJECTED = /ไม่\s*(?:ได้\s*)?(?:รับ\s*)?(?:การ\s*)?(?:ผ่าน|อนุมัติ|สำเร็จ|โอนเงิน)|ปฏิเสธ|reject|fail|\berror\b|\bden(?:y|ied)\b|unsuccess|\bnot\s+(?:pass|success|settled|approved)/i;
+const FDH_WAITING = /รอ\s*(?:การ\s*|ผล\s*)?(?:อนุมัติ|โอนเงิน)|unsettled/i;
+
+export const isFdhStatusRejected = (statusMessage: string | null | undefined): boolean =>
+  FDH_REJECTED.test(statusMessage || '');
+
 export const isFdhStatusPassed = (statusMessage: string | null | undefined): boolean => {
-  if (!statusMessage) return false;
+  if (!statusMessage || isFdhStatusRejected(statusMessage) || FDH_WAITING.test(statusMessage)) return false;
   const s = statusMessage.toLowerCase();
   return s.includes('ผ่าน') || s.includes('pass') || s.includes('settled') || s.includes('success') || s.includes('โอนเงิน') || s.includes('อนุมัติ');
 };
@@ -41,6 +48,10 @@ export const computeZeroLifecycle = (row: {
 }): ZeroLifecycleStatus => {
   if (row.is_resolved || row.has_payment || row.fdh_passed || isFdhStatusPassed(row.fdh_status_message)) {
     return 'resolved';
+  }
+  // ถูกปฏิเสธเพราะส่งซ้ำ แปลว่ารายการเดิมยังอยู่ที่ FDH จึงไม่ใช่งานที่ต้องแก้แล้วส่งใหม่
+  if (isFdhStatusRejected(row.fdh_status_message) && !row.fdh_status_message?.includes('เคยส่งแล้ว')) {
+    return 'action_required';
   }
   if (row.fdh_sent_today || Boolean(row.last_fdh_sent_at)) {
     return 'pending';

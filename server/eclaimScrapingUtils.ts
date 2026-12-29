@@ -77,6 +77,75 @@ export function getFilenameStemAliases(name: string): string[] {
   return Array.from(aliases);
 }
 
+export interface ImportedBatchRow {
+  id: number;
+  data_type?: string | null;
+  source_filename?: string | null;
+  row_count?: number | null;
+  replaces_batch_id?: number | null;
+  created_str?: string | null;
+}
+
+/** Columns needed by selectKnownImportedBatches. */
+export const IMPORTED_BATCH_NAMES_SQL = `SELECT id, data_type, source_filename, row_count, replaces_batch_id,
+         DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_str
+  FROM repstm_import_batch
+  ORDER BY id DESC`;
+
+/**
+ * Lists the filenames whose contents are held by an active batch, newest first.
+ * The same statement can be re-imported under another name
+ * (`STM_11101_OPUCS256903_01.xls` -> `STM_11101_UCS_11101_OPUCS256903_01_OP.xls`), which
+ * hides the first batch. Its name still counts as imported, but only when the batch
+ * that replaced it has the same data type and at least as many rows; the returned id
+ * is the active batch. Names alone are not enough: some long-named files are partial.
+ */
+export function selectKnownImportedBatches(rows: ImportedBatchRow[]): Array<{
+  id: number;
+  data_type: string;
+  source_filename: string;
+  created_str: string;
+}> {
+  const successors = new Map<number, ImportedBatchRow[]>();
+  for (const row of rows) {
+    const previousId = Number(row.replaces_batch_id || 0);
+    if (previousId) successors.set(previousId, [...(successors.get(previousId) || []), row]);
+  }
+  const typeOf = (row: ImportedBatchRow) => String(row.data_type || '').trim().toUpperCase();
+
+  const findActiveHolder = (row: ImportedBatchRow): ImportedBatchRow | null => {
+    const visited = new Set<number>();
+    const pending = [row];
+    while (pending.length > 0) {
+      const current = pending.pop()!;
+      const id = Number(current.id);
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const next = successors.get(id);
+      if (!next) return current;
+      pending.push(...next.filter((candidate) => (
+        typeOf(candidate) === typeOf(row) && Number(candidate.row_count || 0) >= Number(row.row_count || 0)
+      )));
+    }
+    return null;
+  };
+
+  return [...rows]
+    .sort((a, b) => Number(b.id) - Number(a.id))
+    .flatMap((row) => {
+      const sourceFilename = String(row.source_filename || '').trim();
+      const holder = sourceFilename ? findActiveHolder(row) : null;
+      return holder
+        ? [{
+            id: Number(holder.id),
+            data_type: typeOf(row),
+            source_filename: sourceFilename,
+            created_str: String(holder.created_str || ''),
+          }]
+        : [];
+    });
+}
+
 /**
  * Returns true if the filename is a real NHSO document name (not a synthetic placeholder
  * generated when the table row has no explicit filename column).

@@ -16,6 +16,9 @@ import { analyzeRepstmArchive } from './repstmArchive.js';
 import {
   buildTypedFilenameCacheKey,
   getFilenameStemAliases,
+  IMPORTED_BATCH_NAMES_SQL,
+  selectKnownImportedBatches,
+  type ImportedBatchRow,
   inferDetectedTypeFromFilename,
   isIncompleteEclaimRowStatus,
   validateDownloadedRepstmBuffer,
@@ -124,15 +127,9 @@ const loadImportedFilesCache = async (): Promise<Set<string>> => {
   try {
     const conn = await getRepstmConnection();
     try {
-      const [rows] = await conn.query(
-        `SELECT data_type, source_filename
-         FROM repstm_import_batch b
-         WHERE NOT EXISTS (
-           SELECT 1 FROM repstm_import_batch r2 WHERE r2.replaces_batch_id = b.id
-         )`
-      );
+      const [rows] = await conn.query(IMPORTED_BATCH_NAMES_SQL);
       if (Array.isArray(rows)) {
-        for (const r of rows as any[]) {
+        for (const r of selectKnownImportedBatches(rows as ImportedBatchRow[])) {
           const fn = String(r.source_filename || '').trim().toLowerCase();
           const dt = String(r.data_type || '').trim().toUpperCase();
           if (!fn || !dt) continue;

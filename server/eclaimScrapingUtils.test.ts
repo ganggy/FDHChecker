@@ -11,6 +11,7 @@ import {
   isIncompleteEclaimRowStatus,
   resolveFinanceReportImportType,
   scoreEclaimDownloadLink,
+  selectKnownImportedBatches,
   validateDownloadedRepstmBuffer,
 } from './eclaimScrapingUtils.js';
 
@@ -26,6 +27,39 @@ test('getFilenameStemAliases matches STM_ prefix and (1) duplicate variants', ()
   const scrapedAliases = getFilenameStemAliases('11101_OP202605_01');
   assert.ok(scrapedAliases.includes('11101_op202605_01'));
   assert.ok(scrapedAliases.includes('stm_11101_op202605_01'));
+});
+
+test('selectKnownImportedBatches keeps the name of a statement re-imported under another name', () => {
+  const known = selectKnownImportedBatches([
+    { id: 1, data_type: 'STM', source_filename: 'STM_11101_OPUCS256903_01.xls', row_count: 2514, replaces_batch_id: null },
+    { id: 9, data_type: 'STM', source_filename: 'STM_11101_UCS_11101_OPUCS256903_01_OP.xls', row_count: 2514, replaces_batch_id: 1, created_str: '2026-12-14 08:31' },
+  ]);
+  const match = known.find((row) => getFilenameStemAliases(row.source_filename).includes('11101_opucs256903_01'));
+  assert.equal(match?.id, 9);
+  assert.equal(match?.created_str, '2026-12-14 08:31');
+});
+
+test('selectKnownImportedBatches does not hide a statement replaced by a smaller or different-type batch', () => {
+  const names = (rows: Parameters<typeof selectKnownImportedBatches>[0]) => selectKnownImportedBatches(rows).map((row) => row.source_filename);
+  assert.deepEqual(names([
+    { id: 1, data_type: 'STM', source_filename: 'full.xls', row_count: 27 },
+    { id: 2, data_type: 'STM', source_filename: 'partial.xls', row_count: 26, replaces_batch_id: 1 },
+  ]), ['partial.xls']);
+  assert.deepEqual(names([
+    { id: 1, data_type: 'STM', source_filename: 'statement.xls', row_count: 133 },
+    { id: 2, data_type: 'REP', source_filename: 'eclaim.xls', row_count: 266, replaces_batch_id: 1 },
+  ]), ['eclaim.xls']);
+});
+
+test('selectKnownImportedBatches follows replacement chains and stops on cycles', () => {
+  const known = selectKnownImportedBatches([
+    { id: 1, data_type: 'STM', source_filename: 'a.xls', row_count: 10 },
+    { id: 2, data_type: 'STM', source_filename: 'b.xls', row_count: 10, replaces_batch_id: 1 },
+    { id: 3, data_type: 'STM', source_filename: 'c.xls', row_count: 12, replaces_batch_id: 2 },
+    { id: 4, data_type: 'STM', source_filename: 'x.xls', row_count: 5, replaces_batch_id: 5 },
+    { id: 5, data_type: 'STM', source_filename: 'y.xls', row_count: 5, replaces_batch_id: 4 },
+  ]);
+  assert.deepEqual(known.map((row) => [row.source_filename, row.id]), [['c.xls', 3], ['b.xls', 3], ['a.xls', 3]]);
 });
 
 test('inferDetectedTypeFromFilename separates REP eclaim_ files from STM pages', () => {

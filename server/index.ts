@@ -20,6 +20,9 @@ import { isNhsoAuthRejection, validateNhsoCloseBaseUrl } from './nhsoClosePolicy
 import {
   buildTypedFilenameCacheKey,
   getFilenameStemAliases,
+  IMPORTED_BATCH_NAMES_SQL,
+  selectKnownImportedBatches,
+  type ImportedBatchRow,
   inferDetectedTypeFromFilename,
   inferFundFromBenefitLabel,
   inferFundFromFilenameOrRow,
@@ -9077,15 +9080,8 @@ app.post('/api/nhso-eclaim/browser-search', async (req, res) => {
       await ensureRepstmTables();
       const repConn = await getRepstmConnection();
       try {
-        const [batchRows] = await repConn.query(
-          `SELECT id, data_type, source_filename, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_str
-           FROM repstm_import_batch b
-           WHERE NOT EXISTS (
-             SELECT 1 FROM repstm_import_batch r2 WHERE r2.replaces_batch_id = b.id
-           )
-           ORDER BY id DESC`
-        );
-        for (const row of (batchRows as Array<{ id: number; data_type?: string; source_filename: string; created_str: string }>)) {
+        const [batchRows] = await repConn.query(IMPORTED_BATCH_NAMES_SQL);
+        for (const row of selectKnownImportedBatches(batchRows as ImportedBatchRow[])) {
           const rawName = String(row.source_filename || '').trim();
           if (!rawName) continue;
           const lower = rawName.toLowerCase();
@@ -9272,20 +9268,8 @@ app.post('/api/nhso-eclaim/browser-download', async (req, res) => {
       await ensureRepstmTables();
       const repConn = await getRepstmConnection();
       try {
-        const stemHint = getFilenameStemAliases(trimmed)[0] || trimmed.toLowerCase();
-        const likePattern = `%${stemHint.replace(/[%_]/g, '\\$&')}%`;
-        const [rows] = await repConn.query(
-          `SELECT id, data_type, source_filename, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created_str
-           FROM repstm_import_batch b
-           WHERE NOT EXISTS (
-             SELECT 1 FROM repstm_import_batch r2 WHERE r2.replaces_batch_id = b.id
-           )
-             AND LOWER(b.source_filename) LIKE ?
-           ORDER BY b.id DESC
-           LIMIT 25`,
-          [likePattern]
-        );
-        for (const row of (rows as Array<{ id: number; data_type?: string; source_filename: string; created_str: string }>)) {
+        const [rows] = await repConn.query(IMPORTED_BATCH_NAMES_SQL);
+        for (const row of selectKnownImportedBatches(rows as ImportedBatchRow[])) {
           const rowType = String(row.data_type || '').trim().toUpperCase();
           if (typeKey && !isEclaimNamed && rowType && rowType !== typeKey) continue;
           const rowName = String(row.source_filename || '').trim();

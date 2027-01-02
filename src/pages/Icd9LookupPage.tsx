@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { copyText } from '../utils/copyText';
 
 interface Chapter {
   id: number;
@@ -44,6 +45,9 @@ export const Icd9LookupPage: React.FC = () => {
   const [topLoading, setTopLoading] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState(0);
+  const [searchError, setSearchError] = useState('');
+  const [topError, setTopError] = useState('');
+  const [copyFailed, setCopyFailed] = useState(false);
 
   // Load presets and chapters on mount
   useEffect(() => {
@@ -65,6 +69,7 @@ export const Icd9LookupPage: React.FC = () => {
   // Search function with debounce
   const executeSearch = useCallback(async (q: string, cat: number | '', fund: string) => {
     setLoading(true);
+    setSearchError('');
     try {
       const params = new URLSearchParams();
       if (q) params.set('q', q);
@@ -78,12 +83,12 @@ export const Icd9LookupPage: React.FC = () => {
         setResults(data.results || []);
         setTotalCount(data.total || (data.results?.length ?? 0));
       } else {
-        setResults([]);
-        setTotalCount(0);
+        throw new Error(data.error || 'ค้นหาไม่สำเร็จ');
       }
     } catch (err) {
-      console.error('Failed to search ICD-9:', err);
+      setSearchError(err instanceof Error ? err.message : 'ค้นหาไม่สำเร็จ');
       setResults([]);
+      setTotalCount(0);
     } finally {
       setLoading(false);
     }
@@ -108,9 +113,12 @@ export const Icd9LookupPage: React.FC = () => {
           const data = await res.json();
           if (data.success) {
             setTopUsedList(data.results || []);
+            setTopError('');
+          } else {
+            throw new Error(data.error || 'โหลดไม่สำเร็จ');
           }
         } catch (err) {
-          console.error('Failed to fetch top-used ICD-9:', err);
+          setTopError(err instanceof Error ? err.message : 'โหลดไม่สำเร็จ');
         } finally {
           setTopLoading(false);
         }
@@ -119,8 +127,10 @@ export const Icd9LookupPage: React.FC = () => {
     }
   }, [activeTab, topUsedList.length]);
 
-  const handleCopy = (code: string) => {
-    navigator.clipboard.writeText(code);
+  const handleCopy = async (code: string) => {
+    const copied = await copyText(code);
+    setCopyFailed(!copied);
+    if (!copied) return;
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 1800);
   };
@@ -165,7 +175,7 @@ export const Icd9LookupPage: React.FC = () => {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>
               <span style={{ fontSize: '2.2rem' }}>🔍</span>
-              <h1 style={{ margin: 0, fontSize: '1.8rem', fontWeight: 800, letterSpacing: '-0.02em' }}>
+              <h1 style={{ margin: 0, color: '#ffffff', fontSize: '1.8rem', fontWeight: 800, letterSpacing: '-0.02em' }}>
                 ค้นหารหัสหัตถการ ICD-9-CM (Procedure Lookup)
               </h1>
             </div>
@@ -276,6 +286,12 @@ export const Icd9LookupPage: React.FC = () => {
         </div>
       </div>
 
+      {copyFailed && (
+        <div role="alert" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', borderRadius: '8px', background: '#fef2f2', color: '#b91c1c' }}>
+          คัดลอกอัตโนมัติไม่ได้ ให้ลากเลือกรหัสในตารางแล้วกด Ctrl+C
+        </div>
+      )}
+
       {/* Main Tab 1: Catalog Search */}
       {activeTab === 'catalog' && (
         <div>
@@ -383,6 +399,7 @@ export const Icd9LookupPage: React.FC = () => {
                 <option value="">ทุกกองทุน (ทั้งหมด)</option>
                 <option value="cataract">👁️ กองทุนต้อกระจก</option>
                 <option value="endoscopy">🔬 กองทุนส่องกล้อง GI</option>
+                <option value="dental">🦷 ทันตกรรมทั้งหมด</option>
                 <option value="anc_dental">🦷 กองทุนทันตกรรม ANC</option>
                 <option value="fp">💊 กองทุนวางแผนครอบครัว</option>
                 <option value="ods">🏥 ผ่าตัดวันเดียวกลับ (ODS)</option>
@@ -465,9 +482,9 @@ export const Icd9LookupPage: React.FC = () => {
                     <tr>
                       <td colSpan={5} style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8' }}>
                         <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🔍</div>
-                        ไม่พบรหัสหัตถการที่ตรงกับคำค้นหา
+                        {searchError || 'ไม่พบรหัสหัตถการที่ตรงกับคำค้นหา'}
                         <div style={{ fontSize: '0.85rem', marginTop: '0.35rem', color: '#64748b' }}>
-                          ลองเปลี่ยนคำค้นหา หรือเลือกล้างตัวกรอง
+                          {searchError ? 'แจ้งผู้ดูแลระบบพร้อมข้อความนี้' : 'ลองเปลี่ยนคำค้นหา หรือเลือกล้างตัวกรอง'}
                         </div>
                       </td>
                     </tr>
@@ -561,7 +578,7 @@ export const Icd9LookupPage: React.FC = () => {
                           <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
                             <button
                               type="button"
-                              onClick={() => handleCopy(item.code)}
+                              onClick={() => void handleCopy(item.code)}
                               title="คลิกเพื่อคัดลอกรหัส ICD-9"
                               style={{
                                 background: isCopied ? '#10b981' : '#f8fafc',
@@ -662,7 +679,7 @@ export const Icd9LookupPage: React.FC = () => {
                   ) : filteredTopUsed.length === 0 ? (
                     <tr>
                       <td colSpan={7} style={{ padding: '3rem', textAlign: 'center', color: '#94a3b8' }}>
-                        ยังไม่มีข้อมูลสถิติการใช้หัตถการในระบบ
+                        {topError || 'ยังไม่มีข้อมูลสถิติการใช้หัตถการในระบบ'}
                       </td>
                     </tr>
                   ) : (
@@ -755,7 +772,7 @@ export const Icd9LookupPage: React.FC = () => {
                           <td style={{ padding: '0.85rem 1rem', textAlign: 'center' }}>
                             <button
                               type="button"
-                              onClick={() => handleCopy(item.code)}
+                              onClick={() => void handleCopy(item.code)}
                               style={{
                                 background: isCopied ? '#10b981' : '#f8fafc',
                                 color: isCopied ? '#ffffff' : '#334155',

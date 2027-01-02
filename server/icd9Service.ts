@@ -3,14 +3,6 @@
  * รองรับการค้นหารหัสหัตถการ จัดกลุ่มตาม Chapter และเชื่อมโยงกองทุน สปสช./FDH
  */
 
-export interface Icd9Item {
-  code: string;
-  name: string;
-  category: string;
-  fundTags: string[];
-  descriptionTh?: string;
-}
-
 export interface Icd9Chapter {
   range: [number, number];
   chapter: string;
@@ -156,3 +148,80 @@ export const COMMON_ICD9_PRESETS = [
     ]
   }
 ];
+
+/** รูปแบบข้อมูลที่หน้า Icd9LookupPage ใช้ ต้องแก้คู่กันทั้งสองฝั่ง */
+export interface Icd9FundTagView { fundId: string; fundName: string; description: string }
+export interface Icd9ChapterView { id: number; codeRange: string; title: string; thaiTitle: string }
+export interface Icd9ItemView {
+  code: string;
+  name: string;
+  chapter: Icd9ChapterView | null;
+  fundTags: Icd9FundTagView[];
+  usageCount?: number;
+}
+
+const FUND_ID_BY_TAG: Record<string, string> = {
+  'ผ่าตัดต้อกระจก': 'cataract',
+  'ส่องกล้องระบบทางเดินอาหาร': 'endoscopy',
+  'ทันตกรรม': 'dental',
+  'ทันตกรรมหญิงตั้งครรภ์ (ANC)': 'anc_dental',
+  'วางแผนครอบครัว (FP)': 'fp',
+  'ผ่าตัดข้อเข่า': 'knee',
+  'ฟอกเลือด/ไตวาย': 'dialysis',
+  'ผ่าตัดวันเดียวกลับ (ODS/MIS)': 'ods',
+};
+
+export const ICD9_CHAPTER_VIEWS: Icd9ChapterView[] = ICD9_CHAPTERS.map((chapter, index) => ({
+  id: index + 1,
+  codeRange: chapter.chapter,
+  title: chapter.titleEn,
+  thaiTitle: chapter.titleTh,
+}));
+
+const PRESET_VIEW = [
+  { id: 'cataract', icon: '👁️' },
+  { id: 'endoscopy', icon: '🔬' },
+  { id: 'dental', icon: '🦷' },
+  { id: 'fp', icon: '💊' },
+  { id: 'ods', icon: '🏥' },
+];
+
+export const ICD9_PRESET_VIEWS = COMMON_ICD9_PRESETS.map((preset, index) => ({
+  ...PRESET_VIEW[index],
+  name: preset.category,
+  description: preset.items.map((item) => item.code).join(', '),
+  fund: PRESET_VIEW[index].id,
+  codes: preset.items.map((item) => item.code),
+}));
+
+export const toIcd9ItemView = (row: { code: unknown; name: unknown }): Icd9ItemView => {
+  const code = String(row.code ?? '').trim();
+  const name = String(row.name ?? '').trim();
+  const prefix = Number.parseInt(code.replace(/[^0-9]/g, '').slice(0, 2), 10);
+  const chapterIndex = ICD9_CHAPTERS.findIndex(({ range }) => prefix >= range[0] && prefix <= range[1]);
+  return {
+    code,
+    name,
+    chapter: ICD9_CHAPTER_VIEWS[chapterIndex] ?? null,
+    fundTags: getIcd9FundTags(code, name).map((tag) => ({
+      fundId: FUND_ID_BY_TAG[tag] ?? tag,
+      fundName: tag,
+      description: 'รหัสนี้อยู่ในกลุ่มที่เกี่ยวข้อง ไม่ใช่การรับรองว่าเบิกได้',
+    })),
+  };
+};
+
+/** ค้นจากทุกรหัสก่อนตัดจำนวน: พิมพ์รหัสค้นจากต้นรหัส (มีหรือไม่มีจุดก็ได้) พิมพ์ชื่อต้องพบทุกคำ */
+export const searchIcd9 = (
+  rows: Array<{ code: unknown; name: unknown }>,
+  filter: { query?: string; chapterId?: number; fundId?: string },
+): Icd9ItemView[] => {
+  const query = (filter.query ?? '').trim().toLowerCase();
+  const codePrefix = /^[0-9][0-9.\s-]*$/.test(query) ? query.replace(/[^0-9]/g, '') : '';
+  const words = codePrefix ? [] : query.split(/\s+/).filter(Boolean);
+  return rows.map(toIcd9ItemView).filter((item) =>
+    (!codePrefix || item.code.replace(/[^0-9]/g, '').startsWith(codePrefix))
+    && words.every((word) => item.name.toLowerCase().includes(word))
+    && (!filter.chapterId || item.chapter?.id === filter.chapterId)
+    && (!filter.fundId || item.fundTags.some((tag) => tag.fundId === filter.fundId)));
+};

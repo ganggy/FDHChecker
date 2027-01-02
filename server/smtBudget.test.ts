@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import { getSmtBudgetSummary } from './smtBudgetService.js';
-import { closeDatabasePools } from './db/connection.js';
+import { closeDatabasePools, getRepstmConnection } from './db/connection.js';
+
+// สองเทสต์นี้อ่านข้อมูลงบที่นำเข้าแล้ว เครื่องที่ไม่มีฐานข้อมูล (เช่น CI) ให้ข้าม
+const skip = await getRepstmConnection().then(
+  (connection) => { connection.release(); return false as const; },
+  () => 'ต้องมีฐาน REP/STM',
+);
 
 after(async () => {
   await closeDatabasePools();
 });
 
-test('getSmtBudgetSummary aggregates records and separates MOPH accounts into category 1 (receivable) and 4 (revenue)', async () => {
+test('getSmtBudgetSummary aggregates records and separates MOPH accounts into category 1 (receivable) and 4 (revenue)', { skip }, async () => {
   const summary = await getSmtBudgetSummary('2567');
   assert.ok(summary);
   assert.equal(summary.budget_year, '2567');
@@ -31,7 +37,7 @@ test('getSmtBudgetSummary aggregates records and separates MOPH accounts into ca
   assert.ok(Math.abs(sumFromAccounts - summary.total_net) < 1, 'Sum of MOPH accounts should match total net');
 });
 
-test('getSmtBudgetSummary detects unimported alerts correctly', async () => {
+test('getSmtBudgetSummary detects unimported alerts correctly', { skip }, async () => {
   const summary = await getSmtBudgetSummary('2567');
   assert.ok(Array.isArray(summary.unimported_alerts));
   assert.equal(summary.unimported_count, summary.unimported_alerts.length);

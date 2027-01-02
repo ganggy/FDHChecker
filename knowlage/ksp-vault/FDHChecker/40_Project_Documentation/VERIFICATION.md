@@ -116,8 +116,8 @@ Status: ✅ Connected
 **Sample Data (2026-03-15)**:
 ```json
 {
-  "id": "690315084118",
-  "hn": "000083716",
+  "id": "690315990010",
+  "hn": "099990024",
   "patientName": "น.ส.รสยา เคนพล",
   "fund": "UCS",
   "serviceDate": "2026-03-15",

@@ -47,7 +47,9 @@ cp .env.example .env
 chmod 600 .env
 nano .env
 ```
-กำหนดค่าการเชื่อมต่อฐานข้อมูล HOSxP, ฐานข้อมูล REP/STM, JWT_SECRET, CORS_ORIGINS และบัญชี Admin ชั่วคราว (`APP_BOOTSTRAP_ADMIN_*`)
+กำหนดค่าการเชื่อมต่อฐานข้อมูล HOSxP, ฐานข้อมูล REP/STM, CORS_ORIGINS และบัญชี Admin ชั่วคราว (`APP_BOOTSTRAP_ADMIN_*`) เมื่อเข้าระบบครั้งแรกได้แล้วให้ลบค่า `APP_BOOTSTRAP_ADMIN_*` ออกจาก `.env`
+
+ให้ผู้ดูแลฐานข้อมูลของโรงพยาบาลสร้างบัญชี HOSxP ตามตัวอย่าง [deploy/sql/hosxp-grants.sql](sql/hosxp-grants.sql) ส่วนที่ 1 คือสิทธิ์ที่จำเป็น ส่วนที่ 2 เปิดเฉพาะงานที่โรงพยาบาลต้องการให้โปรแกรมแก้ข้อมูลใน HOSxP
 
 ### 4. ติดตั้ง Dependency, Build และสร้างฐานข้อมูลครั้งแรก
 ```bash
@@ -102,23 +104,6 @@ pwsh -File deploy/scripts/deploy-production.ps1 -Server 'IP_ของเซิ�
 สคริปต์จะหยุดทันทีหาก branch ไม่ถูกต้อง, working tree ไม่สะอาด, test/build ไม่ผ่าน,
 หา PM2 app ไม่พบ หรือ `/api/live` และ `/api/ready` ไม่พร้อม โดยค่าเริ่มต้นใช้ branch
 `main` และ PM2 apps `fdh-backend fdh-frontend`
-
-## อัปเดตผ่านหน้าเว็บ
-
-ผู้ดูแลระบบสามารถเปิด **ตั้งค่าระบบ → อัปเดตระบบ** เพื่อตรวจสอบ GitHub และกดยืนยันการอัปเดต ระบบจะแสดงความคืบหน้าของการเชื่อมต่อ ดาวน์โหลด dependency ทดสอบ build รีสตาร์ต และ health check หลัง backend หยุดชั่วคราวหน้าเว็บจะเชื่อมต่อกลับและติดตามงานเดิมจากไฟล์ `.update-state/current.json` โดยอัตโนมัติ
-
-กำหนดค่าที่ `.env` ก่อนใช้งาน:
-
-```bash
-FDH_SELF_UPDATE_ENABLED=1
-FDH_APP_DIR=/opt/FDHChecker
-FDH_DEPLOY_BRANCH=main
-FDH_PM2_APPS="fdh-backend fdh-frontend"
-FDH_HEALTH_BASE_URL=http://127.0.0.1:3506
-FDH_DEPLOY_BACKUP=0
-```
-
-ปุ่มอัปเดตจะแสดงเฉพาะหน้า admin และ backend จะไม่เริ่มงานเมื่อ branch ไม่ตรง, working tree มีไฟล์ค้าง, ไม่มีรุ่นใหม่ หรือ commit บน GitHub เปลี่ยนหลังหน้าจอยืนยัน Log อยู่ที่ `.update-state/update-<job-id>.log` และถูกกันออกจาก Git แล้ว
 
 ## อัปเดตผ่านหน้าเว็บ
 
@@ -211,7 +196,7 @@ FDH_DEPLOY_BACKUP=1 bash deploy/scripts/deploy-app.sh
 pwsh -File deploy/scripts/backup-databases.ps1
 ```
 
-ทั้งสองสคริปต์จะอ่าน `.env`, ไม่แสดงรหัสผ่าน และไม่ลบ backup เก่า
+ทั้งสองสคริปต์จะอ่าน `.env` ไม่แสดงรหัสผ่าน และไม่ลบ backup เก่า เว้นแต่สคริปต์ Bash ถูกกำหนด `FDH_BACKUP_KEEP_DAYS`
 
 ## Rollback
 
@@ -231,6 +216,20 @@ curl --fail http://127.0.0.1:3506/api/ready
 ## Backup และ restore drill
 
 คำสั่ง backup จะสำรองฐาน REP/STM ซึ่งเป็นฐานที่แอปเขียนข้อมูล ลง `backups/<UTC timestamp>/` และตรวจด้วย `gzip -t` โดยไม่ลบ backup เก่าอัตโนมัติ ส่วน HOSxP มักมีขนาดใหญ่และควรอยู่ในนโยบาย backup กลางของโรงพยาบาล หากต้องการ full dump จากสคริปต์นี้ให้ตั้ง `FDH_BACKUP_HOSXP=1` และใช้บัญชี backup โดยเฉพาะ
+
+### ตั้งให้สำรองทุกคืน
+
+แก้ `User` และ `Group` ใน `deploy/systemd/fdh-backup.service` ให้เป็นบัญชีที่รันโปรแกรม แล้วติดตั้ง:
+
+```bash
+sudo cp deploy/systemd/fdh-backup.service deploy/systemd/fdh-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now fdh-backup.timer
+sudo systemctl start fdh-backup.service   # ทดลองหนึ่งรอบ
+systemctl list-timers fdh-backup.timer
+```
+
+ตัวอย่างนี้สำรองเวลา 01:30 น. และลบเฉพาะชุดที่สคริปต์สร้างเองซึ่งเก่ากว่า 30 วัน (`FDH_BACKUP_KEEP_DAYS`) ไฟล์สำรองมีข้อมูลผู้ป่วย จึงต้องจำกัดสิทธิ์อ่าน และคัดลอกไปเก็บอีกเครื่องด้วย
 
 อย่างน้อยเดือนละครั้ง ให้ restore ลงฐานทดสอบชื่อใหม่ แล้วตรวจ:
 

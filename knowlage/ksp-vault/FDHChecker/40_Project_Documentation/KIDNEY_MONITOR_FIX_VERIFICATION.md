@@ -81,7 +81,7 @@ labs: (labs as Record<string, unknown>[]).map((l: Record<string, unknown>) => ({
 ### ✅ API Response Verification
 ```json
 {
-  "vn": "690321080007",
+  "vn": "690321990014",
   "patientName": "นางต่อม บัวพรม",
   "labs": [
     {

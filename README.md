@@ -147,9 +147,8 @@ nano .env
 ```
 > [!IMPORTANT]
 > **ค่าสำคัญที่ต้องระบุใน `.env`:**
-> - `HOSXP_HOST`, `HOSXP_PORT`, `HOSXP_DB`, `HOSXP_USER`, `HOSXP_PASS`: การเชื่อมต่อฐานข้อมูล HOSxP
-> - `REPSTM_HOST`, `REPSTM_PORT`, `REPSTM_DB`, `REPSTM_USER`, `REPSTM_PASS`: การเชื่อมต่อฐานข้อมูลจัดการลูกหนี้และผู้ใช้
-> - `JWT_SECRET`: รหัสลับสำหรับสร้าง Token เข้ารหัส (แนะนำสุ่มสตริงยาว 32+ ตัวอักษร)
+> - `HOSXP_HOST`, `HOSXP_PORT`, `HOSXP_DB`, `HOSXP_USER`, `HOSXP_PASSWORD`: การเชื่อมต่อฐานข้อมูล HOSxP
+> - `REPSTM_HOST`, `REPSTM_PORT`, `REPSTM_DB`, `REPSTM_USER`, `REPSTM_PASSWORD`: การเชื่อมต่อฐานข้อมูลจัดการลูกหนี้และผู้ใช้
 > - `CORS_ORIGINS`: โดเมนหรือ IP ที่อนุญาตให้เรียกใช้งาน (เช่น `http://192.168.2.202:3507,https://fdh.yourhospital.go.th`)
 > - `FDH_SELF_UPDATE_ENABLED=1`: เปิดให้กดอัปเดตผ่านหน้าเว็บได้
 > - `APP_BOOTSTRAP_ADMIN_USERNAME` และ `APP_BOOTSTRAP_ADMIN_PASSWORD`: กำหนดบัญชี Admin แรกเข้าชั่วคราว
@@ -268,7 +267,6 @@ bash deploy/scripts/deploy-app.sh
 | `REPSTM_DB` | ชื่อฐานข้อมูล REP/STM | `repstminv` |
 | `CORS_ORIGINS` | รายการโดเมนที่อนุญาต (คั่นด้วยจุลภาค) | `http://localhost:3507,http://192.168.2.202:3507` |
 | `TRUST_PROXY` | เปิดใช้งานเมื่อวางหลัง Nginx / Reverse Proxy | `1` |
-| `JWT_SECRET` | คีย์เข้ารหัส JWT สำหรับ Session ผู้ใช้ | สตริงสุ่มความยาว 32+ ตัวอักษร |
 | `HOSXP_QUERY_MAX_DAYS` | จำนวนวันสูงสุดที่ค้นหา Visit ต่อครั้ง | `90` |
 | `OUTBOUND_HTTP_TIMEOUT_MS` | Timeout สำหรับเชื่อมต่อ API ภายนอก (มิลลิวินาที) | `30000` |
 | `FDH_SELF_UPDATE_ENABLED` | เปิดใช้งานเมนูอัปเดตผ่านหน้าเว็บ | `1` |

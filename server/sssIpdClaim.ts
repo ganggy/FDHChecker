@@ -3,6 +3,7 @@ import AdmZip from 'adm-zip';
 import crypto from 'crypto';
 import iconv from 'iconv-lite';
 import { getRepstmConnection, getUTFConnection } from './db.js';
+import { codeInSql, getSiteCodes, LEGACY_SITE_CODES_11101 } from './siteCodes.js';
 import { getSssBatchSettings, saveSssLastBatchNo, type SssCandidateOptions, type SssNetworkType, type SssValidationIssue } from './sssClaim.js';
 
 export interface SssIpdExportOptions extends SssCandidateOptions {
@@ -54,7 +55,7 @@ export const evaluateSssIpdCandidate = (row: Record<string, unknown>): SssValida
   return issues;
 };
 
-export const buildSssIpdCandidateSql = (networkType: SssNetworkType) => `
+export const buildSssIpdCandidateSql = (networkType: SssNetworkType, outside = codeInSql('i.pttype', LEGACY_SITE_CODES_11101.sss_out_pttypes)) => `
   SELECT
     i.an, i.vn, i.hn,
     DATE_FORMAT(i.regdate, '%Y-%m-%d') AS admit_date, TIME_FORMAT(i.regtime, '%H:%i:%s') AS admit_time,
@@ -68,7 +69,7 @@ export const buildSssIpdCandidateSql = (networkType: SssNetworkType) => `
     LPAD(COALESCE(pt.chwpart,''), 2, '0') AS changwat, LPAD(COALESCE(pt.amppart,''), 2, '0') AS ampur,
     CASE WHEN pt.nationality IN ('44','45','46','48','56','57','99') THEN pt.nationality ELSE '97' END AS nation,
     i.pttype, ptt.name AS pttype_name, ptt.hipdata_code, COALESCE(ptt.pttype_eclaim_id,'') AS pttype_eclaim_id,
-    CASE WHEN i.pttype IN ('32','35') OR ptt.name LIKE '%นอกเครือข่าย%' THEN 'OUT' ELSE 'IN' END AS network_type,
+    CASE WHEN ${outside} OR ptt.name LIKE '%นอกเครือข่าย%' THEN 'OUT' ELSE 'IN' END AS network_type,
     COALESCE(hospmain(i.an), '') AS hospmain, COALESCE(sp.nhso_code, '') AS clinic,
     COALESCE(ds.nhso_dchstts, i.dchstts, '') AS dischs, COALESCE(dt.nhso_dchtype, i.dchtype, '') AS discht,
     COALESCE(i.ward, '') AS ward, COALESCE(i.leave_home_day, 0) AS leave_day,
@@ -99,15 +100,16 @@ export const buildSssIpdCandidateSql = (networkType: SssNetworkType) => `
   LEFT JOIN doctor doc ON doc.code=i.admdoctor
   WHERE i.dchdate BETWEEN ? AND ? AND i.dchdate IS NOT NULL
     AND (ptt.hipdata_code IN ('SSS','SSI','SS') OR ptt.pcode='A7' OR (ptt.name LIKE '%ประกันสังคม%' AND COALESCE(ptt.hipdata_code,'')<>'A9') OR ptt.pttype_eclaim_id BETWEEN 10 AND 15)
-    ${networkType === 'IN' ? "AND NOT (i.pttype IN ('32','35') OR ptt.name LIKE '%นอกเครือข่าย%')" : ''}
-    ${networkType === 'OUT' ? "AND (i.pttype IN ('32','35') OR ptt.name LIKE '%นอกเครือข่าย%')" : ''}
+    ${networkType === 'IN' ? "AND NOT (${outside} OR ptt.name LIKE '%นอกเครือข่าย%')" : ''}
+    ${networkType === 'OUT' ? "AND (${outside} OR ptt.name LIKE '%นอกเครือข่าย%')" : ''}
   ORDER BY i.dchdate DESC, i.dchtime DESC, i.an DESC
 `;
 
 export const getSssIpdCandidates = async (options: SssCandidateOptions): Promise<SssIpdCandidate[]> => {
   const connection = await getUTFConnection();
   try {
-    const [rows] = await connection.query(buildSssIpdCandidateSql(options.networkType || 'ALL'), [options.startDate, options.endDate]);
+    const outside = codeInSql('i.pttype', (await getSiteCodes()).sss_out_pttypes);
+    const [rows] = await connection.query(buildSssIpdCandidateSql(options.networkType || 'ALL', outside), [options.startDate, options.endDate]);
     return (Array.isArray(rows) ? rows as Record<string, unknown>[] : []).map((row) => {
       const issues = evaluateSssIpdCandidate(row);
       return { ...row, an: text(row.an), vn: text(row.vn), network_type: text(row.network_type) === 'OUT' ? 'OUT' : 'IN', validation_status: issues.some((issue) => issue.severity === 'error') ? 'error' : issues.length ? 'warning' : 'ready', issues } as SssIpdCandidate;

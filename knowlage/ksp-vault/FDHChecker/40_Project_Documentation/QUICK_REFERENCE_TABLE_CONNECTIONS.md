@@ -102,7 +102,7 @@ Key fields:
 | Table | Field | Example Value | Role |
 |-------|-------|---------------|------|
 | OVST | vn | 690326080002 | Visit ID |
-| OVST | hn | 000013485 | Patient ID |
+| OVST | hn | 099990012 | Patient ID |
 | OVST | vstdate | 2026-03-26 | Date |
 | OVST | ovstost | 01 | Service code |
 | PATIENT | pname | นาง | Prefix |
@@ -179,7 +179,7 @@ pttype | Fund Name (Thai)
   "data": [
     {
       "id": "690326080002",
-      "hn": "000013485",
+      "hn": "099990012",
       "vn": "690326080002",
       "patientName": "นางนวลจันทร์ แก้วมะ",
       "fund": "บัตรประกันสุขภาพ (ร่วมจ่าย30 บาท)",

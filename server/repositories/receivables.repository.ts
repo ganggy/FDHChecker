@@ -2,6 +2,7 @@ import { isEclaimResponseFileName } from '../../src/utils/repstmImportClassifica
 import { mergeDenyCodes } from '../../src/utils/repstmDenyCodes.js';
 import { bangkokDate } from '../../src/utils/dateUtils.js';
 import businessRules from '../config/business_rules.json';
+import { thaiAgeSql } from '../utils/thaiAgeSql.js';
 import {
   normalizeImportCellValue,
   parseFlexibleDateTime,
@@ -3893,7 +3894,7 @@ export const getRepDailyClaimSummary = async (params: RepDailySummaryQueryParams
            o.hn,
            pt.cid,
            CONCAT(COALESCE(pt.pname, ''), COALESCE(pt.fname, ''), ' ', COALESCE(pt.lname, '')) AS patient_name,
-           thaiage(pt.birthday, o.vstdate) AS age,
+           ${thaiAgeSql('pt.birthday', 'o.vstdate')} AS age,
            o.pttype,
            ptt.name AS pttype_name,
            k.department AS department,
@@ -3937,7 +3938,7 @@ export const getRepDailyClaimSummary = async (params: RepDailySummaryQueryParams
            i.hn,
            pt.cid,
            CONCAT(COALESCE(pt.pname, ''), COALESCE(pt.fname, ''), ' ', COALESCE(pt.lname, '')) AS patient_name,
-           thaiage(pt.birthday, COALESCE(i.dchdate, i.regdate)) AS age,
+           ${thaiAgeSql('pt.birthday', 'COALESCE(i.dchdate, i.regdate)')} AS age,
            i.pttype,
            ptt.name AS pttype_name,
            w.name AS department,
@@ -4142,7 +4143,7 @@ export const getRepDailyVisitsForDate = async (params: {
            o.hn,
            pt.cid,
            CONCAT(COALESCE(pt.pname, ''), COALESCE(pt.fname, ''), ' ', COALESCE(pt.lname, '')) AS patient_name,
-           thaiage(pt.birthday, o.vstdate) AS age,
+           ${thaiAgeSql('pt.birthday', 'o.vstdate')} AS age,
            o.pttype,
            ptt.name AS pttype_name,
            k.department AS department,
@@ -4187,7 +4188,7 @@ export const getRepDailyVisitsForDate = async (params: {
            i.hn,
            pt.cid,
            CONCAT(COALESCE(pt.pname, ''), COALESCE(pt.fname, ''), ' ', COALESCE(pt.lname, '')) AS patient_name,
-           thaiage(pt.birthday, COALESCE(i.dchdate, i.regdate)) AS age,
+           ${thaiAgeSql('pt.birthday', 'COALESCE(i.dchdate, i.regdate)')} AS age,
            i.pttype,
            ptt.name AS pttype_name,
            w.name AS department,
@@ -4315,7 +4316,7 @@ export const getRepDailyVisitDetail = async (params: {
         `SELECT
            o.vn, NULL AS an, o.hn, pt.cid,
            CONCAT(COALESCE(pt.pname, ''), COALESCE(pt.fname, ''), ' ', COALESCE(pt.lname, '')) AS patient_name,
-           thaiage(pt.birthday, o.vstdate) AS age,
+           ${thaiAgeSql('pt.birthday', 'o.vstdate')} AS age,
            DATE_FORMAT(o.vstdate, '%Y-%m-%d') AS service_date,
            TIME_FORMAT(o.vsttime, '%H:%i') AS service_time,
            o.pttype, ptt.name AS pttype_name,
@@ -4376,7 +4377,7 @@ export const getRepDailyVisitDetail = async (params: {
         `SELECT
            i.vn, i.an, i.hn, pt.cid,
            CONCAT(COALESCE(pt.pname, ''), COALESCE(pt.fname, ''), ' ', COALESCE(pt.lname, '')) AS patient_name,
-           thaiage(pt.birthday, COALESCE(i.dchdate, i.regdate)) AS age,
+           ${thaiAgeSql('pt.birthday', 'COALESCE(i.dchdate, i.regdate)')} AS age,
            DATE_FORMAT(i.regdate, '%Y-%m-%d') AS admit_date,
            TIME_FORMAT(i.regtime, '%H:%i') AS admit_time,
            DATE_FORMAT(i.dchdate, '%Y-%m-%d') AS discharge_date,

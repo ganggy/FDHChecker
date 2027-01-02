@@ -87,7 +87,8 @@ export const buildFdsV3PayloadFrom16Files = (
   config: Record<string, unknown>,
   hospitalName = 'โรงพยาบาลทั่วไป',
 ): FdsV3Payload => {
-  const hcode = str(config.hcode, '10665');
+  const hcode = str(config.hcode, '');
+  if (!/^\d{5}$/.test(hcode) || hcode === '00000') throw new Error('ไม่พบรหัสหน่วยบริการ 5 หลัก กรุณาตั้งค่าหน่วยบริการก่อนส่งออก');
   const hisSecret = str(config.hisSecret, '');
   const hisSourceKey = str(config.hisSourceKey, '');
   const hisName = str(config.hisName, 'HOSxP');

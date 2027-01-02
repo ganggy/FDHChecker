@@ -3,6 +3,7 @@ import { ensureRepstmTables } from './db/schema.js';
 import { loadErrorCatalog } from './aiErrorTools.js';
 import { parseFlexibleDateTime } from './utils/dataNormalization.js';
 import { getHospitalProfile } from './hospitalNetwork.js';
+import { codeInSql, getSiteCodes, LEGACY_SITE_CODES_11101, type SiteCodes } from './siteCodes.js';
 import { stmEffectiveDateSql, stmExcludeRegionalSummarySql } from './utils/stmQueryHelpers.js';
 
 export type ServiceCategoryKey =
@@ -365,7 +366,8 @@ export function classifyServiceCategory(
   department?: string | null,
   an?: string | null,
   filename?: string | null,
-  rawData?: Record<string, unknown> | string | null
+  rawData?: Record<string, unknown> | string | null,
+  codes: Pick<SiteCodes, 'dialysis_deps' | 'physio_deps'> = LEGACY_SITE_CODES_11101,
 ): ServiceCategoryKey {
   let rawMeta = '';
   let rawObj: any = null;
@@ -438,7 +440,7 @@ export function classifyServiceCategory(
     combinedText.includes('n185') ||
     combinedText.includes('n18.5') ||
     combinedText.includes('ไตวาย') ||
-    department === '060'
+    codes.dialysis_deps.includes(String(department || ''))
   ) {
     return 'DIALYSIS';
   }
@@ -469,7 +471,7 @@ export function classifyServiceCategory(
     /\b(pt_rehab|physio)\b/i.test(combinedText) ||
     combinedText.includes('z50') ||
     combinedText.includes('หมวด 14') ||
-    department === '012'
+    codes.physio_deps.includes(String(department || ''))
   ) {
     return 'PHYSICAL_THERAPY';
   }
@@ -1170,22 +1172,23 @@ export async function getHospitalVisits(
 
   // Service Category mapping
   if (params.serviceCategory && params.serviceCategory !== 'ALL') {
+    const siteCodes = ['IPD', 'OPD'].includes(params.serviceCategory) ? LEGACY_SITE_CODES_11101 : await getSiteCodes();
     if (params.serviceCategory === 'IPD') {
       countOpd = false;
     } else if (params.serviceCategory === 'OPD') {
       countIpd = false;
     } else if (params.serviceCategory === 'DENTAL') {
       countIpd = false;
-      ovstWhere += " AND (o.main_dep IN ('005', '048') OR EXISTS (SELECT 1 FROM dtmain dt WHERE dt.vn = o.vn))";
+      ovstWhere += " AND (" + codeInSql('o.main_dep', siteCodes.dental_deps) + " OR EXISTS (SELECT 1 FROM dtmain dt WHERE dt.vn = o.vn))";
     } else if (params.serviceCategory === 'THAI_MED') {
       countIpd = false;
-      ovstWhere += " AND (o.main_dep = '025' OR EXISTS (SELECT 1 FROM health_med_service hms WHERE hms.vn = o.vn))";
+      ovstWhere += " AND (" + codeInSql('o.main_dep', siteCodes.thai_med_deps) + " OR EXISTS (SELECT 1 FROM health_med_service hms WHERE hms.vn = o.vn))";
     } else if (params.serviceCategory === 'PHYSICAL_THERAPY') {
       countIpd = false;
-      ovstWhere += " AND o.main_dep = '012'";
+      ovstWhere += ` AND ${codeInSql('o.main_dep', siteCodes.physio_deps)}`;
     } else if (params.serviceCategory === 'DIALYSIS') {
       countIpd = false;
-      ovstWhere += " AND o.main_dep = '060'";
+      ovstWhere += ` AND ${codeInSql('o.main_dep', siteCodes.dialysis_deps)}`;
     }
   }
 
@@ -1246,6 +1249,7 @@ export async function getExecutiveMonitorSummary(params: {
     }
   }
 
+  const siteCodes = await getSiteCodes();
   const repConn = await getRepstmConnection();
 
   // Preload HOSxP clinical data: dental registry, Thai medicine procedures, Dialysis (dep 060), FDH claim status, and total hospital visits
@@ -1265,10 +1269,11 @@ export async function getExecutiveMonitorSummary(params: {
       );
       dentalVnSet = new Set((dtRows as any[]).map(r => String(r.vn)));
 
-      // Preload Dialysis visits: main_dep = '060' or cur_dep = '060'
+      // ห้องไตเทียมตามรหัสที่โรงพยาบาลตั้งไว้
+      const dialysisDep = `(${codeInSql('main_dep', siteCodes.dialysis_deps)} OR ${codeInSql('cur_dep', siteCodes.dialysis_deps)})`;
       const diaQuery = effectiveStartDate && effectiveEndDate
-        ? `SELECT DISTINCT vn FROM ovst WHERE vn IS NOT NULL AND (main_dep = '060' OR cur_dep = '060') AND vstdate >= ? AND vstdate <= ?`
-        : `SELECT DISTINCT vn FROM ovst WHERE vn IS NOT NULL AND (main_dep = '060' OR cur_dep = '060')`;
+        ? `SELECT DISTINCT vn FROM ovst WHERE vn IS NOT NULL AND ${dialysisDep} AND vstdate >= ? AND vstdate <= ?`
+        : `SELECT DISTINCT vn FROM ovst WHERE vn IS NOT NULL AND ${dialysisDep}`;
       const diaParams = effectiveStartDate && effectiveEndDate ? [effectiveStartDate, effectiveEndDate] : [];
       const [diaRows] = await hosConn.query(diaQuery, diaParams);
       dialysisVnSet = new Set((diaRows as any[]).map(r => String(r.vn)));
@@ -1779,7 +1784,7 @@ export async function getExecutiveMonitorSummary(params: {
       } else if (isDialysis) {
         sKey = 'DIALYSIS';
       } else {
-        sKey = classifyServiceCategory(row.patient_type, row.department, row.an, row.filename, row.raw_data);
+        sKey = classifyServiceCategory(row.patient_type, row.department, row.an, row.filename, row.raw_data, siteCodes);
       }
       const rKey = classifyRightScheme(row.maininscl, row.subinscl, row.filename, row.raw_data);
 

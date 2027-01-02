@@ -55,7 +55,7 @@ REPSTM_PASSWORD=YOUR_APP_PASSWORD
 
 SSL เปิดการตรวจใบรับรองด้วย ต้องติดตั้ง CA ที่เชื่อถือได้บนเครื่อง backend สำหรับระบบที่ใช้ CA ภายใน ไม่ปิดการตรวจใบรับรองเพื่อแก้ข้อผิดพลาด
 
-ฐาน app settings เดิมเก็บใน HIS MySQL; เมื่อใช้ HIS PostgreSQL จะเก็บ app settings ในฐาน REP/STM แทน ระบบไม่คัดลอกค่าหน่วยบริการของโรงพยาบาลเก่าให้อัตโนมัติ ตั้งค่าหน่วยบริการและ mapping ให้ตรงกับโรงพยาบาลใหม่
+ค่าตั้งค่า (`app_settings`) ของการติดตั้งใหม่เก็บในฐาน REP/STM หากฐาน HOSxP MySQL มีตาราง `app_settings` จากรุ่นเดิม โปรแกรมจะใช้ตารางนั้นต่อ เมื่อใช้ HIS PostgreSQL จะเก็บในฐาน REP/STM เสมอ ระบบไม่คัดลอกค่าหน่วยบริการของโรงพยาบาลเก่าให้อัตโนมัติ ตั้งค่าหน่วยบริการและ mapping ให้ตรงกับโรงพยาบาลใหม่
 
 หากเลือก PostgreSQL ผ่านหน้าเว็บ ไฟล์ override จะเปลี่ยนเฉพาะฐาน HIS ส่วน login และ REP/STM ยังคงใช้ `REPSTM_*` หรือ fallback ไปยังค่า `HOSXP_*` เดิมเพื่อรักษาการเข้าสู่ระบบของ installation เดิม หากตั้ง PostgreSQLผ่าน `HOSXP_*` ตั้งแต่เริ่มติดตั้ง ต้องกำหนด `REPSTM_HOST`, `REPSTM_PORT`, `REPSTM_DB`, `REPSTM_USER` และ `REPSTM_PASSWORD` ให้ครบ
 

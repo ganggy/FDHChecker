@@ -4,7 +4,7 @@ import 'dotenv/config';
 async function test() {
     const conn = await mysql.createConnection({ host: process.env.HOSXP_HOST, user: process.env.HOSXP_USER, password: process.env.HOSXP_PASSWORD, database: process.env.HOSXP_DB });
     try {
-        const [rows] = await conn.query('SELECT SUM(sum_price) FROM opitemrece WHERE an = "690000709"');
+        const [rows] = await conn.query('SELECT SUM(sum_price) FROM opitemrece WHERE an = "699900037"');
         console.log('Opitemrece by AN:', rows);
     } catch (e) { console.error('Error in opitemrece AN query:', e.message); }
 

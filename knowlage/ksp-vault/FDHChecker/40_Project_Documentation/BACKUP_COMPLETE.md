@@ -46,7 +46,7 @@ Compressed Backup (ZIP): d:\react\fdh_rect_backup_2026-03-23_195012.zip
 - ✅ Fixed `getDrugPrices()` query (INNER JOIN to drugitems)
 - ✅ Removed mock data fallback
 - ✅ Shows "ไม่มีข้อมูลยา" when no prescription data
-- ✅ Tested with VN: 690323000158
+- ✅ Tested with VN: 690323990017
 - **Files:** `server/db.ts`, `server/index.ts`
 
 #### 3. FDH Export System - 16 Files
@@ -205,8 +205,8 @@ npm run dev
 
 #### 1. Test Drug Display (No Data)
 ```bash
-# VN with no drugs: 690323000158
-curl http://localhost:3506/api/hosxp/prescriptions/690323000158
+# VN with no drugs: 690323990017
+curl http://localhost:3506/api/hosxp/prescriptions/690323990017
 # Expected: [] (empty array, or "ไม่มีข้อมูลยา" on frontend)
 ```
 

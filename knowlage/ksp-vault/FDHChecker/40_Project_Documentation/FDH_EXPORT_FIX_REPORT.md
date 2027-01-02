@@ -94,7 +94,7 @@ npm run server
 ### 2. ทดสอบ API `/api/fdh/export-zip`
 ```powershell
 $headers = @{"Content-Type" = "application/json"}
-$body = @{vns = @("690323000158")} | ConvertTo-Json
+$body = @{vns = @("690323990017")} | ConvertTo-Json
 Invoke-WebRequest -Uri "http://localhost:3506/api/fdh/export-zip" `
   -Method POST -Headers $headers -Body $body `
   -OutFile "test-fdh.zip"

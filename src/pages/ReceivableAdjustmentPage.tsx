@@ -917,7 +917,7 @@ export const ReceivableAdjustmentPage: React.FC = () => {
                       type="text"
                       value={lookupKw}
                       onChange={(e) => setLookupKw(e.target.value)}
-                      placeholder="เช่น 691215000100 หรือ HN"
+                      placeholder="เช่น 691215990049 หรือ HN"
                       onKeyDown={(e) => { if (e.key === 'Enter') void handleLookupVisit(); }}
                     />
                   </label>

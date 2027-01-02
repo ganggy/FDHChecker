@@ -167,7 +167,7 @@ profit = total_price - total_cost
 
 ## Data Flow Example
 
-### Patient Record VN: 690321080007
+### Patient Record VN: 690321990014
 
 **Items in opitemrece:**
 1. icode: 2000001 - IN drugitems → **DRUG**

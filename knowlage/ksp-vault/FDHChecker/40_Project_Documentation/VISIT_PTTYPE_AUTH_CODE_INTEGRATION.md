@@ -114,7 +114,7 @@ export const getVisitPtypeData = async (vn: string): Promise<Record<string, unkn
   "auth_code": "AUTH001234",
   "auth_status": "Y",
   "pttype_name": "บัตรประกันสุขภาพ (ร่วมจ่าย30 บาท)",
-  "hn": "000013485",
+  "hn": "099990012",
   "patient_name": "นางนวลจันทร์ แก้วมะ"
 }
 ```
@@ -175,7 +175,7 @@ GET http://localhost:3001/api/hosxp/visit-pttype/690326080002
       "auth_code": "AUTH001234",
       "auth_status": "Y",
       "pttype_name": "บัตรประกันสุขภาพ (ร่วมจ่าย30 บาท)",
-      "hn": "000013485",
+      "hn": "099990012",
       "patient_name": "นางนวลจันทร์ แก้วมะ"
     }
   ],
@@ -418,7 +418,7 @@ Expected Output:
 
 ### Test Case 2: Expired Auth_Code
 ```
-Input: VN = 690326080003, Pttype = 5
+Input: VN = 690326990019, Pttype = 5
 Expected Output:
   - hasAuthCode: true
   - authCode: AUTH001235
@@ -428,7 +428,7 @@ Expected Output:
 
 ### Test Case 3: No Auth_Code
 ```
-Input: VN = 690326080004, Pttype = 1
+Input: VN = 690326990020, Pttype = 1
 Expected Output:
   - hasAuthCode: false
   - authCode: null

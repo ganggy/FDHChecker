@@ -26,7 +26,7 @@ test('classifies the NHSO eclaim workbook from the reported case as REP even wit
   const type = detectRepstmImportType(
     'eclaim_11101_IP_25681125_172120951.xls',
     ['TRAN_ID', 'HN', 'AN', 'Invoice No.', 'ชดเชยสุทธิ'],
-    [{ TRAN_ID: '720706973', HN: '000090053', AN: '680004970', 'Invoice No.': '', ชดเชยสุทธิ: 50 }],
+    [{ TRAN_ID: '720706973', HN: '099990025', AN: '689900031', 'Invoice No.': '', ชดเชยสุทธิ: 50 }],
   );
   assert.equal(type, 'REP');
 });

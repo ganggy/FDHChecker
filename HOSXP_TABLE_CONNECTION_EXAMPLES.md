@@ -27,7 +27,7 @@ GROUP BY ovst.vn
 ┌────────────────┬─────────┬──────────────┬─────────┐
 │ vn             │ hn      │ vstdate      │ ovstost │
 ├────────────────┼─────────┼──────────────┼─────────┤
-│ 690326080002   │ 000013485│ 2026-03-26  │ 01      │  ← Service Type: '01' = OPD
+│ 690326080002   │ 099990012│ 2026-03-26  │ 01      │  ← Service Type: '01' = OPD
 └────────────────┴─────────┴──────────────┴─────────┘
 ```
 
@@ -36,7 +36,7 @@ GROUP BY ovst.vn
 ┌─────────┬──────┬────────┬──────────┬────────┐
 │ hn      │ pname│ fname  │ lname    │ pttype │
 ├─────────┼──────┼────────┼──────────┼────────┤
-│ 000013485│ นาง │นวลจันทร์│ แก้วมะ  │ 4      │
+│ 099990012│ นาง │นวลจันทร์│ แก้วมะ  │ 4      │
 └─────────┴──────┴────────┴──────────┴────────┘
   ↓ CONCAT result: 'นางนวลจันทร์ แก้วมะ'
 ```
@@ -65,7 +65,7 @@ GROUP BY ovst.vn
 ```json
 {
   "id": "690326080002",
-  "hn": "000013485",
+  "hn": "099990012",
   "vn": "690326080002",
   "patientName": "นางนวลจันทร์ แก้วมะ",
   "fund": "บัตรประกันสุขภาพ (ร่วมจ่าย30 บาท)",
@@ -83,15 +83,15 @@ GROUP BY ovst.vn
 
 ### OVST:
 ```
-vn: 690326080005
-hn: 000054593
+vn: 690326990021
+hn: 099990020
 vstdate: 2026-03-26
 ovstost: 02  ← '02' = IPD (ผู้ป่วยใน)
 ```
 
 ### PATIENT:
 ```
-hn: 000054593
+hn: 099990020
 pname: น.ส.
 fname: สมศรี
 lname: แป้นโคตร
@@ -114,9 +114,9 @@ Total: 1,250฿
 ### Output:
 ```json
 {
-  "id": "690326080005",
-  "hn": "000054593",
-  "vn": "690326080005",
+  "id": "690326990021",
+  "hn": "099990020",
+  "vn": "690326990021",
   "patientName": "น.ส.สมศรี แป้นโคตร",
   "fund": "บัตรประกันสุขภาพ (ร่วมจ่าย30 บาท)",
   "serviceDate": "2026-03-26",
@@ -133,7 +133,7 @@ Total: 1,250฿
 
 ### Tables:
 ```
-OVST:   vn=690324080100, hn=000081279, ovstost=01 (OPD)
+OVST:   vn=690324990018, hn=099990022, ovstost=01 (OPD)
 PATIENT: fname='มงคล', lname='พรมสี', pttype=1
 PTTYPE:  pttype=1 → name='UCS'
 OPITEMRECE: Total=200฿
@@ -142,9 +142,9 @@ OPITEMRECE: Total=200฿
 ### Output:
 ```json
 {
-  "id": "690324080100",
-  "hn": "000081279",
-  "vn": "690324080100",
+  "id": "690324990018",
+  "hn": "099990022",
+  "vn": "690324990018",
   "patientName": "นายมงคล พรมสี",
   "fund": "UCS",
   "serviceDate": "2026-03-24",
@@ -301,7 +301,7 @@ ovstost │ Service Type (Thai)      │ Description
 ```json
 {
   "vn": "690326080002",
-  "hn": "000013485",
+  "hn": "099990012",
   "patientName": "นางนวลจันทร์ แก้วมะ",
   "fund": "บัตรประกันสุขภาพ (ร่วมจ่าย30 บาท)",
   "serviceType": "ผู้ป่วยนอก",
@@ -321,7 +321,7 @@ ovstost │ Service Type (Thai)      │ Description
 ### ❌ Incomplete Record (ไม่เข้าเงื่อนไข):
 ```json
 {
-  "vn": "650321060010",
+  "vn": "650321990001",
   "hn": null,                     // ❌ Missing
   "patientName": " ",            // ❌ Blank
   "fund": "UCS",
@@ -368,7 +368,7 @@ Total for page load           = ~300KB ✅ (Acceptable)
 ### UTF-8 Query Test:
 ```sql
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci
-SELECT CONCAT(pname, fname, lname) as patientName FROM patient WHERE hn = '000013485'
+SELECT CONCAT(pname, fname, lname) as patientName FROM patient WHERE hn = '099990012'
 ```
 
 ### Result:

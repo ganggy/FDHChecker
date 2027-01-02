@@ -1,3 +1,5 @@
+import { LEGACY_SITE_CODES_11101 } from './siteCodes.js';
+
 export type DialysisVisitEvidence = {
   hn?: unknown;
   vn?: unknown;
@@ -52,8 +54,8 @@ const isTruthyDatabaseFlag = (value: unknown): boolean => (
  * alone is not sufficient because HOSxP can contain visits assigned to the
  * dialysis unit for unrelated services.
  */
-export const isDialysisMonitorVisit = (visit: DialysisVisitEvidence): boolean => (
-  String(visit.mainDepartment ?? '').trim() === '060'
+export const isDialysisMonitorVisit = (visit: DialysisVisitEvidence, dialysisDeps: readonly string[] = LEGACY_SITE_CODES_11101.dialysis_deps): boolean => (
+  dialysisDeps.includes(String(visit.mainDepartment ?? '').trim())
   && (
     isTruthyDatabaseFlag(visit.hasDialysisDiagnosis)
     || isTruthyDatabaseFlag(visit.hasDialysisService)
@@ -65,8 +67,8 @@ export const isDialysisMonitorVisit = (visit: DialysisVisitEvidence): boolean =>
  * main department is the dialysis unit must remain visible; diagnosis and
  * billing evidence are validation flags, not conditions for dropping a visit.
  */
-export const isKidneyUnitServiceVisit = (visit: DialysisVisitEvidence): boolean => (
-  String(visit.mainDepartment ?? '').trim() === '060'
+export const isKidneyUnitServiceVisit = (visit: DialysisVisitEvidence, dialysisDeps: readonly string[] = LEGACY_SITE_CODES_11101.dialysis_deps): boolean => (
+  dialysisDeps.includes(String(visit.mainDepartment ?? '').trim())
 );
 
 export const getKidneyTrackingRight = (visit: DialysisVisitEvidence): KidneyTrackingRight => {
@@ -130,7 +132,7 @@ const toIssueVisit = (visit: DialysisVisitEvidence): KidneyTrackingIssue['visits
   pttypeName: String(visit.pttypeName ?? '').trim(),
 });
 
-export const findKidneyTrackingIssues = (visits: DialysisVisitEvidence[]): KidneyTrackingIssueSummary => {
+export const findKidneyTrackingIssues = (visits: DialysisVisitEvidence[], dialysisDeps?: readonly string[]): KidneyTrackingIssueSummary => {
   const issues: KidneyTrackingIssue[] = [];
   const visitsByHn = new Map<string, DialysisVisitEvidence[]>();
 
@@ -145,7 +147,7 @@ export const findKidneyTrackingIssues = (visits: DialysisVisitEvidence[]): Kidne
       visitsByHn.set(hn, patientVisits);
     }
 
-    if (!isDialysisMonitorVisit(visit)) {
+    if (!isDialysisMonitorVisit(visit, dialysisDeps)) {
       issues.push({ kind: 'MISSING_EVIDENCE', hn: hn || '-', patientName, visits: [toIssueVisit(visit)] });
     }
     if (getKidneyTrackingRight(visit) === 'other') {

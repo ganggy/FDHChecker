@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import iconv from 'iconv-lite';
 import type mysql from 'mysql2/promise';
 import { getRepstmConnection, getUTFConnection } from './db.js';
+import { codeInSql, getSiteCodes, LEGACY_SITE_CODES_11101 } from './siteCodes.js';
 import { getAppSetting, setAppSetting } from './repositories/system.repository.js';
 
 export type SssNetworkType = 'ALL' | 'IN' | 'OUT';
@@ -308,14 +309,14 @@ const RX_DATETIME_SUBQUERY = `COALESCE(
   DATE_FORMAT((SELECT MAX(CONCAT(oi.rxdate, ' ', oi.rxtime)) FROM opitemrece oi WHERE oi.vn = o.vn AND oi.rxdate IS NOT NULL AND oi.rxtime IS NOT NULL), '%Y-%m-%d %H:%i:%s')
 ) AS rx_datetime`;
 
-export const buildSssCandidateSql = (networkType: SssNetworkType) => `
+export const buildSssCandidateSql = (networkType: SssNetworkType, outside = codeInSql('o.pttype', LEGACY_SITE_CODES_11101.sss_out_pttypes)) => `
   SELECT
     o.vn, o.hn, DATE_FORMAT(o.vstdate, '%Y-%m-%d') AS service_date,
     TIME_FORMAT(o.vsttime, '%H:%i:%s') AS service_time,
     CONCAT(COALESCE(pt.pname, ''), COALESCE(pt.fname, ''), ' ', COALESCE(pt.lname, '')) AS patient_name,
     COALESCE(NULLIF(pt.cid, ''), pc.cardno, '') AS cid,
     o.pttype, ptt.name AS pttype_name, ptt.hipdata_code,
-    CASE WHEN o.pttype IN ('32','35') OR ptt.name LIKE '%นอกเครือข่าย%' THEN 'OUT' ELSE 'IN' END AS network_type,
+    CASE WHEN ${outside} OR ptt.name LIKE '%นอกเครือข่าย%' THEN 'OUT' ELSE 'IN' END AS network_type,
     COALESCE(v.hospmain, '') AS hospmain,
     DATE_FORMAT(v.pttype_begin, '%Y-%m-%d') AS right_begin_date,
     DATE_FORMAT(v.pttype_expire, '%Y-%m-%d') AS right_expire_date,
@@ -352,8 +353,8 @@ export const buildSssCandidateSql = (networkType: SssNetworkType) => `
   WHERE o.vstdate BETWEEN ? AND ?
     AND COALESCE(o.an, '') = ''
     AND (ptt.hipdata_code IN ('SSS','SSI','SS') OR ptt.pcode = 'A7' OR (ptt.name LIKE '%ประกันสังคม%' AND COALESCE(ptt.hipdata_code,'') <> 'A9'))
-    ${networkType === 'IN' ? "AND NOT (o.pttype IN ('32','35') OR ptt.name LIKE '%นอกเครือข่าย%')" : ''}
-    ${networkType === 'OUT' ? "AND (o.pttype IN ('32','35') OR ptt.name LIKE '%นอกเครือข่าย%')" : ''}
+    ${networkType === 'IN' ? "AND NOT (${outside} OR ptt.name LIKE '%นอกเครือข่าย%')" : ''}
+    ${networkType === 'OUT' ? "AND (${outside} OR ptt.name LIKE '%นอกเครือข่าย%')" : ''}
   ORDER BY o.vstdate DESC, o.vsttime DESC, o.vn DESC
 `;
 
@@ -367,7 +368,8 @@ export const getSssCandidates = async (options: SssCandidateOptions): Promise<Ss
     repConn = await getRepstmConnection();
     await ensureSssImportTables(repConn);
     const networkType = options.networkType || 'ALL';
-    const [rows] = await connection.query(buildSssCandidateSql(networkType), [options.startDate, options.endDate]);
+    const outside = codeInSql('o.pttype', (await getSiteCodes()).sss_out_pttypes);
+    const [rows] = await connection.query(buildSssCandidateSql(networkType, outside), [options.startDate, options.endDate]);
     const list = Array.isArray(rows) ? rows as Record<string, unknown>[] : [];
 
     // Look up export log, import response status, and saved overrides in repstminv

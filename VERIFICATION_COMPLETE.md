@@ -25,7 +25,7 @@ The service date column implementation has been **COMPLETED AND VERIFIED**. The 
 **Sample Data Points**:
 ```json
 {
-  "hn": "000023075",
+  "hn": "099990015",
   "patientName": "นายประหยัด สายกมล",
   "serviceDate": "2026-03-21",  ✅ ← SERVICE DATE PRESENT
   "dialysisFee": 1500,

@@ -331,7 +331,7 @@ test('Dental Audit: dental visit with K05.1 and Z01.2 but no procedures flags C-
 });
 test('Dental Audit: standard oral examination (2330010) on male patient does NOT trigger C-808-ANC-PROC-MIXED', () => {
   const result = evaluateWalkinVisitAudit({
-    vn: '690923000159',
+    vn: '690923990026',
     hn: '000005492',
     sex: '1', // Male (e.g. นายก้อน)
     service_date: '2026-09-23',
@@ -349,7 +349,7 @@ test('Dental Audit: standard oral examination (2330010) on male patient does NOT
 
 test('Dental Audit: dental visit with procedures but no diagnosis flags C-MISSING-PDX and C-800-NO-DENTAL-DX with ADD_DENTAL_PDX', () => {
   const result = evaluateWalkinVisitAudit({
-    vn: '690923000159',
+    vn: '690923990026',
     hn: '000005492',
     sex: '1',
     service_date: '2026-09-23',
@@ -377,7 +377,7 @@ test('Dental Audit: dental visit with procedures but no diagnosis flags C-MISSIN
 
 test('Audit: Thai Traditional Medicine visit with 55020 flags C-NON-DOCTOR-55020-55021 and REMOVE_NON_DOCTOR_FEE', () => {
   const result = evaluateWalkinVisitAudit({
-    vn: '691019000101',
+    vn: '691019990036',
     hn: '000001111',
     service_date: '2026-10-19',
     department: 'กลุ่มงานการแพทย์แผนไทยและการแพทย์ทางเลือก',
@@ -400,7 +400,7 @@ test('Audit: Thai Traditional Medicine visit with 55020 flags C-NON-DOCTOR-55020
 
 test('Audit: Physical Therapy visit with 55021 flags C-NON-DOCTOR-55020-55021 and REMOVE_NON_DOCTOR_FEE', () => {
   const result = evaluateWalkinVisitAudit({
-    vn: '691019000102',
+    vn: '691019990037',
     hn: '000001112',
     service_date: '2026-10-19',
     department: 'กลุ่มงานกายภาพบำบัด',
@@ -422,7 +422,7 @@ test('Audit: Physical Therapy visit with 55021 flags C-NON-DOCTOR-55020-55021 an
 
 test('Audit: ER dressing visit (Z48.0) without doctor with 55020/55021 flags C-NON-DOCTOR-55020-55021', () => {
   const result = evaluateWalkinVisitAudit({
-    vn: '691019000103',
+    vn: '691019990038',
     hn: '000001113',
     service_date: '2026-10-19',
     department: 'ห้องอุบัติเหตุและฉุกเฉิน (ER)',
@@ -445,7 +445,7 @@ test('Audit: ER dressing visit (Z48.0) without doctor with 55020/55021 flags C-N
 
 test('Audit: Dental visit with 55020 flags C-NON-DOCTOR-55020-55021', () => {
   const result = evaluateWalkinVisitAudit({
-    vn: '691019000105',
+    vn: '691019990040',
     hn: '000001115',
     service_date: '2026-10-19',
     department: 'กลุ่มงานทันตกรรม',
@@ -467,7 +467,7 @@ test('Audit: Dental visit with 55020 flags C-NON-DOCTOR-55020-55021', () => {
 
 test('Audit: Medical visit with medical doctor (license ว.) and 55020/55021 is valid and does NOT flag C-NON-DOCTOR-55020-55021', () => {
   const result = evaluateWalkinVisitAudit({
-    vn: '691019000104',
+    vn: '691019990039',
     hn: '000001114',
     service_date: '2026-10-19',
     department: 'ห้องตรวจโรคทั่วไป (OPD)',

@@ -63,7 +63,7 @@ Status: ✅ Connected & Operational
 ```
 Total Records: 50+ per query
 Sample Data:
-  - HN: 000083716
+  - HN: 099990024
   - Patient: น.ส.รสยา เคนพล
   - Fund: UCS
   - Price: ฿170

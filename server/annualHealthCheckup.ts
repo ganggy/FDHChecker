@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { hospitalPool, type HospitalConnection } from './hospitalDatabase.js';
+import { codeInSql, getSiteCodes } from './siteCodes.js';
 
 export const annualHealthCheckupRouter = Router();
 
@@ -140,7 +141,7 @@ annualHealthCheckupRouter.get('/visits', async (req: Request, res: Response) => 
     const params: any[] = [dateStart, dateEnd];
 
     if (pttype === 'OFC_LGO') {
-      pttypeClause = `AND (pt.pcode IN ('A1', 'A2') OR pt.hipdata_code IN ('OFC', 'LGO') OR o.pttype IN ('20', '21', '24', '26', '30', 'F4'))`;
+      pttypeClause = `AND (pt.pcode IN ('A1', 'A2') OR pt.hipdata_code IN ('OFC', 'LGO') OR ${codeInSql('o.pttype', (await getSiteCodes()).government_pttypes)})`;
     } else if (pttype && pttype !== 'all') {
       const pttypes = pttype.split(',').map((p) => p.trim()).filter(Boolean);
       if (pttypes.length > 0) {

@@ -4,20 +4,20 @@ import { resolveStatementVisitKeys } from './repstmVisitKeys.js';
 
 test('uses the real VN when legacy matched_visit_code contains a statement number', () => {
   assert.deepEqual(resolveStatementVisitKeys({
-    vn: '690702145241',
+    vn: '690702990023',
     matched_visit_code: '690700015',
     tran_id: '793460707',
-  }), ['690702145241']);
+  }), ['690702990023']);
 });
 
 test('uses a REP transaction match before legacy matched_visit_code', () => {
-  const transactionToVisit = new Map([['793460707', '690702145241']]);
+  const transactionToVisit = new Map([['793460707', '690702990023']]);
   assert.deepEqual(resolveStatementVisitKeys({
     matched_visit_code: '690700015',
     tran_id: '793460707',
-  }, transactionToVisit), ['690702145241']);
+  }, transactionToVisit), ['690702990023']);
 });
 
 test('keeps matched_visit_code as a fallback for rows without verified identifiers', () => {
-  assert.deepEqual(resolveStatementVisitKeys({ matched_visit_code: '690702145241' }), ['690702145241']);
+  assert.deepEqual(resolveStatementVisitKeys({ matched_visit_code: '690702990023' }), ['690702990023']);
 });

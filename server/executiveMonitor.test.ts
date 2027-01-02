@@ -191,13 +191,13 @@ test('Fiscal year boundaries are accurately calculated from budget year', () => 
 test('classifyClinicalDepartment correctly routes Dialysis UUC2 and does not misclassify to Physical Therapy', () => {
   // Dialysis UUC2 case
   assert.equal(
-    classifyClinicalDepartment('DIALYSIS', 'OP', null, '691001080010', 'STM_ZERO', { PROJCODE: 'UUC2', pttype: '30' }, false, false, true),
+    classifyClinicalDepartment('DIALYSIS', 'OP', null, '691001990029', 'STM_ZERO', { PROJCODE: 'UUC2', pttype: '30' }, false, false, true),
     'DIALYSIS'
   );
 
   // Dialysis by raw text containing UUC2 even if sKey was OTHER
   assert.equal(
-    classifyClinicalDepartment('OTHER', 'OP', null, '691001080010', 'STM_ZERO', { PROJCODE: 'UUC2', 'สิทธิ': 'OFC' }),
+    classifyClinicalDepartment('OTHER', 'OP', null, '691001990029', 'STM_ZERO', { PROJCODE: 'UUC2', 'สิทธิ': 'OFC' }),
     'DIALYSIS'
   );
 

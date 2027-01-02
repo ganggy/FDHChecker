@@ -21,7 +21,7 @@
 - [x] Removed mock data fallback
 - [x] Updated `/api/hosxp/prescriptions/:vn` endpoint
 - [x] Returns empty array [] when no data
-- [x] Tested with VN: 690323000158
+- [x] Tested with VN: 690323990017
 - [x] Frontend displays "ไม่มีข้อมูลยา" correctly
 
 ### 16-File Export System
@@ -314,7 +314,7 @@ npm run dev
 ### Verify Core Features
 ```bash
 # Test drug data (VN with no drugs)
-curl http://localhost:3506/api/hosxp/prescriptions/690323000158
+curl http://localhost:3506/api/hosxp/prescriptions/690323990017
 
 # Expected: [] or error-free response
 ```

@@ -10,7 +10,7 @@ import type { HospitalConnection } from './hospitalDatabase.js';
 import { compilePostgresQuery } from './postgresSql.js';
 
 const baseSnapshot = (overrides: Partial<ChangeRightCompletionSnapshot> = {}): ChangeRightCompletionSnapshot => ({
-  vn: '691109000223',
+  vn: '691109990042',
   hn: '00001',
   an: '',
   serviceDate: '2026-11-09',

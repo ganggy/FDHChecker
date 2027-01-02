@@ -103,8 +103,30 @@ export const parseStoredSettingValue = <T>(value: unknown): T | null => {
   return value as T;
 };
 
+/**
+ * ที่เก็บการตั้งค่า: โรงพยาบาลเดิมมี app_settings อยู่ในฐาน HOSxP ให้ใช้ต่อที่เดิม
+ * โรงพยาบาลใหม่ยังไม่มีตารางนี้ ให้เก็บในฐานของโปรแกรม (REPSTM) จึงไม่ต้องสร้างตารางตั้งค่าใน HOSxP
+ * จำผลไว้เฉพาะเมื่ออ่านได้จริง ถ้า HOSxP ต่อไม่ได้จะแจ้งผิดพลาด ไม่สลับที่เก็บเอง
+ */
+let settingsInHospitalDatabase: boolean | null = null;
+const getSettingsConnection = async () => {
+  if (activeHospitalDatabaseConfig.type === 'postgresql') return getRepstmConnection();
+  if (settingsInHospitalDatabase === null) {
+    const connection = await getUTFConnection();
+    try {
+      const [rows] = await connection.query(
+        "SELECT COUNT(*) AS total FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_settings'",
+      );
+      settingsInHospitalDatabase = Number((rows as Record<string, unknown>[])[0]?.total || 0) > 0;
+    } finally {
+      connection.release();
+    }
+  }
+  return settingsInHospitalDatabase ? getUTFConnection() : getRepstmConnection();
+};
+
 export const ensureAppSettingsTable = async () => {
-  const connection = await (activeHospitalDatabaseConfig.type === 'postgresql' ? getRepstmConnection() : getUTFConnection());
+  const connection = await getSettingsConnection();
   try {
     await connection.query(APP_SETTINGS_TABLE_SQL);
   } finally {
@@ -113,7 +135,7 @@ export const ensureAppSettingsTable = async () => {
 };
 
 export const getAppSetting = async <T = unknown>(settingKey: string): Promise<T | null> => {
-  const connection = await (activeHospitalDatabaseConfig.type === 'postgresql' ? getRepstmConnection() : getUTFConnection());
+  const connection = await getSettingsConnection();
   try {
     try {
       const [rows] = await connection.query(
@@ -140,7 +162,7 @@ export const getAppSetting = async <T = unknown>(settingKey: string): Promise<T 
 };
 
 export const setAppSetting = async (settingKey: string, settingValue: unknown) => {
-  const connection = await (activeHospitalDatabaseConfig.type === 'postgresql' ? getRepstmConnection() : getUTFConnection());
+  const connection = await getSettingsConnection();
   try {
     await connection.query(APP_SETTINGS_TABLE_SQL);
     await connection.query(
@@ -161,7 +183,7 @@ export const setAppSetting = async (settingKey: string, settingValue: unknown) =
 export const setAppSettingsBundle = async (
   settings: Array<{ settingKey: string; settingValue: unknown }>
 ) => {
-  const connection = await (activeHospitalDatabaseConfig.type === 'postgresql' ? getRepstmConnection() : getUTFConnection());
+  const connection = await getSettingsConnection();
   try {
     await connection.query(APP_SETTINGS_TABLE_SQL);
     await connection.beginTransaction();
@@ -230,7 +252,7 @@ const verifyPassword = (password: string, storedHash: string) => {
 
 const tokenHash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 
-export const ensureAuthTables = async () => {
+const prepareAuthTables = async () => {
   const connection = await getRepstmConnection();
   try {
     await connection.query(APP_USER_GROUP_TABLE_SQL);
@@ -342,6 +364,16 @@ export const ensureAuthTables = async () => {
   } finally {
     connection.release();
   }
+};
+
+/** เตรียมตารางครั้งเดียวต่อการเปิดโปรแกรม เดิมทำซ้ำทุกคำขอ ถ้าล้มเหลวจะลองใหม่ในคำขอถัดไป */
+let authTablesReady: Promise<void> | null = null;
+export const ensureAuthTables = () => {
+  authTablesReady ??= prepareAuthTables().catch((error) => {
+    authTablesReady = null;
+    throw error;
+  });
+  return authTablesReady;
 };
 
 const mapAppUser = (row: any): AppUserRecord => {

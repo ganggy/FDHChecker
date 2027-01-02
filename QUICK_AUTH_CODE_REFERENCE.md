@@ -81,7 +81,7 @@ GET /api/hosxp/visit-pttype/:vn
       "auth_status": "Y",
       "begin_date": "2024-01-01",
       "expire_date": "2026-12-31",
-      "hn": "000013485",
+      "hn": "099990012",
       "patient_name": "นางนวลจันทร์ แก้วมะ"
     }
   ]

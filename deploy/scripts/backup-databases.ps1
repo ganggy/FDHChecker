@@ -60,6 +60,7 @@ function Invoke-DatabaseDump {
     param(
         [string]$Label,
         [string]$HostName,
+        [string]$Port,
         [string]$UserName,
         [string]$Password,
         [string]$DatabaseName
@@ -79,6 +80,7 @@ function Invoke-DatabaseDump {
         [Environment]::SetEnvironmentVariable('MYSQL_PWD', $Password)
         $dumpArguments = @(
             "--host=$HostName"
+            "--port=$Port"
             "--user=$UserName"
             '--single-transaction'
             '--quick'
@@ -114,6 +116,7 @@ function Invoke-DatabaseDump {
 $repstmDump = @{
     Label = 'repstm'
     HostName = Get-Setting 'REPSTM_HOST' 'HOSXP_HOST' '127.0.0.1'
+    Port = Get-Setting 'REPSTM_PORT' 'HOSXP_PORT' '3306'
     UserName = Get-Setting 'REPSTM_BACKUP_USER' 'REPSTM_USER' ''
     Password = Get-Setting 'REPSTM_BACKUP_PASSWORD' 'REPSTM_PASSWORD' ''
     DatabaseName = Get-Setting 'REPSTM_DB' '' 'repstminv'
@@ -124,6 +127,7 @@ if ($IncludeHosxp -or (Get-Setting 'FDH_BACKUP_HOSXP' '' '0') -eq '1') {
     $hosxpDump = @{
         Label = 'hosxp'
         HostName = Get-Setting 'HOSXP_HOST' '' '127.0.0.1'
+        Port = Get-Setting 'HOSXP_PORT' '' '3306'
         UserName = Get-Setting 'HOSXP_BACKUP_USER' 'HOSXP_USER' ''
         Password = Get-Setting 'HOSXP_BACKUP_PASSWORD' 'HOSXP_PASSWORD' ''
         DatabaseName = Get-Setting 'HOSXP_DB' '' ''

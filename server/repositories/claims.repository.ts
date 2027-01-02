@@ -50,6 +50,7 @@ import { excludeIcodesSql, isWalkinAdpItem, listWalkinIcodes } from '../ipdWalki
 import { readVisitItems, readVisitClinical } from '../visitDetails.js';
 import { attachFundEligibility } from '../fundEligibility.js';
 import businessRules from '../config/business_rules.json';
+import { codeInSql, getSiteCodes } from '../siteCodes.js';
 import { mergeFdhClaimDetails } from '../fdhClaimDetailMerge.js';
 import {
   ANC_DENTAL_CLEAN_ICD9,
@@ -533,7 +534,7 @@ export const getNhsoClosePrivilegeCandidates = async (options: {
     }
 
     const allowedNhsoCloseInscl = new Set<string>(NHSO_CLOSE_ELIGIBLE_HIPDATA_CODES);
-    whereConditions.push(`o.pttype NOT IN ('10', '83')`);
+    whereConditions.push(`NOT ${codeInSql('o.pttype', (await getSiteCodes()).self_pay_pttypes)}`);
     if (options.mainInscl && options.mainInscl !== 'all') {
       const requestedInscl = options.mainInscl.trim().toUpperCase();
       if (!allowedNhsoCloseInscl.has(requestedInscl)) {
@@ -3636,6 +3637,7 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
     const isIpdExport = options.patientType === 'IPD';
     const fcodeByHn = options.fcodeByHn || {};
     const uucByVn = options.uucByVn || {};
+    const siteCodes = await getSiteCodes();
     console.log(`📦 Generating 16-file export data for ${vns.length} visits (HCODE: ${hcode}, profile: ${profile})...`);
 
     let walkinPttypes: string[] = [];
@@ -3762,14 +3764,14 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
         DATE_FORMAT(o.vsttime, '%H%i') AS TIMEOPD,
         o.vn AS SEQ,
         CASE
-          WHEN o.pttype = '93' THEN '2'
+          WHEN ${codeInSql('o.pttype', siteCodes.dialysis_pttypes)} THEN '2'
           WHEN UPPER(TRIM(COALESCE(ptt_uuc.hipdata_code, ''))) = 'SSS'
             OR (
               UPPER(TRIM(COALESCE(ptt_uuc.hipdata_code, ''))) NOT IN ('UCS', 'WEL')
               AND UPPER(TRIM(COALESCE(ptt_uuc.name, ''))) NOT LIKE 'PP_%'
               AND LOWER(COALESCE(ptt_uuc.name, '')) LIKE '%ประกันสังคม%'
             )
-            OR o.pttype IN ('10', '83')
+            OR ${codeInSql('o.pttype', siteCodes.self_pay_pttypes)}
             OR COALESCE(ptt_uuc.name, '') LIKE '%ชำระเงินครบ%'
             OR COALESCE(ptt_uuc.name, '') LIKE '%พรบ%ชำระเงินเอง%' THEN '2'
           WHEN vp_cr.ucae_code = 'C' THEN '1'
@@ -3777,7 +3779,7 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
             o.hospmain = (SELECT hospitalcode FROM opdconfig LIMIT 1)
             OR o.hospmain IS NULL
             OR o.hospmain = ''
-            OR o.pttype IN ('71','72','73','74','75','76','77','80','81','82','87','88','89','98','11')
+            OR ${codeInSql('o.pttype', siteCodes.own_uc_pttypes)}
           ) THEN '2'
           WHEN EXISTS (
             SELECT 1 FROM ovst o2

@@ -18,7 +18,7 @@ async function setupAuditTable() {
         // Insert dummy record
         await conn.query(`
         INSERT INTO z_fdh_audit_log (an, status, updated_by, notes) 
-        VALUES ('690000709', 'AUDITED', 'Demo User', 'OK')
+        VALUES ('699900037', 'AUDITED', 'Demo User', 'OK')
         ON DUPLICATE KEY UPDATE status = 'AUDITED', updated_at = NOW();
       `);
         console.log('✅ Dummy record inserted');

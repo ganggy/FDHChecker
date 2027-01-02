@@ -41,8 +41,8 @@ All layers working except final browser rendering (need your visual check!)
 ### API Response Confirmed
 ```json
 {
-    "hn": "000049831",
-    "vn": "690321080012",
+    "hn": "099990018",
+    "vn": "690321990015",
     "patientName": "นายปราโmoทย์",
     "serviceDate": "2026-03-21",  ✅ ← PRESENT IN API
     "dialysisFee": 2050

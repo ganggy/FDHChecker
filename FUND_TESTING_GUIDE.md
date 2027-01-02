@@ -88,7 +88,7 @@
 ### 21. **🆕 Clopidogrel** ✅ **VERIFIED**
 - **Expected**: Drug name LIKE "Clopidogrel" OR ADP 3799977101
 - **Test**: Select "รายชื่อผู้ใช้ยา Clopidogrel"
-- **Status**: ✅ **WORKING** - Found 1 record (HN 000035073, ฿240)
+- **Status**: ✅ **WORKING** - Found 1 record (HN 099990017, ฿240)
 
 ---
 

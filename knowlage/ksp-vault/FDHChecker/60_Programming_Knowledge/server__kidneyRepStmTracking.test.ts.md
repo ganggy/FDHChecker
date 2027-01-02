@@ -66,8 +66,8 @@ test('does not treat REP placeholder and success values as errors', () => {
 
 test('matches a CHI HN without leading zeroes to the HOSxP HN', () => {
   const result = attachKidneyRepStmTracking(
-    [{ vn: 'V500', hn: '000049831', serviceDate: '2025-09-25' }],
-    [{ id: 8, hn: '49831____', service_date: '2025-09-25', tran_id: 'CHIHD:839534466', compensated: 4590 }],
+    [{ vn: 'V500', hn: '099990018', serviceDate: '2025-09-25' }],
+    [{ id: 8, hn: '99990018____', service_date: '2025-09-25', tran_id: 'CHIHD:839534466', compensated: 4590 }],
     [],
   );
   assert.equal(result.data[0].repFound, true);

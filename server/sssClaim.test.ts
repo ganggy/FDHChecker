@@ -58,23 +58,23 @@ test('SSS claimDocument calculates MD5 checksum using windows-874 (cp874) bytes 
 
 test('cleanSssInvoiceNo sanitizes quotes, multiple debt IDs and falls back to VN', () => {
   // Empty or quote strings should fall back to VN
-  assert.equal(cleanSssInvoiceNo('""', '691109000172'), '691109000172');
-  assert.equal(cleanSssInvoiceNo("''", '691109000172'), '691109000172');
-  assert.equal(cleanSssInvoiceNo('   ', '691109000172'), '691109000172');
-  assert.equal(cleanSssInvoiceNo(null, '691109000172'), '691109000172');
-  assert.equal(cleanSssInvoiceNo(undefined, '691109000172'), '691109000172');
+  assert.equal(cleanSssInvoiceNo('""', '691109990041'), '691109990041');
+  assert.equal(cleanSssInvoiceNo("''", '691109990041'), '691109990041');
+  assert.equal(cleanSssInvoiceNo('   ', '691109990041'), '691109990041');
+  assert.equal(cleanSssInvoiceNo(null, '691109990041'), '691109990041');
+  assert.equal(cleanSssInvoiceNo(undefined, '691109990041'), '691109990041');
 
   // Single clean debt ID
-  assert.equal(cleanSssInvoiceNo('442526', '691109000172'), '442526');
+  assert.equal(cleanSssInvoiceNo('442526', '691109990041'), '442526');
 
   // Quoted receipt string
-  assert.equal(cleanSssInvoiceNo("'1005:12'", '691109000172'), '1005:12');
+  assert.equal(cleanSssInvoiceNo("'1005:12'", '691109990041'), '1005:12');
 
   // Multiple debt IDs should take the first one without quotes
-  assert.equal(cleanSssInvoiceNo('214432,214434', '691109000172'), '214432');
+  assert.equal(cleanSssInvoiceNo('214432,214434', '691109990041'), '214432');
 
   // Receipt with amount suffix should strip hash and amount
-  assert.equal(cleanSssInvoiceNo('148:0649#1,030.00', '691109000172'), '148:0649');
+  assert.equal(cleanSssInvoiceNo('148:0649#1,030.00', '691109990041'), '148:0649');
 });
 
 test('explainSssCheckCode translates SOCDBIL codes and claimDocument supports TFlag E', () => {

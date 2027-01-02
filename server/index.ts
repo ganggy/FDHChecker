@@ -1,6 +1,7 @@
 import { canAccessApiPage } from './apiPagePermissions.js';
 import { getAuthenRightGroup, parseAuthenRightGroups, type AuthenRightGroup } from './nhsoAuthenHelpers.js';
-import { clearHospitalProfileCache, parseTbReportSettings } from './hospitalNetwork.js';
+import { clearHospitalProfileCache, getHospitalProfile, parseTbReportSettings } from './hospitalNetwork.js';
+import { getSiteCodes, parseSiteCodes, SiteSetupRequiredError } from './siteCodes.js';
 import { hospitalProfileRouter, publicSiteRouter } from './routes/hospitalProfileRoutes.js';
 import { RECEIVABLE_RIGHT_MAPPINGS, RECEIVABLE_MAPPING_SETTING_KEY, validateReceivableMappings, applyReceivableMappings, upgradeLegacySubAccountMappings } from './receivableMapping.js';
 import { readHospitalIdentity, parseSiteWalkinSettings, parseVillageScope } from './siteProfile.js';
@@ -129,6 +130,9 @@ import {
   getAuthenSyncLogs,
   getVisitRightsByVn,
   ensureNhsoClosePrivilegeTable,
+  ensureHospitalSharedTables,
+  MOPHCLAIM_SEND_TABLE_SQL,
+  PALLIATIVE_ITEM_DELETE_AUDIT_SQL,
   getNhsoClosePrivilegeCandidates,
   getNhsoClosePrivilegeHistory,
   testNhsoClosePrivilegeToken,
@@ -1041,6 +1045,7 @@ const validateSiteSettings = (value: unknown) => {
     if (value.uc_walkin_pttypes !== undefined || value.uc_walkin_icode !== undefined) parseSiteWalkinSettings(value);
     if (value.pcu_village_ids !== undefined && (!Array.isArray(value.pcu_village_ids) || value.pcu_village_ids.length)) parseVillageScope(value.pcu_village_ids);
     parseTbReportSettings(value.tb_report);
+    parseSiteCodes(value.site_codes);
   } catch (error) { return error instanceof Error ? error.message : 'การตั้งค่าโรงพยาบาลไม่ถูกต้อง'; }
   return null;
 };
@@ -1441,6 +1446,8 @@ app.get('/api/system/hospital-readiness', async (req: AuthenticatedRequest, res)
     );
 
     const report = await inspectHospitalReadiness(connection, {
+      siteCodes: await getSiteCodes().catch(() => undefined),
+      receivableMappingCount: RECEIVABLE_RIGHT_MAPPINGS.length,
       fdhApiConfigured,
       localAiAvailable: Boolean(aiHealth.configured),
       siteSettings: siteSettings || {},
@@ -2187,9 +2194,8 @@ app.get('/api/hosxp/checks', async (req, res) => {
       // ตรวจสอบการเชื่อมต่อฐานข้อมูล
       const dbStatus = await testDatabaseConnection();
 
-      if (dbStatus.isConnected && dbStatus.hasData) {
-        console.log('✅ Database connected with data - empty result likely due to date/fund filters');
-        // ถ้าฐานข้อมูลเชื่อมต่อได้แต่ไม่มีข้อมูลในช่วงที่กรอง ให้ return array ว่าง
+      if (dbStatus.isConnected) {
+        // ต่อฐานได้แต่ไม่มีข้อมูลในช่วงที่เลือก คืนรายการว่าง ไม่แจ้งว่าต่อฐานไม่ได้
         data = [];
       } else {
         console.error(`❌ Database connection failed: ${dbStatus.error || 'Unknown error'}`);
@@ -3803,9 +3809,7 @@ app.post('/api/fdh/v3/preview', async (req, res) => {
   try {
     const prepared = await prepareFdhExport(req.body || {});
     const config = await getResolvedFdhApiConfig();
-    const hospitalName = String((businessRules as Record<string, unknown>)?.site_settings && typeof (businessRules as Record<string, unknown>).site_settings === 'object'
-      ? ((businessRules as Record<string, unknown>).site_settings as Record<string, unknown>).hospital_name || 'โรงพยาบาล'
-      : 'โรงพยาบาล');
+    const hospitalName = (await getHospitalProfile()).hospital.name || 'โรงพยาบาล';
     const payload = buildFdsV3PayloadFrom16Files(prepared.data, config, hospitalName);
     const validation = validateFdsV3Payload(payload);
     res.json({
@@ -3824,9 +3828,7 @@ app.post('/api/fdh/v3/export-json', async (req, res) => {
   try {
     const prepared = await prepareFdhExport(req.body || {});
     const config = await getResolvedFdhApiConfig();
-    const hospitalName = String((businessRules as Record<string, unknown>)?.site_settings && typeof (businessRules as Record<string, unknown>).site_settings === 'object'
-      ? ((businessRules as Record<string, unknown>).site_settings as Record<string, unknown>).hospital_name || 'โรงพยาบาล'
-      : 'โรงพยาบาล');
+    const hospitalName = (await getHospitalProfile()).hospital.name || 'โรงพยาบาล';
     const payload = buildFdsV3PayloadFrom16Files(prepared.data, config, hospitalName);
     const jsonContent = JSON.stringify(payload, null, 2);
     const filename = `FDS_v3_${payload.hcode}_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
@@ -4589,6 +4591,7 @@ app.get('/api/hosxp/kidney-monitor', async (req, res) => {
       }
     });
   } catch (error) {
+    if (error instanceof SiteSetupRequiredError) return res.status(409).json({ success: false, error: error.message });
     console.error('Error fetching kidney monitor data:', error);
     res.status(500).json({ success: false, error: 'Internal Server Error' });
   }
@@ -4723,7 +4726,8 @@ app.post('/api/config/receivable-mappings', async (req, res) => {
 
 app.get('/api/config/business-rules/backend', async (req, res) => {
   try {
-    const configPath = path.join(__dirname, 'config', 'business_rules.json');
+    // ใช้ตำแหน่งจากรากโครงการ เพราะไฟล์ที่ build แล้วอยู่คนละโฟลเดอร์กับซอร์ส
+    const configPath = path.resolve(process.cwd(), 'server', 'config', 'business_rules.json');
     const data = await readConfigWithFallback(configPath);
     res.json(data);
   } catch (error) {
@@ -4744,12 +4748,13 @@ ensureRepstmTables()
     console.error('❌ REP/STM/INV table setup failed:', error);
   });
 
-ensureNhsoClosePrivilegeTable()
-  .then(() => {
-    console.log('✅ NHSO close privilege table ready in HOSxP');
+ensureHospitalSharedTables(PALLIATIVE_ITEM_DELETE_AUDIT_SQL)
+  .then((failed) => {
+    if (failed.length) console.error(`❌ สร้างตารางในฐาน HOSxP ไม่ได้: ${failed.join(', ')} ให้ผู้ดูแลฐานข้อมูลให้สิทธิ์ตาม deploy/sql/hosxp-grants.sql`);
+    else console.log('✅ HOSxP shared tables ready');
   })
   .catch((error) => {
-    console.error('❌ NHSO close privilege table setup failed:', error);
+    console.error('❌ HOSxP shared table setup failed:', error);
   });
 
 app.post('/api/fdh/import-status', async (req, res) => {
@@ -5663,7 +5668,7 @@ app.get('/api/uc-outside-cup/walkin-clinical-audit', async (req, res) => {
     return res.json({ success: true, data });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'ตรวจสอบเวชระเบียน WALKIN ไม่สำเร็จ';
-    return res.status(/วันที่|ปีงบประมาณ/.test(message) ? 400 : 500).json({ success: false, error: message });
+    return res.status(/วันที่|ปีงบประมาณ|กรุณาตั้งค่า/.test(message) ? 400 : 500).json({ success: false, error: message });
   }
 });
 
@@ -6037,17 +6042,7 @@ app.post('/api/moph-claim/dmht/check', async (req, res) => {
     const jobs: MophRowJob[] = [];
     let results: Record<string, unknown>[] = [];
     try {
-      await connection.query(`CREATE TABLE IF NOT EXISTS mophclaim_send (
-        vn VARCHAR(25) NOT NULL,
-        type VARCHAR(10) NOT NULL,
-        senddate DATE NULL,
-        flag CHAR(1) NULL,
-        transaction_uid VARCHAR(100) NULL,
-        note VARCHAR(200) NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        PRIMARY KEY (vn, type)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+      await connection.query(MOPHCLAIM_SEND_TABLE_SQL);
 
       for (const row of rows) {
         const type = normalizeMophRowType(row);
@@ -6091,17 +6086,7 @@ app.post('/api/moph-claim/dmht/send', async (req, res) => {
     const jobs: MophRowJob[] = [];
     let results: Record<string, unknown>[] = [];
     try {
-      await connection.query(`CREATE TABLE IF NOT EXISTS mophclaim_send (
-        vn VARCHAR(25) NOT NULL,
-        type VARCHAR(10) NOT NULL,
-        senddate DATE NULL,
-        flag CHAR(1) NULL,
-        transaction_uid VARCHAR(100) NULL,
-        note VARCHAR(200) NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        PRIMARY KEY (vn, type)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+      await connection.query(MOPHCLAIM_SEND_TABLE_SQL);
 
       for (const row of rows) {
         const type = normalizeMophRowType(row);
@@ -6198,17 +6183,7 @@ app.post('/api/moph-claim/vaccine/check', async (req, res) => {
     const jobs: MophRowJob[] = [];
     let results: Record<string, unknown>[] = [];
     try {
-      await connection.query(`CREATE TABLE IF NOT EXISTS mophclaim_send (
-        vn VARCHAR(25) NOT NULL,
-        type VARCHAR(10) NOT NULL,
-        senddate DATE NULL,
-        flag CHAR(1) NULL,
-        transaction_uid VARCHAR(100) NULL,
-        note VARCHAR(200) NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        PRIMARY KEY (vn, type)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+      await connection.query(MOPHCLAIM_SEND_TABLE_SQL);
 
       for (const row of rows) {
         const endpointType = normalizeMophVaccineType(row);
@@ -6256,17 +6231,7 @@ app.post('/api/moph-claim/vaccine/send', async (req, res) => {
     const jobs: MophRowJob[] = [];
     let results: Record<string, unknown>[] = [];
     try {
-      await connection.query(`CREATE TABLE IF NOT EXISTS mophclaim_send (
-        vn VARCHAR(25) NOT NULL,
-        type VARCHAR(10) NOT NULL,
-        senddate DATE NULL,
-        flag CHAR(1) NULL,
-        transaction_uid VARCHAR(100) NULL,
-        note VARCHAR(200) NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        PRIMARY KEY (vn, type)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+      await connection.query(MOPHCLAIM_SEND_TABLE_SQL);
 
       for (const row of rows) {
         const endpointType = normalizeMophVaccineType(row);
@@ -10140,7 +10105,11 @@ const savedReceivableMappings = await getAppSetting(RECEIVABLE_MAPPING_SETTING_K
   console.error('Cannot load site accounting mappings; settlement disabled until settings are restored');
   return null;
 });
-if (savedReceivableMappings !== null) {
+if (savedReceivableMappings === null) {
+  // ผังเริ่มต้นเป็นรหัสสิทธิ์ของโรงพยาบาลแรก โรงพยาบาลอื่นต้องเริ่มจากว่างแล้วตั้งเอง ไม่ลงบัญชีผิดโดยไม่รู้ตัว
+  const { hospital } = await getHospitalProfile();
+  if (hospital.code && hospital.code !== '11101') applyReceivableMappings([]);
+} else {
   const validatedMappings = validateReceivableMappings(savedReceivableMappings);
   const upgraded = upgradeLegacySubAccountMappings(validatedMappings);
   if (upgraded.changed) {

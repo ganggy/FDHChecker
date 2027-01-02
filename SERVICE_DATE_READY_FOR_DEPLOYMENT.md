@@ -55,7 +55,7 @@ Add the missing "วันที่รับบริการ" (Service Date) c
 ### Live API Test
 ```json
 {
-  "hn": "000023075",
+  "hn": "099990015",
   "patientName": "นายประหยัด สายกมล",
   "serviceDate": "2026-03-21",  ✅ Present
   "dialysisFee": 1500,

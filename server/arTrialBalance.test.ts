@@ -187,7 +187,7 @@ test('parseOpeningControlImportRows and parseOpeningSubledgerImportRows map Thai
     {
       'รหัสบัญชี': '1102050101.202',
       'ประเภท': 'IPD',
-      'AN': '690000111',
+      'AN': '699900034',
       'HN': '000000001',
       'ชื่อผู้ป่วย': 'ผู้ป่วย ทดสอบ',
       'วันที่รับบริการ': '25/08/2569',

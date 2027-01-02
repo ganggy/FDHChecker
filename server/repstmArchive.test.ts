@@ -145,7 +145,7 @@ test('reads SSS IPD SIGN STM from XML archive', () => {
     </stmdat>
     <Bills>
       <Bill>
-        <hcode>11101</hcode><hmain>10710</hmain><hn>97898</hn><an>690000497</an>
+        <hcode>11101</hcode><hmain>10710</hmain><hn>97898</hn><an>699900036</an>
         <pid>9999900000027</pid><name>ทดสอบข สมมติข</name>
         <dateadm>2026-02-22</dateadm><datedsc>2026-02-25</datedsc>
         <drg>6660</drg><rw>0.5353</rw><adjrw>0.5353</adjrw><Reimb>4480.75</Reimb>
@@ -161,7 +161,7 @@ test('reads SSS IPD SIGN STM from XML archive', () => {
   assert.equal(d.importerId, 'sss-ipd-statement');
   assert.equal(d.detectedType, 'STM');
   assert.equal(d.rows.length, 1);
-  assert.equal(d.rows[0].an, '690000497');
+  assert.equal(d.rows[0].an, '699900036');
   assert.equal(d.rows[0].hn, '97898');
   assert.equal(d.rows[0].paid_amount, '4480.75');
   assert.equal(d.rows[0].maininscl, 'SSS');
@@ -173,8 +173,8 @@ test('reads SSS OPD BIL REP from .BIL archive', () => {
 เลขที่ตอบรับ = 9130001
 งวดส่งของ ร.พ. = 1237_01_20260930-102936
 รูปแบบรายการ *| Stat, Station, Line No, Hcode, Hmain, AuthCode, DTTran, InvNo, Pid, BP, Amount, Claimamt | CheckCode
-*| A 01, 1, 11101, 10710, , 28/09/2569 08:00, 690928080044, 9999900000051, S, 2330.00, 2330.00 |
-*| C 01, 2, 11101, 10710, , 28/09/2569 08:59, 690928000138, 9999900000019, S, 220.00, 0.00 | 101,
+*| A 01, 1, 11101, 10710, , 28/09/2569 08:00, 690928990028, 9999900000051, S, 2330.00, 2330.00 |
+*| C 01, 2, 11101, 10710, , 28/09/2569 08:59, 690928990027, 9999900000019, S, 220.00, 0.00 | 101,
 `;
   const zip = new AdmZip();
   zip.addFile('11101_SOCDBIL_9130001.BIL', iconv.encode(bil, 'tis620'));
@@ -185,7 +185,7 @@ test('reads SSS OPD BIL REP from .BIL archive', () => {
   assert.equal(d.importerId, 'sss-opd-bil-rep');
   assert.equal(d.detectedType, 'REP');
   assert.equal(d.rows.length, 2);
-  assert.equal(d.rows[0].vn, '690928080044');
+  assert.equal(d.rows[0].vn, '690928990028');
   assert.equal(d.rows[0].verifycode, 'A');
   assert.equal(d.rows[0].paid_amount, '2330.00');
   assert.equal(d.rows[1].verifycode, 'C');
@@ -196,7 +196,7 @@ test('reads SSS IPD SIGNREP from .REP archive', () => {
   const sup = `รายละเอียดเพิ่มเติมการตอบรับ ข้อมูลเบิกค่ารักษา ระบบ AIPN
 อ้างอิงเอกสารตอบรับข้อมูลผู้ป่วยใน ประกันสังคม  เลขตอบรับที่      =  10242
 *| AN , HN , Name (PID),  chkstat ([checkcode])---
-*|690002359     ,990000003,     ทดสอบค สมมติค  (9999900000035 ) , C (251,)
+*|699900038     ,990000003,     ทดสอบค สมมติค  (9999900000035 ) , C (251,)
 251: วันเวลา เริ่ม(in) และ/หรือ สิ้นสุด(out) ของหัตถการอยู่นอกช่วงการอยู่รพ.
 `;
   const zip = new AdmZip();
@@ -208,7 +208,7 @@ test('reads SSS IPD SIGNREP from .REP archive', () => {
   assert.equal(d.importerId, 'sss-ipd-rep');
   assert.equal(d.detectedType, 'REP');
   assert.equal(d.rows.length, 1);
-  assert.equal(d.rows[0].an, '690002359');
+  assert.equal(d.rows[0].an, '699900038');
   assert.equal(d.rows[0].hn, '990000003');
   assert.equal(d.rows[0].verifycode, 'C');
   assert.equal(d.rows[0].errorcode, '251');
@@ -224,12 +224,12 @@ test('reads COCD/CSOP BIL REP from .BIL archive and maps fields accurately', () 
 เลขที่ตอบรับ\t\t= 8968001\t
 
 ==  คณะกรรมการการเลือกตั้ง  ==
-*| C 01  , 1,           , 08/04/2569 08:15:44, 690408000125____, ________________, 000098420, __________,              600.00 | T73,
+*| C 01  , 1,           , 08/04/2569 08:15:44, 690408990022____, ________________, 099990028, __________,              600.00 | T73,
 
 T73 : หมวดค่าบริการทางการพยาบาลสูงผิดปกติ
 
 ==  สำนักงานกองทุนฟื้นฟูและพัฒนาเกษตรกร  ==
-*| A 01  , 1,           , 16/11/2568 07:23:23, 681116072323____, ________________, 000081710, __________,              100.00 |
+*| A 01  , 1,           , 16/11/2568 07:23:23, 681116990004____, ________________, 099990023, __________,              100.00 |
 `;
   const zip = new AdmZip();
   zip.addFile('11101_COCDBIL_8968001.BIL', iconv.encode(cocdText, 'tis620'));
@@ -240,8 +240,8 @@ T73 : หมวดค่าบริการทางการพยาบา�
   assert.equal(d.importerId, 'cocd-opd-bil-rep');
   assert.equal(d.detectedType, 'REP');
   assert.equal(d.rows.length, 2);
-  assert.equal(d.rows[0].vn, '690408000125');
-  assert.equal(d.rows[0].hn, '000098420');
+  assert.equal(d.rows[0].vn, '690408990022');
+  assert.equal(d.rows[0].hn, '099990028');
   assert.equal(d.rows[0].maininscl, 'OFC');
   assert.equal(d.rows[0].department, 'OP');
   assert.equal(d.rows[0].verifycode, 'C');
@@ -249,8 +249,8 @@ T73 : หมวดค่าบริการทางการพยาบา�
   assert.equal(d.rows[0]['รายละเอียดข้อผิดพลาด'], 'หมวดค่าบริการทางการพยาบาลสูงผิดปกติ');
   assert.equal(d.rows[0].paid_amount, '0.00');
 
-  assert.equal(d.rows[1].vn, '681116072323');
-  assert.equal(d.rows[1].hn, '000081710');
+  assert.equal(d.rows[1].vn, '681116990004');
+  assert.equal(d.rows[1].hn, '099990023');
   assert.equal(d.rows[1].maininscl, 'OFC');
   assert.equal(d.rows[1].verifycode, 'A');
   assert.equal(d.rows[1].paid_amount, '100.00');

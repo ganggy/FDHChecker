@@ -2,6 +2,9 @@ import type { HospitalConnection } from './hospitalDatabase.js';
 import { activeHospitalDatabaseConfig } from './hospitalDatabase.js';
 import { readHospitalSchema } from './hospitalSchema.js';
 import { readHospitalIdentity } from './siteProfile.js';
+import { SITE_CODE_KEYS, type SiteCodes } from './siteCodes.js';
+
+const HOSXP_SHARED_TABLES = ['nhso_confirm_privilege', 'fdh_claim_status', 'mophclaim_send', 'z_fdh_palliative_item_delete_audit'];
 
 export interface TableCheckItem {
   table: string;
@@ -79,6 +82,8 @@ export async function inspectHospitalReadiness(
     fdhApiConfigured?: boolean;
     localAiAvailable?: boolean;
     siteSettings?: Record<string, unknown>;
+    siteCodes?: SiteCodes;
+    receivableMappingCount?: number;
   }
 ): Promise<HospitalReadinessReport> {
   const timestamp = new Date().toISOString();
@@ -93,7 +98,7 @@ export async function inspectHospitalReadiness(
 
   // 2. Schema Checks
   const tablesToCheck = CORE_TABLES.map(t => t.table);
-  tablesToCheck.push('authenhos', 'nhso_authen', 'visit_pttype', 'sys_var', 'eclaimdb');
+  tablesToCheck.push(...HOSXP_SHARED_TABLES, 'authenhos', 'nhso_authen', 'visit_pttype', 'sys_var', 'eclaimdb');
   const hasSchema = await readHospitalSchema(connection, tablesToCheck);
 
   const schemaChecks: TableCheckItem[] = [];
@@ -332,6 +337,43 @@ export async function inspectHospitalReadiness(
     actionTab: 'hospital',
   });
 
+  // 5.55 ตารางของโปรแกรมที่ต้องอยู่ในฐาน HOSxP และรหัสประจำโรงพยาบาล
+  if (activeHospitalDatabaseConfig.type !== 'postgresql') {
+    const missingShared = HOSXP_SHARED_TABLES.filter((table) => !hasSchema(table));
+    capabilities.push({
+      id: 'hosxp_shared_tables',
+      name: 'ตารางของ FDH Checker ในฐาน HOSxP',
+      status: missingShared.length ? 'needs_config' : 'ready',
+      statusLabel: missingShared.length ? 'ยังสร้างไม่ครบ' : 'พร้อมใช้งาน',
+      details: missingShared.length
+        ? `ขาด ${missingShared.join(', ')} ให้ผู้ดูแลฐานข้อมูลให้สิทธิ์ตาม deploy/sql/hosxp-grants.sql แล้วเปิดโปรแกรมใหม่`
+        : 'รายการตรวจ OPD กองทุน และปิดสิทธิอ่านตารางเหล่านี้ได้ครบ',
+    });
+  }
+  const unsetCodes = extraConfig?.siteCodes
+    ? SITE_CODE_KEYS.filter((key) => !extraConfig.siteCodes![key].length).length
+    : 0;
+  if (extraConfig?.siteCodes) {
+    capabilities.push({
+      id: 'site_codes',
+      name: 'รหัสสิทธิ์และห้องตรวจของโรงพยาบาล',
+      status: unsetCodes ? 'needs_config' : 'ready',
+      statusLabel: unsetCodes ? `ยังไม่ตั้ง ${unsetCodes} ช่อง` : 'พร้อมใช้งาน',
+      details: 'ใช้กับ 16 แฟ้ม ปิดสิทธิ ประกันสังคม ไตเทียม และแดชบอร์ดผู้บริหาร ช่องที่โรงพยาบาลไม่มีบริการเว้นว่างได้',
+      actionTab: 'hospital',
+    });
+  }
+  if (extraConfig?.receivableMappingCount === 0) {
+    capabilities.push({
+      id: 'receivable_mapping',
+      name: 'ผังบัญชีลูกหนี้ตามสิทธิ์',
+      status: 'needs_config',
+      statusLabel: 'ยังไม่ได้ตั้ง',
+      details: 'ต้องตั้งรหัสบัญชีลูกหนี้และรายได้ของแต่ละสิทธิ์ก่อนใช้งานลูกหนี้ ให้ฝ่ายบัญชียืนยัน',
+      actionTab: 'hospital',
+    });
+  }
+
   // 5.6 Local AI Assistant
   const aiReady = Boolean(extraConfig?.localAiAvailable);
   capabilities.push({
@@ -371,6 +413,12 @@ export async function inspectHospitalReadiness(
   }
   if (!fdhApiReady) {
     recommendations.push('ตั้งค่าเชื่อมต่อ FDH API (Username/Password จาก MOPH Account Center) เพื่อยิงเคลมอัตโนมัติ');
+  }
+  if (unsetCodes) {
+    recommendations.push('ตั้งรหัสสิทธิ์และห้องตรวจของโรงพยาบาลในหน้า ตั้งค่าระบบ -> ขอบเขตหน่วยบริการ');
+  }
+  if (extraConfig?.receivableMappingCount === 0) {
+    recommendations.push('ตั้งผังบัญชีลูกหนี้ตามสิทธิ์ก่อนเริ่มใช้งานลูกหนี้');
   }
   if (!hasWalkinConfig) {
     recommendations.push('เลือกสิทธิ UC Walk-in และรหัสรายการบริการในหน้า ตั้งค่าระบบ -> ขอบเขตหน่วยบริการ');

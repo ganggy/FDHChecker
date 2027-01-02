@@ -38,7 +38,7 @@ export const getReceiptItems = async (vn: string)
 
 ## 📊 ข้อมูลจริงที่แสดงผล
 
-### ตัวอย่าง VN: 690315190035
+### ตัวอย่าง VN: 690315990013
 ```json
 {
   "success": true,
@@ -60,7 +60,7 @@ export const getReceiptItems = async (vn: string)
 }
 ```
 
-### ตัวอย่าง VN: 690315152704
+### ตัวอย่าง VN: 690315990011
 - **รายการ**: 5 รายการ
 - **ยอดรวม**: 214 บาท
 - **ยาที่ได้**: Paracetamol, Ciprofloxacin
@@ -155,7 +155,7 @@ Backend:  http://localhost:3001
 ### 2. ทดสอบ API โดยตรง
 ```bash
 # Windows PowerShell
-Invoke-WebRequest -Uri "http://localhost:3001/api/hosxp/receipt/690315190035" -Method GET
+Invoke-WebRequest -Uri "http://localhost:3001/api/hosxp/receipt/690315990013" -Method GET
 
 # ผลลัพธ์: ข้อมูลใบเสร็จ 8 รายการ รวม 207.25 บาท
 ```
@@ -171,9 +171,9 @@ Invoke-WebRequest -Uri "http://localhost:3001/api/hosxp/receipt/690315190035" -M
 
 | VN | รายการ | ยอดเงิน | สถานะ |
 |---|---|---|---|
-| 690315190035 | 8 รายการ | 207.25 บาท | ✅ ทำงานได้ |
-| 690315152704 | 5 รายการ | 214.00 บาท | ✅ ทำงานได้ |
-| 690315155343 | ไม่มีการทดสอบ | - | 🔄 รอทดสอบ |
+| 690315990013 | 8 รายการ | 207.25 บาท | ✅ ทำงานได้ |
+| 690315990011 | 5 รายการ | 214.00 บาท | ✅ ทำงานได้ |
+| 690315990012 | ไม่มีการทดสอบ | - | 🔄 รอทดสอบ |
 
 ---
 

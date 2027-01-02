@@ -160,7 +160,7 @@ Step 10: UI renders Fund Analysis cards:
 ```json
 {
   "id": "690326080002",
-  "hn": "000013485",
+  "hn": "099990012",
   "vn": "690326080002",
   "patientName": "นางนวลจันทร์ แก้วมะ",
   "fund": "บัตรประกันสุขภาพ (ร่วมจ่าย30 บาท)",
@@ -174,7 +174,7 @@ Step 10: UI renders Fund Analysis cards:
 
 ### Verification:
 
-✅ **hn**: `000013485` → Found in patient table
+✅ **hn**: `099990012` → Found in patient table
 ✅ **patientName**: From patient.pname + patient.fname + patient.lname
 ✅ **fund**: From pttype.name (บัตรประกันสุขภาพ)
 ✅ **serviceDate**: From ovst.vstdate
@@ -301,7 +301,7 @@ checkEligibility(record, fundName) {
 
 **UCS Record (Eligible)**:
 ```
-✓ HN: 000013485
+✓ HN: 099990012
 ✓ Name: นางนวลจันทร์ แก้วมะ
 ✓ Service: ผู้ป่วยนอก
 ✓ Price: 200฿ (in range 0-999999)

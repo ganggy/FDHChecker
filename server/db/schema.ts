@@ -59,6 +59,41 @@ export const FDH_CLAIM_STATUS_TABLE_SQL = `
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 `;
 
+/** โครงเดียวกับตารางที่ HOSxP รุ่นใหม่มีมาให้ ใช้เฉพาะโรงพยาบาลที่ฐาน HOSxP ยังไม่มีตารางนี้ */
+export const HOSXP_FDH_CLAIM_STATUS_TABLE_SQL = `
+  CREATE TABLE IF NOT EXISTS fdh_claim_status (
+    fdh_claim_status_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    vn VARCHAR(13) NULL,
+    hn VARCHAR(9) NULL,
+    fdh_claim_status_datetime DATETIME NULL,
+    fdh_claim_status_response TEXT NULL,
+    fdh_claim_status_message VARCHAR(100) NULL,
+    error_code VARCHAR(128) NULL,
+    staff_entry VARCHAR(50) NULL,
+    last_update DATETIME NULL,
+    transaction_uid VARCHAR(100) NULL,
+    hcode VARCHAR(32) NULL,
+    environment VARCHAR(16) NULL,
+    fdh_reservation_req_message TEXT NULL,
+    fdh_reservation_status CHAR(1) NULL,
+    fdh_reservation_datetime DATETIME NULL,
+    fdh_reservation_resp_message TEXT NULL,
+    fdh_cancel_status CHAR(1) NULL,
+    fdh_cancel_datetime DATETIME NULL,
+    fdh_cancel_staff VARCHAR(100) NULL,
+    fdh_act_amt DOUBLE(12,2) NULL,
+    fdh_settle_at VARCHAR(255) NULL,
+    raw_payload LONGTEXT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    fdh_stm_period VARCHAR(255) NULL,
+    UNIQUE KEY vn (vn),
+    UNIQUE KEY uk_transaction_uid (transaction_uid),
+    KEY idx_vn (vn),
+    KEY idx_reservation_status (fdh_reservation_status),
+    KEY idx_updated_at (updated_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=tis620
+`;
+
 export const AUTHEN_SYNC_LOG_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS authen_sync_log (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -905,6 +940,7 @@ export const AR_SUBLEDGER_ITEM_TABLE_SQL = `
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 `;
 
+/** อยู่ในฐาน HOSxP ใช้ชุดอักษรเดียวกับตารางของ HOSxP เพื่อให้เทียบรหัสกับตารางอื่นได้ */
 export const MOPHCLAIM_SEND_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS mophclaim_send (
     vn VARCHAR(25) NOT NULL,
@@ -918,7 +954,7 @@ export const MOPHCLAIM_SEND_TABLE_SQL = `
     PRIMARY KEY (vn, type),
     INDEX idx_flag (flag),
     INDEX idx_senddate (senddate)
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  ) ENGINE=InnoDB DEFAULT CHARSET=tis620
 `;
 
 export const SMT_BUDGET_TRANSFER_TABLE_SQL = `
@@ -1189,6 +1225,30 @@ export const ensureFdhClaimStatusTable = async () => {
   } finally {
     connection.release();
   }
+};
+
+/**
+ * ตารางที่หลายหน้าอ่านร่วมกันในฐาน HOSxP ต้องมีตั้งแต่เปิดโปรแกรม
+ * ไม่เช่นนั้นโรงพยาบาลใหม่จะเปิดรายการตรวจ OPD และหน้ากองทุนไม่ได้ คำสั่งไม่แก้ตารางที่มีอยู่แล้ว
+ * คืนรายชื่อตารางที่สร้างไม่ได้
+ */
+export const ensureHospitalSharedTables = async (palliativeAuditSql: string): Promise<string[]> => {
+  if (activeHospitalDatabaseConfig.type === 'postgresql') return [];
+  const failed: string[] = [];
+  const connection = await getUTFConnection();
+  try {
+    for (const [name, sql] of [
+      ['nhso_confirm_privilege', NHSO_CONFIRM_PRIVILEGE_TABLE_SQL],
+      ['fdh_claim_status', HOSXP_FDH_CLAIM_STATUS_TABLE_SQL],
+      ['mophclaim_send', MOPHCLAIM_SEND_TABLE_SQL],
+      ['z_fdh_palliative_item_delete_audit', palliativeAuditSql],
+    ]) {
+      try { await connection.query(sql); } catch { failed.push(name); }
+    }
+  } finally {
+    connection.release();
+  }
+  return failed;
 };
 
 export const ensureNhsoClosePrivilegeTable = async () => {

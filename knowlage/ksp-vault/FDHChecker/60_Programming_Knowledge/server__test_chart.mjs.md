@@ -19,7 +19,7 @@ import 'dotenv/config';
 async function test() {
     const conn = await mysql.createConnection({ host: process.env.HOSXP_HOST, user: process.env.HOSXP_USER, password: process.env.HOSXP_PASSWORD, database: process.env.HOSXP_DB });
     try {
-        const an = '690000709';
+        const an = '699900037';
 
         const [diags] = await conn.query(`
         SELECT i.diagtype, i.icd10, d.name as codeName

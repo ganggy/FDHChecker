@@ -345,7 +345,7 @@ test('Dental Audit: dental visit with K05.1 and Z01.2 but no procedures flags C-
 });
 test('Dental Audit: standard oral examination (2330010) on male patient does NOT trigger C-808-ANC-PROC-MIXED', () => {
   const result = evaluateWalkinVisitAudit({
-    vn: '690923000159',
+    vn: '690923990026',
     hn: '000005492',
     sex: '1', // Male (e.g. นายก้อน)
     service_date: '2026-09-23',
@@ -363,7 +363,7 @@ test('Dental Audit: standard oral examination (2330010) on male patient does NOT
 
 test('Dental Audit: dental visit with procedures but no diagnosis flags C-MISSING-PDX and C-800-NO-DENTAL-DX with ADD_DENTAL_PDX', () => {
   const result = evaluateWalkinVisitAudit({
-    vn: '690923000159',
+    vn: '690923990026',
     hn: '000005492',
     sex: '1',
     service_date: '2026-09-23',

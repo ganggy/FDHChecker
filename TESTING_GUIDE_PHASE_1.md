@@ -75,7 +75,7 @@ Once Frontend shows "ready in X ms", open your browser:
 
 **Steps:**
 1. Navigate to OPD section or prescription page
-2. Look for patient with no drugs (VN: 690323000158)
+2. Look for patient with no drugs (VN: 690323990017)
 3. Should show: "ไม่มีข้อมูลยา" (No drug data)
 4. Should NOT show: Fake/mock data
 
@@ -204,7 +204,7 @@ Once Frontend shows "ready in X ms", open your browser:
 curl http://localhost:3001/api/hosxp/prescriptions/690323000001
 
 # Test with VN that HAS NO drugs
-curl http://localhost:3001/api/hosxp/prescriptions/690323000158
+curl http://localhost:3001/api/hosxp/prescriptions/690323990017
 ```
 
 **Expected Response:**
@@ -224,7 +224,7 @@ curl http://localhost:3001/api/hosxp/prescriptions/690323000158
 curl http://localhost:3001/api/fdh/export-zip \
   -X POST \
   -H "Content-Type: application/json" \
-  -d '{"vns": ["690323000001", "690323000158"]}'
+  -d '{"vns": ["690323000001", "690323990017"]}'
 ```
 
 **Expected:** ZIP file with 16 files

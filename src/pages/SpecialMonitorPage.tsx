@@ -228,8 +228,7 @@ export const SpecialMonitorPage: React.FC = () => {
                 }
                 setAllKidneyData(json.data);
             } else {
-                console.warn('❌ API returned no data');
-                setError('ไม่พบข้อมูลจากระบบ');
+                setError(json.error || 'ไม่พบข้อมูลจากระบบ');
                 setAllKidneyData([]);
             }
         } catch (err) {

@@ -25,8 +25,8 @@ GET http://localhost:3001/api/hosxp/kidney-monitor?startDate=2026-03-20&endDate=
 
 ```json
 {
-    "hn": "000049831",
-    "vn": "690321080012",
+    "hn": "099990018",
+    "vn": "690321990015",
     "patientName": "นายปราโมทย์ นนท์คำวงค์",
     "serviceDate": "2026-03-21",  ✅ ← HERE
     "dialysisFee": 2050,

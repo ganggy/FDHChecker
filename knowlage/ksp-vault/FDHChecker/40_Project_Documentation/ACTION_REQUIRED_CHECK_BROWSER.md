@@ -41,8 +41,8 @@ managed_by: "sync-ksp-vault"
 **API Verification (CONFIRMED WORKING)**:
 ```json
 {
-    "hn": "000049831",
-    "vn": "690321080012",
+    "hn": "099990018",
+    "vn": "690321990015",
     "patientName": "นายปราโmoทย์",
     "serviceDate": "2026-03-21",  ✅ ← PRESENT
     "dialysisFee": 2050,

@@ -139,12 +139,12 @@ test('parses FDH individual 16-file export accurately', () => {
 
   // Check fail rows
   assert.equal(failRows[0]['claim_status'], 'ไม่ผ่าน - เคยส่งแล้ว (รับข้อมูลรอประมวลผล)');
-  assert.equal(failRows[0]['HN'], '000095086');
-  assert.equal(failRows[0]['SEQ'], '690922000058');
+  assert.equal(failRows[0]['HN'], '099990026');
+  assert.equal(failRows[0]['SEQ'], '690922990025');
 
   assert.equal(failRows[1]['claim_status'], 'ไม่ผ่าน - เคยส่งแล้ว (ประมวลผลผ่าน)');
-  assert.equal(failRows[1]['HN'], '000070850');
-  assert.equal(failRows[1]['SEQ'], '690919103116');
+  assert.equal(failRows[1]['HN'], '099990021');
+  assert.equal(failRows[1]['SEQ'], '690919990024');
 });
 
 ````

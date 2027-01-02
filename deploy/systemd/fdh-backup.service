@@ -1,0 +1,16 @@
+[Unit]
+Description=FDHChecker database backup
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# แก้ User/Group ให้เป็นบัญชีที่รัน FDH Checker
+User=fdh
+Group=fdh
+WorkingDirectory=/opt/FDHChecker
+Environment=FDH_BACKUP_KEEP_DAYS=30
+ExecStart=/usr/bin/env bash /opt/FDHChecker/deploy/scripts/backup-databases.sh
+TimeoutStartSec=1h
+NoNewPrivileges=true
+PrivateTmp=true

@@ -7,6 +7,7 @@ import { readHospitalIdentity } from '../siteProfile.js';
 import { attachFundEligibility } from '../fundEligibility.js';
 import { readVisitItems, readVisitClinical } from '../visitDetails.js';
 import businessRules from '../config/business_rules.json';
+import { codeInSql, getSiteCodes, SiteSetupRequiredError } from '../siteCodes.js';
 import { evaluateFsRate, FS_PROJECT_ITEMS_2569, resolveFsAmount } from '../fsRateRules.js';
 import { findKidneyTrackingIssues, isDialysisMonitorVisit, isKidneyUnitServiceVisit, summarizeKidneyTrackingVisits } from '../kidneyMonitorRules.js';
 import { attachKidneyRepStmTracking } from '../kidneyRepStmTracking.js';
@@ -710,7 +711,7 @@ export const deleteNonQualifyingPalliativeDiagnoses = async (
   }
 };
 
-const PALLIATIVE_ITEM_DELETE_AUDIT_SQL = `
+export const PALLIATIVE_ITEM_DELETE_AUDIT_SQL = `
   CREATE TABLE IF NOT EXISTS z_fdh_palliative_item_delete_audit (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     vn VARCHAR(20) NOT NULL,
@@ -3130,6 +3131,8 @@ export const getRevenueOpportunitySourceRows = async (startDate: string, endDate
 };
 
 export const getKidneyMonitorDetailed = async (startDate: string, endDate: string) => {
+  const { dialysis_deps: dialysisDeps } = await getSiteCodes();
+  if (!dialysisDeps.length) throw new SiteSetupRequiredError('ยังไม่ได้ตั้งรหัสห้องไตเทียมของโรงพยาบาล กรุณาตั้งที่ ตั้งค่าระบบ › ขอบเขตบริการ');
   try {
     const connection = await getUTFConnection();
 
@@ -3173,15 +3176,15 @@ export const getKidneyMonitorDetailed = async (startDate: string, endDate: strin
       LEFT JOIN pttype ON ovst.pttype = pttype.pttype
       WHERE
         ovst.vstdate >= ? AND ovst.vstdate < DATE_ADD(?, INTERVAL 1 DAY)
-        AND ovst.main_dep = '060'
+        AND ${codeInSql('ovst.main_dep', dialysisDeps)}
       ORDER BY ovst.vstdate DESC
     `;    const [candidateVisits] = await connection.query(patientQuery, [startDate, endDate]);
-    const visits = (candidateVisits as any[]).filter(isKidneyUnitServiceVisit);
-    const evidenceCount = visits.filter(isDialysisMonitorVisit).length;
+    const visits = (candidateVisits as any[]).filter((visit) => isKidneyUnitServiceVisit(visit, dialysisDeps));
+    const evidenceCount = visits.filter((visit) => isDialysisMonitorVisit(visit, dialysisDeps)).length;
     const excludedCount = visits.length - evidenceCount;
     const totalCount = visits.length;
     const trackingSummary = summarizeKidneyTrackingVisits(visits);
-    const trackingIssues = findKidneyTrackingIssues(visits);
+    const trackingIssues = findKidneyTrackingIssues(visits, dialysisDeps);
     console.log(`🏥 Found ${totalCount} patient visits for kidney monitor (${startDate} to ${endDate})`);
     if (excludedCount > 0) {
       console.log(`⚠️ Kept ${excludedCount} department-060 visits without dialysis evidence for reconciliation`);
@@ -3365,7 +3368,7 @@ export const getKidneyMonitorDetailed = async (startDate: string, endDate: strin
         serviceDate: row.serviceDate || bangkokDate(),
         hasDialysisDiagnosis: Number(row.hasDialysisDiagnosis) === 1,
         hasDialysisService: Number(row.hasDialysisService) === 1,
-        hasDialysisEvidence: isDialysisMonitorVisit(row),
+        hasDialysisEvidence: isDialysisMonitorVisit(row, dialysisDeps),
         dialysisFee: dialysisServicePrice,
         dialysisCost: dialysisServiceCost,
         otherServiceFee: otherServicePrice,

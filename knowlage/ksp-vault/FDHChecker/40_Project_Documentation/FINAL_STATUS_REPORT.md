@@ -32,7 +32,7 @@ managed_by: "sync-ksp-vault"
   - Fixed `getDrugPrices()` SQL query (INNER JOIN to drugitems)
   - Removed mock data fallback
   - Returns empty array when no data exists
-- **Testing:** Verified with VN `690323000158` (no drugs)
+- **Testing:** Verified with VN `690323990017` (no drugs)
 - **Files:** `server/db.ts`, `server/index.ts`
 
 #### 3. FDH Export System - 16 Files (Code 100% ✅, Testing ⏳)

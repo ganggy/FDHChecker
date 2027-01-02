@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react';
 
+const SITE_CODE_FIELDS = [
+  ['self_pay_pttypes', 'สิทธิ์ชำระเงินเอง (ไม่ปิดสิทธิ สปสช. และเป็น UUC 2)', '10, 83'],
+  ['dialysis_pttypes', 'สิทธิ์บริการฟอกไต (UUC 2 ในแฟ้ม OPD)', '93'],
+  ['own_uc_pttypes', 'สิทธิ์บัตรทองในเครือข่ายของโรงพยาบาล (ใช้คู่กับใบส่งต่อ)', '71, 72, 77'],
+  ['sss_out_pttypes', 'สิทธิ์ประกันสังคมนอกเครือข่าย', '32, 35'],
+  ['government_pttypes', 'สิทธิ์ข้าราชการ/อปท. เพิ่มเติม สำหรับรายงานตรวจสุขภาพ', '20, 21'],
+  ['dialysis_deps', 'รหัสห้องไตเทียม (depcode)', '060'],
+  ['dental_deps', 'รหัสห้องทันตกรรม (depcode)', '005'],
+  ['thai_med_deps', 'รหัสห้องแพทย์แผนไทย (depcode)', '025'],
+  ['physio_deps', 'รหัสห้องกายภาพบำบัด (depcode)', '012'],
+] as const;
+
 export function HospitalScopeSettings({ settings, onChange }: {
-  settings: { uc_walkin_pttypes?: string[]; uc_walkin_icode?: string; pcu_village_ids?: string[]; tb_report?: { drug_icodes?: string; afb_item_codes?: string; clinic?: string } };
+  settings: { uc_walkin_pttypes?: string[]; uc_walkin_icode?: string; pcu_village_ids?: string[]; tb_report?: { drug_icodes?: string; afb_item_codes?: string; clinic?: string }; site_codes?: Record<string, string | string[]> };
   onChange: (path: string[], value: unknown) => void;
 }) {
   const [options, setOptions] = useState<{ villages: Array<{ village_id: string; village_moo: string; village_name: string; address_id: string }>; pttypes: Array<{ pttype: string; name: string }> }>({ villages: [], pttypes: [] });
@@ -42,6 +54,13 @@ export function HospitalScopeSettings({ settings, onChange }: {
     ] as const).map(([key, label]) => <div className="form-group" key={key}>
       <label htmlFor={`hospital-tb-${key}`}>{label}</label>
       <input id={`hospital-tb-${key}`} type="text" value={settings.tb_report?.[key] || ''} onChange={event => onChange(['tb_report', key], event.target.value)} />
+    </div>)}
+    <h4>รหัสสิทธิ์และห้องตรวจของโรงพยาบาล</h4>
+    <p className="settings-section-description">รหัสเหล่านี้แต่ละโรงพยาบาลตั้งไม่เหมือนกัน ใช้กับการส่งออก 16 แฟ้ม ปิดสิทธิ ประกันสังคม ไตเทียม และแดชบอร์ดผู้บริหาร ใส่หลายรหัสได้ คั่นด้วยจุลภาค ช่องที่เว้นว่าง: โรงพยาบาลที่ใช้ระบบอยู่เดิมใช้ค่าเดิม โรงพยาบาลใหม่ถือว่ายังไม่มีรหัส</p>
+    {SITE_CODE_FIELDS.map(([key, label, example]) => <div className="form-group" key={key}>
+      <label htmlFor={`hospital-code-${key}`}>{label}</label>
+      <input id={`hospital-code-${key}`} type="text" placeholder={`เช่น ${example}`}
+        value={[settings.site_codes?.[key] ?? []].flat().join(', ')} onChange={event => onChange(['site_codes', key], event.target.value)} />
     </div>)}
   </section>;
 }

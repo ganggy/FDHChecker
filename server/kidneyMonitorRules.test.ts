@@ -81,7 +81,7 @@ test('service-visit scope and four-right summary use the same records', () => {
     { hn: '002', mainDepartment: '060', hipdata_code: 'SSS', hasDialysisDiagnosis: 0, hasDialysisService: 0 },
     { hn: '003', mainDepartment: '001', hipdata_code: 'UCS', hasDialysisService: 1 },
   ];
-  const serviceVisits = rows.filter(isKidneyUnitServiceVisit);
+  const serviceVisits = rows.filter((row) => isKidneyUnitServiceVisit(row));
   const summary = summarizeKidneyTrackingVisits(serviceVisits);
 
   assert.equal(serviceVisits.length, 2);

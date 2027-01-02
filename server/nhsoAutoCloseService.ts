@@ -1,6 +1,7 @@
 import { getUTFConnection, getAppSetting } from './db.js';
 import { readHospitalIdentity } from './siteProfile.js';
 import { isValidThaiCid, NHSO_CLOSE_UNKNOWN_SQL } from './nhsoClosePolicy.js';
+import { codeInSql, getSiteCodes, SiteSetupRequiredError } from './siteCodes.js';
 import { submitNhsoClosePrivileges } from './repositories/claims.repository.js';
 
 export const NHSO_CLOSE_SETTINGS_KEY = 'nhso_close_settings';
@@ -99,6 +100,11 @@ export const getNhsoAutoCloseCandidates = async (options: {
       )
     `;
 
+    const siteCodes = await getSiteCodes();
+    // ไม่มีรหัสนี้จะแยกผู้ป่วยชำระเงินเองไม่ได้ จึงไม่ส่งปิดสิทธิอัตโนมัติ
+    if (!siteCodes.self_pay_pttypes.length) {
+      throw new SiteSetupRequiredError('ยังไม่ได้ตั้งรหัสสิทธิ์ชำระเงินเอง กรุณาตั้งที่ ตั้งค่าระบบ › ขอบเขตบริการ ก่อนเปิดปิดสิทธิอัตโนมัติ');
+    }
     const [rows] = await connection.query(
       `SELECT
          o.vn,
@@ -157,7 +163,7 @@ export const getNhsoAutoCloseCandidates = async (options: {
        WHERE o.vstdate BETWEEN DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND CURDATE()
          AND (o.an IS NULL OR o.an = '')
          AND UPPER(TRIM(IFNULL(ptt.hipdata_code, ''))) IN ('UCS', 'LGO', 'WEL')
-         AND o.pttype NOT IN ('10', '83')
+         AND NOT ${codeInSql('o.pttype', siteCodes.self_pay_pttypes)}
          AND (TRIM(COALESCE(ost.name, '')) IN ('กลับบ้าน', 'ตรวจแล้ว') OR o.ovstost IN ('99', '999') OR o.cur_dep = '999')
          AND o.ovstost NOT IN ('01', '02', '03', '04', '05', '09', '52', '54')
          AND IFNULL(v.income, 0) > 0

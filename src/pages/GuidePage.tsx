@@ -554,6 +554,15 @@ export const GuidePage: React.FC = () => {
                     <>
                     <div style={{ marginTop: 12, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                         <a
+                            href="/manual_menu.html"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-primary btn-sm"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', padding: '6px 14px', borderRadius: 6, fontWeight: 700 }}
+                        >
+                            📗 คู่มือใช้งานทุกเมนู
+                        </a>
+                        <a
                             href="/manual_system_overview.html?v=20260930"
                             target="_blank"
                             rel="noopener noreferrer"

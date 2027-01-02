@@ -1,0 +1,1889 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>คู่มือทุกเมนู FDH Checker</title><style>
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#eef3f6;color:#1e293b;font:16px/1.75 'Sarabun','Leelawadee UI',Tahoma,sans-serif}
+.top{position:sticky;top:0;z-index:3;background:#123556;color:#fff;padding:8px 20px;display:flex;gap:12px;align-items:center}.top strong{flex:1}
+.top button{border:0;border-radius:6px;padding:7px 14px;font:inherit;cursor:pointer}#menu{display:none}
+.layout{display:grid;grid-template-columns:300px minmax(0,1fr)}
+aside{position:sticky;top:52px;height:calc(100vh - 52px);overflow-y:auto;background:#fff;border-right:1px solid #d5e1e8;padding:14px}
+aside input{width:100%;padding:9px 12px;border:1px solid #94a9b8;border-radius:8px;font:inherit}
+aside h2{font-size:14px;color:#11606a;margin:16px 8px 4px}aside a{display:block;padding:5px 8px;border-radius:6px;color:#1e293b;text-decoration:none;font-size:15px;line-height:1.5}
+aside a:hover{background:#eef5f8}aside a.now{background:#123556;color:#fff}#none{padding:10px 8px;color:#64748b}
+main{max-width:900px;width:100%;margin:0 auto;padding:20px 28px 80px}.module h1{font-size:28px;line-height:1.4;color:#123556;margin:36px 0 8px}
+article{background:#fff;border:1px solid #d5e1e8;border-radius:10px;padding:20px 28px 24px;margin:16px 0;scroll-margin-top:64px}
+article:target{border-color:#16818a;box-shadow:0 0 0 2px #16818a33}.head{display:flex;gap:16px;justify-content:space-between;align-items:flex-start}
+.head h2{font-size:23px;line-height:1.45;color:#123556;margin:0}.open{white-space:nowrap;border:1px solid #16818a;color:#11606a;border-radius:6px;padding:4px 12px;text-decoration:none;font-size:15px}
+h3{font-size:18px;color:#11606a;margin:22px 0 6px}h3.write{color:#9a3412}h3.write+.table th,h3.write+p+.table th{background:#fff1e6;color:#9a3412}h3.write+p{background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:10px 14px}
+a{color:#076b9a}li{margin:4px 0}.table{overflow-x:auto;margin:10px 0 14px}table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.6}
+th{background:#e8f2f6;color:#123556;text-align:left}td,th{border:1px solid #cad8e2;padding:8px 10px;vertical-align:top}td:first-child{min-width:140px}code{background:#f1f5f9;border-radius:4px;padding:1px 5px}
+@media(max-width:860px){#menu{display:block}.layout{display:block}aside{display:none;position:fixed;inset:52px 0 0;height:auto;z-index:2;border:0}body.nav aside{display:block}main{padding:8px 12px 60px}.top{padding:8px 12px;gap:8px}.top strong{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.top button{padding:7px 10px;font-size:14px;white-space:nowrap}#all{display:none}article{padding:16px}.head h2{font-size:21px}}
+@media print{body{background:#fff;font-size:11pt}.top,aside,.open{display:none}.layout{display:block}main{max-width:none;padding:0}article{border:0;padding:0;margin:0 0 18pt}h1,h2,h3{break-after:avoid}.module{break-before:page}.module:first-child{break-before:auto}tr{break-inside:avoid}thead{display:table-header-group}.table{overflow:visible}a{color:inherit;text-decoration:none}body.one article:not(.print),body.one .module{display:none}}
+</style></head><body><div class="top"><button type="button" id="menu">สารบัญ</button><strong>คู่มือทุกเมนู FDH Checker</strong><button type="button" id="one">พิมพ์หน้านี้</button><button type="button" id="all">พิมพ์ทั้งเล่ม</button></div><div class="layout"><aside aria-label="สารบัญ"><input id="q" type="search" placeholder="ค้นชื่อเมนู ปุ่ม หรืออาการ" aria-label="ค้นในคู่มือ"><section><h2>เริ่มต้นใช้งาน</h2><a href="#login">เข้าสู่ระบบ</a><a href="#navigation">หาเมนูและเปิดคู่มือ</a><a href="#daily">งานของแต่ละคนในหนึ่งวัน</a><a href="#words">คำที่พบบ่อย</a><a href="#safety">ก่อนกดปุ่มที่แก้หรือส่งข้อมูล</a><a href="#trouble">แก้ปัญหาที่พบทุกหน้า</a></section><section><h2>งานเคลมประจำวัน</h2><a href="#staff">รายการ OPD</a><a href="#fdh">ส่งออก OPD</a><a href="#ipd">รายการ IPD</a><a href="#ipdExport">ส่งออก IPD</a><a href="#ipdClaimMonitor">มอนิเตอร์เคลม IPD</a><a href="#nhsoClose">ปิดสิทธิ สปสช.</a></section><section><h2>นำเข้าและตรวจสิทธิ</h2><a href="#authenSync">ตรวจสอบ Authen สปสช.</a><a href="#ktbApproveCode">นำเข้า Approve Code KTB (EDC)</a><a href="#fdhImport">ดึงสถานะเคลม FDH</a><a href="#fdhClaimDetail">รายละเอียดเคลม FDH</a><a href="#preValidator">ตรวจความพร้อม 16 แฟ้ม</a></section><section><h2>ติดตามงาน</h2><a href="#dailyClaimMonitor">มอนิเตอร์งานเคลมรายวัน &amp; ย้อนหลัง</a><a href="#workQueue">คิวงานส่งตรวจ</a><a href="#rejectTracking">ติดตามเคส Reject</a><a href="#uuc1Tracking">เคสบัตรทองรอเบิก (UUC1)</a><a href="#repDeny">รายการติด C / ปฏิเสธจ่าย</a><a href="#eclaimUuc2">นำเข้าติด C ส่ง UUC2 (ไม่ประสงค์เบิก)</a><a href="#collaboration">ศูนย์ตรวจสอบ (LINE)</a></section><section><h2>REP/STM และกระทบยอด</h2><a href="#repstm">นำเข้า REP/STM</a><a href="#repstmDownload">ดาวน์โหลดไฟล์ REP/STM/INV</a><a href="#reconciliation">กระทบยอด REP/STM</a><a href="#stmZeroAudit">ตรวจ STM / REP ยอด 0</a><a href="#repSheetZeroAudit">ตรวจ REP Data Sheet 0</a><a href="#repDailySummary">สรุป REP รายวัน</a></section><section><h2>ทะเบียนลูกหนี้ค่ารักษา</h2><a href="#receivable">1. ตั้งลูกหนี้ประจำเดือน &amp; ปรับปรุงสิทธิ</a><a href="#receivableSettlement">2. รับชำระ &amp; ตัดลูกหนี้ (STM / กองทุน / SMT)</a><a href="#receivableAdjustment">ปรับปรุง/เปลี่ยนสิทธิย้อนหลัง (รวมในหน้า 1)</a><a href="#arTrialBalance">3. งบทดลอง &amp; ทะเบียนคุมลูกหนี้</a><a href="#officialReceivable">แบบลูกหนี้ราชการ 4 แบบ</a><a href="#receivableStandardReport">รายงานลูกหนี้ 8 รูปแบบ</a><a href="#smtBudget">ตัดลูกหนี้ SMT / e-Budget</a></section><section><h2>การเงิน รพ.สต. และต้นทุน</h2><a href="#hsubPayment">พึงจ่าย รพ.สต. (H-Sub)</a><a href="#pcuHerbal">จ่ายยาสมุนไพร 46 รายการ (รพ.สต.)</a><a href="#pcuPayout">คำนวณจ่ายเงิน รพ.สต.</a><a href="#pcuCaseCost">จำนวน Case &amp; ราคาทุน (รพ.สต.)</a><a href="#unitCostProfit">คำนวณต้นทุน &amp; กำไรขาดทุนรายหน่วย</a><a href="#misCompare">เทียบ MIS HOS vs STM/SMT</a><a href="#accountingRevenueBudget">รายงานบัญชี / ประมาณการรายได้</a></section><section><h2>กองทุนเฉพาะ</h2><a href="#specific">กองทุนเฉพาะ (FDH / 43 / KTB / อื่นๆ)</a><a href="#fundFdh">กองทุน FDH / e-Claim</a><a href="#fund43">กองทุน 43 แฟ้ม</a><a href="#fundKtb">กองทุน KTB / NTIP</a><a href="#fundOther">กองทุนอื่นๆ</a><a href="#monitor">มอนิเตอร์กองทุน &amp; Fee Schedule</a><a href="#fsMonitor">มอนิเตอร์ Fee Schedule</a><a href="#dentalAudit">ตรวจสอบงานห้องฟัน</a><a href="#mophDmht">MOPH DMHT</a><a href="#mophVaccine">MOPH Vaccine</a></section><section><h2>ประกันสังคม</h2><a href="#sssExport">ส่งออก SSOP (ประกันสังคม)</a><a href="#sssRepStm">REP/STM ประกันสังคม</a><a href="#drugCatalog">จัดทำ DrugCatalog (สกส./สปสช.)</a></section><section><h2>ผู้บริหารและวิเคราะห์</h2><a href="#rightsServiceDashboard">แดชบอร์ดสิทธิรับบริการ (OPD/IPD &amp; AdjRW)</a><a href="#claimChannelHub">แผนผัง 28 ช่องทางเคลม &amp; เปรียบเทียบรายเดือน</a><a href="#executiveMonitor">มอนิเตอร์ผู้บริหาร (สิทธิ x บริการ)</a><a href="#insuranceOverview">ภาพรวมประกันสุขภาพ</a><a href="#admin">Dashboard ภาพรวม</a><a href="#aiReports">FDH AI Analytics</a><a href="#hospitalReports">ศูนย์รายงานโรงพยาบาล</a><a href="#ssjRawServ">รายงานส่ง สสจ (RawServ)</a><a href="#annualCheckupReport">หลักฐานเบิกตรวจสุขภาพ</a><a href="#revenueOpportunity">โอกาสสร้างรายได้</a><a href="#ppfsBenchmark">เทียบยอดจัดสรร PPFS</a><a href="#ppfsVisitMatch">จับคู่บริการ PPFS</a><a href="#ucOutsideCup">UC นอก CUP (WALKIN)</a></section><section><h2>ระบบและอ้างอิง</h2><a href="#memberAdmin">สมาชิกและสิทธิ์เมนู</a><a href="#repstmManage">จัดการฐานข้อมูล REP/STM</a><a href="#icd9Lookup">ค้นหารหัสหัตถการ ICD-9</a><a href="#guide">คู่มือกองทุน</a><a href="#settings">ตั้งค่าระบบ</a></section><p id="none" hidden>ไม่พบคำนี้ในคู่มือ</p></aside><main><header class="module"><h1>เริ่มต้นใช้งาน</h1></header>
+<article id="login"><div class="head"><h2>เข้าสู่ระบบ</h2></div><ol>
+<li>เปิดที่อยู่ของโปรแกรมที่ฝ่าย IT แจ้ง ใช้ Chrome หรือ Edge</li>
+<li>กรอก <strong>ชื่อผู้ใช้ (Username)</strong> และ <strong>รหัสผ่าน (Password)</strong> แล้วกด <strong>เข้าสู่ระบบ</strong></li>
+<li>ยังไม่มีบัญชี กด <strong>สมัครสมาชิกใหม่ (รออนุมัติ)</strong> กรอกข้อมูล แล้วแจ้งผู้ดูแลระบบให้อนุมัติ</li>
+<li>ใช้เครื่องร่วมกับคนอื่น ไม่ต้องติ๊ก <strong>จดจำชื่อผู้ใช้ไว้ในเครื่องนี้</strong> และออกจากระบบทุกครั้ง</li>
+</ol>
+<div class="table"><table>
+<thead>
+<tr>
+<th>อาการ</th>
+<th>วิธีแก้</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ใส่รหัสผิดหลายครั้งแล้วเข้าไม่ได้</td>
+<td>แจ้งผู้ดูแลระบบปลดล็อกเครื่องในหน้าสมาชิกและสิทธิ์เมนู</td>
+</tr>
+<tr>
+<td>สมัครแล้วยังเข้าไม่ได้</td>
+<td>รอผู้ดูแลระบบอนุมัติ</td>
+</tr>
+<tr>
+<td>เข้าได้แต่ไม่เห็นเมนู</td>
+<td>บัญชียังไม่มีสิทธิ์เมนูนั้น แจ้งชื่อเมนูให้ผู้ดูแลระบบ</td>
+</tr>
+</tbody>
+</table></div>
+<p>เปลี่ยนรหัสผ่านได้เองที่เมนูชื่อผู้ใช้มุมขวาบน ไม่ให้ผู้อื่นใช้บัญชีร่วม เพราะระบบบันทึกชื่อผู้แก้ข้อมูล</p></article>
+<article id="navigation"><div class="head"><h2>หาเมนูและเปิดคู่มือ</h2></div><ul>
+<li>งานประจำ 6 เมนูอยู่บนแถบเมนู ส่วนที่เหลืออยู่ในปุ่มเครื่องมือทั้งหมด</li>
+<li>กด Ctrl+K พิมพ์ชื่อเมนู แล้วกด Enter เพื่อเปิดเมนูแรกที่พบ</li>
+<li>กด "คู่มือหน้านี้" บนแถบด้านบน เพื่อเปิดวิธีใช้ของหน้าที่กำลังใช้อยู่</li>
+<li>บนมือถือ เปิดเมนูทั้งหมดด้วยปุ่ม ☰ แล้วกดคู่มือหน้านี้ที่ท้ายเมนู</li>
+</ul></article>
+<article id="daily"><div class="head"><h2>งานของแต่ละคนในหนึ่งวัน</h2></div><div class="table"><table>
+<thead>
+<tr>
+<th>ผู้ใช้</th>
+<th>ลำดับงาน</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>เจ้าหน้าที่เคลม OPD</td>
+<td><a href="#dailyClaimMonitor">มอนิเตอร์งานเคลมรายวัน</a> → <a href="#staff">รายการ OPD</a> → <a href="#nhsoClose">ปิดสิทธิ</a> → <a href="#fdh">ส่งออก OPD</a> → <a href="#fdhImport">ดึงสถานะเคลม</a></td>
+</tr>
+<tr>
+<td>เจ้าหน้าที่เคลม IPD</td>
+<td><a href="#ipd">รายการ IPD</a> → <a href="#ipdExport">ส่งออก IPD</a> → <a href="#ipdClaimMonitor">มอนิเตอร์เคลม IPD</a></td>
+</tr>
+<tr>
+<td>ผู้ติดตามเคส</td>
+<td><a href="#repstm">นำเข้า REP/STM</a> → <a href="#repDeny">รายการติด C</a> → <a href="#stmZeroAudit">ตรวจยอด 0</a></td>
+</tr>
+<tr>
+<td>งานบัญชีลูกหนี้</td>
+<td><a href="#receivable">ตั้งลูกหนี้</a> → <a href="#receivableSettlement">รับชำระ</a> → <a href="#arTrialBalance">งบทดลอง</a></td>
+</tr>
+<tr>
+<td>งานการเงิน รพ.สต.</td>
+<td><a href="#hsubPayment">พึงจ่าย รพ.สต.</a> → <a href="#pcuHerbal">ตรวจการจ่ายยา</a> → <a href="#pcuPayout">คำนวณจ่ายเงิน</a></td>
+</tr>
+<tr>
+<td>งานประกันสังคม</td>
+<td><a href="#drugCatalog">DrugCatalog</a> → <a href="#sssExport">ส่งออก SSOP</a> → <a href="#sssRepStm">REP/STM ประกันสังคม</a></td>
+</tr>
+<tr>
+<td>ห้องฟัน</td>
+<td><a href="#dentalAudit">ตรวจสอบงานห้องฟัน</a> → <a href="#specific">กองทุนเฉพาะ</a></td>
+</tr>
+<tr>
+<td>ผู้บริหาร</td>
+<td><a href="#executiveMonitor">มอนิเตอร์ผู้บริหาร</a> → <a href="#claimChannelHub">แผนผัง 28 ช่องทาง</a></td>
+</tr>
+<tr>
+<td>ผู้ดูแลระบบ</td>
+<td><a href="#settings">ตั้งค่าระบบ</a> → <a href="#memberAdmin">สมาชิกและสิทธิ์เมนู</a></td>
+</tr>
+</tbody>
+</table></div></article>
+<article id="words"><div class="head"><h2>คำที่พบบ่อย</h2></div><div class="table"><table>
+<thead>
+<tr>
+<th>คำ</th>
+<th>ความหมาย</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HN</td>
+<td>เลขประจำตัวผู้ป่วย หนึ่งคนมีเลขเดียว</td>
+</tr>
+<tr>
+<td>VN</td>
+<td>เลขการมาแต่ละครั้งของผู้ป่วยนอก</td>
+</tr>
+<tr>
+<td>AN</td>
+<td>เลขการนอนโรงพยาบาลแต่ละครั้ง</td>
+</tr>
+<tr>
+<td>Authen Code</td>
+<td>เลขยืนยันตัวตนจาก สปสช.</td>
+</tr>
+<tr>
+<td>EP</td>
+<td>รหัสที่ได้หลังปิดสิทธิ</td>
+</tr>
+<tr>
+<td>UUC1 / UUC2</td>
+<td>ขอเบิก / ส่งข้อมูลโดยไม่ประสงค์เบิก</td>
+</tr>
+<tr>
+<td>FDH</td>
+<td>ระบบ Financial Data Hub ที่รับข้อมูลเบิก</td>
+</tr>
+<tr>
+<td>16 แฟ้ม</td>
+<td>ชุดไฟล์มาตรฐานที่ส่งเบิก</td>
+</tr>
+<tr>
+<td>Preflight</td>
+<td>การตรวจไฟล์ก่อนส่ง</td>
+</tr>
+<tr>
+<td>ติด C / Deny</td>
+<td>กองทุนไม่รับรายการ ต้องแก้หรือชี้แจง</td>
+</tr>
+<tr>
+<td>REP / STM / INV</td>
+<td>ผลตรวจข้อมูล / ผลแจ้งยอดโอน / ยอดสุทธิหรือใบแจ้งหนี้</td>
+</tr>
+<tr>
+<td>ADP</td>
+<td>รหัสบริการหรืออุปกรณ์ที่กองทุนกำหนด</td>
+</tr>
+<tr>
+<td>PDx</td>
+<td>รหัสโรคหลัก</td>
+</tr>
+</tbody>
+</table></div></article>
+<article id="safety"><div class="head"><h2>ก่อนกดปุ่มที่แก้หรือส่งข้อมูล</h2></div><p>ปุ่มในโปรแกรมมี 3 แบบ แต่ละหน้าในคู่มือบอกไว้ว่าปุ่มใดเป็นแบบไหน</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>แบบ</th>
+<th>ตัวอย่าง</th>
+<th>สิ่งที่ต้องทำ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>อ่านหรือส่งออกไฟล์</td>
+<td>ดึงข้อมูล, Excel, พิมพ์</td>
+<td>กดได้ แต่ไฟล์มีข้อมูลผู้ป่วย ต้องเก็บให้ปลอดภัย</td>
+</tr>
+<tr>
+<td>แก้ HOSxP</td>
+<td>แก้ไข Auto, เติม Auto, บันทึก Approve Code</td>
+<td>เปิดเวชระเบียนเทียบก่อน ไม่มีปุ่มย้อนกลับ</td>
+</tr>
+<tr>
+<td>ส่งออกนอกโรงพยาบาล</td>
+<td>ส่ง FDH, ปิดสิทธิ, ส่ง MOPH Claim</td>
+<td>ตรวจจำนวนรายการและช่วงวันที่ก่อนกด ส่วนใหญ่ยกเลิกจากโปรแกรมไม่ได้</td>
+</tr>
+</tbody>
+</table></div>
+<h3>หลักที่ใช้ทุกหน้า</h3>
+<ol>
+<li>แก้ที่ HOSxP ก่อนเสมอ แล้วดึงข้อมูลใหม่</li>
+<li>รหัสโรคต้องมาจากผู้วินิจฉัย ไม่เติมเพื่อให้ผ่านการตรวจ</li>
+<li>ทดลองกับรายการเดียวก่อนทำทั้งกลุ่ม</li>
+<li>เครือข่ายหลุดระหว่างส่ง ให้ตรวจสถานะก่อนส่งซ้ำ</li>
+</ol></article>
+<article id="trouble"><div class="head"><h2>แก้ปัญหาที่พบทุกหน้า</h2></div><div class="table"><table>
+<thead>
+<tr>
+<th>อาการ</th>
+<th>วิธีแก้</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ตารางว่าง</td>
+<td>ตรวจช่วงวันที่และตัวกรอง แล้วกดดึงข้อมูลอีกครั้ง</td>
+</tr>
+<tr>
+<td>ตัวเลขไม่เปลี่ยนหลังแก้ HOSxP</td>
+<td>กดดึงข้อมูลใหม่หรือรีเฟรชในหน้านั้น</td>
+</tr>
+<tr>
+<td>แจ้งว่าไม่มีสิทธิ์ แม้เห็นเมนู</td>
+<td>หน้านั้นใช้ข้อมูลของเมนูอื่นด้วย ให้ผู้ดูแลระบบดูตารางเมนูที่ต้องให้พร้อมกันใน <a href="#memberAdmin">สมาชิกและสิทธิ์เมนู</a></td>
+</tr>
+<tr>
+<td>โหลดนานมาก</td>
+<td>ลดช่วงวันที่เหลือไม่เกินหนึ่งเดือน</td>
+</tr>
+<tr>
+<td>เชื่อมต่อ HOSxP ไม่ได้</td>
+<td>แจ้งฝ่าย IT พร้อมเวลาและชื่อหน้า</td>
+</tr>
+<tr>
+<td>ผลส่งหรือผลปิดสิทธิไม่ชัดเจน</td>
+<td>อย่ากดซ้ำ ให้ตรวจสถานะกับระบบปลายทางก่อน</td>
+</tr>
+</tbody>
+</table></div>
+<p>เวลาแจ้งปัญหา ให้บอกชื่อเมนู เวลา ช่วงวันที่ และข้อความที่ขึ้น ปิดชื่อและเลขบัตรผู้ป่วยในภาพก่อนส่ง</p></article>
+<header class="module"><h1>งานเคลมประจำวัน</h1><p>ลำดับงานผู้ป่วยนอก: รายการ OPD → แก้ข้อมูลใน HOSxP → ปิดสิทธิ → ส่งออก OPD → ดึงสถานะเคลม FDH → นำเข้า REP/STM</p>
+<p>ลำดับงานผู้ป่วยใน: รายการ IPD (ตรวจชาร์ต) → ส่งออก IPD → มอนิเตอร์เคลม IPD</p></header>
+<article id="staff"><div class="head"><h2>รายการ OPD</h2><a class="open" href="/#/staff">เปิดหน้านี้</a></div><p>ใช้ตรวจว่าข้อมูลผู้ป่วยนอกแต่ละ VN ครบพอจะส่งเบิกหรือยัง หน้านี้อ่านข้อมูลอย่างเดียว ไม่แก้ HOSxP และไม่ส่งเคลม</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกวันที่เริ่มต้นและวันที่สิ้นสุด แล้วกด <strong>ดึงข้อมูลใหม่</strong></li>
+<li>ดูแถบ <strong>ทั้งหมด</strong> <strong>พร้อมส่งเบิก</strong> <strong>รอแก้ไข</strong> แล้วเปิดแถบ <strong>รอแก้ไข</strong> ก่อน</li>
+<li>ใช้ตัวกรอง <strong>สิทธิ์</strong> <strong>ประเภทกองทุน (UUC)</strong> และ <strong>สิทธิ์พิเศษ</strong> เพื่อแบ่งงานกันทำ หรือกดชื่อกองทุนในกล่องสรุปรายกองทุน</li>
+<li>กดที่แถวเพื่อเปิดรายละเอียด แล้วดูแท็บการวินิจฉัย/หัตถการ ใบเสร็จ ยา บริการ ADP และสถานะ</li>
+<li>จดข้อความที่ระบบแจ้ง แล้วให้ผู้รับผิดชอบแก้ใน HOSxP</li>
+<li>กลับมากด <strong>ดึงข้อมูลใหม่</strong> และดูว่า VN นั้นย้ายไปแถบ <strong>พร้อมส่งเบิก</strong></li>
+</ol>
+<h3>อ่านผล</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>คอลัมน์</th>
+<th>ความหมาย</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>สถานะกองทุน</strong></td>
+<td>กองทุนที่ระบบตรวจพบจากรหัสโรค ยา หัตถการ และสิทธิ ยังไม่ใช่ผลอนุมัติ</td>
+</tr>
+<tr>
+<td><strong>FDH / ECLAIM</strong></td>
+<td>สถานะล่าสุดที่เคยดึงกลับมา ถ้าว่างแปลว่ายังไม่เคยดึงหรือยังไม่เคยส่ง</td>
+</tr>
+<tr>
+<td><strong>OPD Pre-audit</strong></td>
+<td>ห้ามส่ง = ต้องแก้ก่อน, ควรตรวจ = ให้คนดูหลักฐาน, ผ่านกฎ OPD = ไม่พบปัญหาตามกฎที่มี</td>
+</tr>
+<tr>
+<td><strong>สถานะข้อมูล</strong></td>
+<td>ข้อมูลพื้นฐานครบหรือไม่</td>
+</tr>
+</tbody>
+</table></div>
+<p>UUC1 คือขอเบิก ส่วน UUC2 คือส่งข้อมูลโดยไม่ประสงค์เบิก</p>
+<h3>ระวัง</h3>
+<ul>
+<li>ผู้ป่วยหนึ่งคนมาได้หลายครั้งในวันเดียว ให้ยึด VN ไม่ใช่ HN</li>
+<li>อย่าเติมรหัสวินิจฉัยเพื่อให้สถานะเป็นเขียว ต้องมีหลักฐานในเวชระเบียน</li>
+<li>ถ้าเห็นข้อความว่าเปิดมาจากแดชบอร์ดผู้บริหาร รายการถูกกรองไว้แล้ว กด <strong>ซ่อน</strong> เพื่อเอาแถบนั้นออก</li>
+<li>ปุ่ม <strong>CSV</strong> และ <strong>Excel</strong> มีข้อมูลผู้ป่วย เก็บในเครื่องของโรงพยาบาลเท่านั้น</li>
+</ul></article>
+<article id="fdh"><div class="head"><h2>ส่งออก OPD</h2><a class="open" href="/#/fdh">เปิดหน้านี้</a></div><p>ใช้สร้างชุด 16 แฟ้มผู้ป่วยนอก แล้วเลือกว่าจะดาวน์โหลดไฟล์หรือส่งเข้า FDH โดยตรง</p>
+<h3>ก่อนเริ่ม</h3>
+<ul>
+<li>ตั้งค่าการเชื่อมต่อ FDH แล้ว (ผู้ดูแลระบบทำในหน้าตั้งค่าระบบ)</li>
+<li>ปิดสิทธิ และนำเข้า Approve Code ของสิทธิข้าราชการ (OFC) เรียบร้อย</li>
+</ul>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่ แล้วกด <strong>ดึงข้อมูล</strong> ถ้าเปลี่ยนวันที่ทีหลังต้องกดใหม่ ไม่เช่นนั้นตารางยังเป็นของช่วงเดิม</li>
+<li>เลือก <strong>กองทุนที่จะส่งออก</strong> สิทธิการรักษา <strong>สถานะการส่ง FDH</strong> และ <strong>มาตรฐานส่งออก</strong></li>
+<li>เปิดแถบ <strong>รอแก้ไข</strong> แล้วจัดการก่อน จากนั้นเปิดแถบ <strong>พร้อมส่ง</strong></li>
+<li>ติ๊กเลือกเฉพาะ VN ที่ต้องการ ถ้าไม่ติ๊กเลย ระบบจะใช้ทุกรายการที่พร้อมส่งตามตัวกรอง รวมทุกหน้า</li>
+<li>กด <strong>ตรวจก่อนส่ง (Preflight)</strong> แล้วอ่านข้อผิดพลาดและคำเตือนในแต่ละแฟ้ม</li>
+<li>เลือกทางใดทางหนึ่ง
+   - กด <strong>ดาวน์โหลด 16 แฟ้ม</strong> เพื่อนำไฟล์ไปอัปโหลดเอง
+   - กด <strong>ส่ง FDH</strong> แล้วอ่านจำนวน VN ในข้อความยืนยันก่อนกดตกลง</li>
+<li>จดเลข Batch ที่ระบบแจ้ง แล้วไปหน้าดึงสถานะเคลม FDH เพื่อดูผล</li>
+</ol>
+<h3>ตัวเลือกก่อนส่ง</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ตัวเลือก</th>
+<th>ใช้เมื่อ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>ยืนยันส่งซ้ำ</strong></td>
+<td>รายการเคยส่งแล้วและแก้ไขเสร็จ ต้องการส่งใหม่</td>
+</tr>
+<tr>
+<td><strong>ส่งเป็น UUC2 (ไม่ประสงค์เบิก)</strong></td>
+<td>ต้องการส่งข้อมูลโดยไม่ขอเบิกเงิน มีผลกับทุก VN ในรอบนั้น</td>
+</tr>
+<tr>
+<td><strong>แบ่งชุดละ 500</strong></td>
+<td>จำนวนมาก ระบบจะรวม ZIP ย่อยไว้ใน ZIP เดียว ให้แตกไฟล์แล้วนำเข้าทีละชุด</td>
+</tr>
+<tr>
+<td><strong>มีหัวคอลัมน์ใน TXT</strong></td>
+<td>ปลายทางต้องการหัวคอลัมน์ในไฟล์ TXT</td>
+</tr>
+</tbody>
+</table></div>
+<p>ส่งได้ไม่เกิน 1,000 VN ต่อครั้ง และไฟล์ไม่เกิน 50 MB</p>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>ส่ง FDH</strong></td>
+<td>ส่งข้อมูลผู้ป่วยไป FDH จริง ระบบไม่ยอมส่งถ้ายังไม่ผ่าน Preflight</td>
+</tr>
+<tr>
+<td><strong>แก้ไข Auto</strong></td>
+<td>แก้ HOSxP จริง ไม่มีปุ่มย้อนกลับ (ดูรายละเอียดด้านล่าง)</td>
+</tr>
+<tr>
+<td><strong>ดึงข้อมูล</strong> และ <strong>ตรวจ Authen IPD ใหม่</strong></td>
+<td>อาจดึง Authen Code ของผู้ป่วยในจาก สปสช. แล้วบันทึกลง HOSxP</td>
+</tr>
+</tbody>
+</table></div>
+<p>แก้ไข Auto ทำได้ 4 เรื่องเท่านั้น คือ ผูก Claim/Authen Code ที่พบในประวัติ, ลบรหัสหัตถการที่เป็นตัวเลขออกจากตารางโรค, ตั้งรหัสโรคหลักจากรหัสที่มีอยู่แล้ว และสร้างบันทึกตรวจสุขภาพช่องปากเมื่อมีรหัสโรคฟันแต่ไม่มีบันทึกทันตกรรม เรื่องสุดท้ายต้องให้ห้องฟันยืนยันว่าตรวจจริงก่อนกด ระบบไม่เพิ่มรหัสวินิจฉัยใหม่ให้</p>
+<h3>ปัญหาที่พบบ่อย</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>อาการ</th>
+<th>วิธีแก้</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>ส่ง FDH</strong> กดแล้วแจ้งว่าไม่มีรายการพร้อมส่ง</td>
+<td>รายการที่เคยส่งจะไม่ถูกเลือก ให้ตรวจสถานะก่อน แล้วจึงติ๊ก <strong>ยืนยันส่งซ้ำ</strong></td>
+</tr>
+<tr>
+<td>มีข้อความ OFC รอ Approve code</td>
+<td>กด <strong>นำเข้า Approve code</strong> แล้วบันทึกรหัส รายการจะยังไม่ถูกส่งจนกว่าจะมีรหัส</td>
+</tr>
+<tr>
+<td>อินเทอร์เน็ตหลุดระหว่างส่ง</td>
+<td>อย่ากดส่งซ้ำทันที ให้ดึงสถานะเคลมจาก FDH ก่อน</td>
+</tr>
+<tr>
+<td>เห็นไม่ครบทุก VN</td>
+<td>ดูว่ามีแถบแสดงเฉพาะวิสิตที่ส่งต่อมาหรือไม่ ถ้ามีให้กด <strong>ปลดล็อก (แสดงทั้งหมด)</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p>การมีไฟล์ ZIP ในเครื่องยังไม่แปลว่าส่งสำเร็จ ต้องมีเลข Batch หรือสถานะกลับจาก FDH</p></article>
+<article id="ipd"><div class="head"><h2>รายการ IPD</h2><a class="open" href="/#/ipd">เปิดหน้านี้</a></div><p>ใช้ตรวจชาร์ตผู้ป่วยใน ผล Pre-audit วันนอน (LOS) และค่า RW ก่อนส่งเบิก</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่ แล้วกด <strong>ดึงข้อมูลใหม่</strong></li>
+<li>กรองด้วย <strong>ตึกผู้ป่วย</strong> <strong>สถานะผู้ป่วย</strong> และ <strong>LOS ตามรหัสโรค</strong></li>
+<li>กดการ์ด <strong>Pre-audit เสี่ยง</strong> และ <strong>ต้องทบทวน</strong> เพื่อทำรายการเหล่านี้ก่อน</li>
+<li>กดที่แถวหรือปุ่ม <strong>ดู</strong> เพื่อเปิดชาร์ต ตรวจวินิจฉัย หัตถการ ผลแล็บ ยา และค่าใช้จ่าย</li>
+<li>เทียบคำเตือนกับเวชระเบียนจริง ถ้าต้องแก้ ให้แก้ใน HOSxP แล้วดึงข้อมูลใหม่</li>
+<li>เมื่อตรวจครบ กด <strong>บันทึกว่าตรวจสอบแล้ว</strong> ในหน้าชาร์ต</li>
+</ol>
+<p>กด <strong>เงื่อนไข Pre-audit</strong> เพื่ออ่านกฎทั้งหมดที่ระบบใช้</p>
+<h3>อ่านผล</h3>
+<ul>
+<li>พบความเสี่ยง: ส่งออกไม่ได้จนกว่าจะแก้ หรือมีผู้ตรวจชาร์ตกดบันทึกว่าตรวจสอบแล้ว</li>
+<li>ต้องทบทวนเวชระเบียน: ส่งได้ แต่ควรมีคนดูหลักฐานก่อน</li>
+<li>มีหัตถการแต่ RW = 0: ให้ผู้ให้รหัสตรวจ DRG อีกครั้ง</li>
+<li>ยังไม่มีกฎ LOS: รหัสโรคนี้ยังไม่ได้ตั้งเป้าวันนอน ผู้ดูแลระบบเพิ่มได้ในหน้าตั้งค่าระบบ</li>
+</ul>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>บันทึกว่าตรวจสอบแล้ว</strong></td>
+<td>เก็บชื่อผู้ตรวจและเวลาไว้ในประวัติการตรวจ และทำให้รายการที่เสี่ยงส่งออกได้</td>
+</tr>
+<tr>
+<td><strong>ดึงข้อมูลใหม่</strong> และ <strong>ตรวจ Authen ใหม่</strong></td>
+<td>ดึง Authen Code จาก สปสช. แล้วบันทึกลง HOSxP</td>
+</tr>
+</tbody>
+</table></div>
+<h3>ระวัง</h3>
+<p>ผ่านกฎอัตโนมัติไม่ได้แปลว่าชาร์ตสมบูรณ์ ลายเซ็น เนื้อหาบันทึก และเอกสารแนบต้องให้คนตรวจ</p></article>
+<article id="ipdExport"><div class="head"><h2>ส่งออก IPD</h2><a class="open" href="/#/ipdExport">เปิดหน้านี้</a></div><p>ใช้สร้างและส่งชุด 16 แฟ้มผู้ป่วยในที่จำหน่ายแล้ว หนึ่งรายการคือหนึ่ง AN</p>
+<h3>ก่อนเริ่ม</h3>
+<p>ต้องมีสิทธิ์เมนูรายการ IPD และส่งออก OPD ร่วมด้วย ถ้ามีสิทธิ์เมนูนี้เพียงเมนูเดียว หน้าจะดึงข้อมูลไม่ได้</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่จำหน่าย แล้วกด <strong>ดึงข้อมูล</strong></li>
+<li>เปิดแถบ <strong>รอแก้ไข</strong> อ่านเหตุผลในคอลัมน์ <strong>ความพร้อม</strong> แล้วแก้ใน HOSxP หรือกลับไปตรวจชาร์ตที่หน้ารายการ IPD</li>
+<li>เปิดแถบ <strong>รอ Approve code</strong> แล้วนำเข้ารหัสของสิทธิข้าราชการ</li>
+<li>เปิดแถบ <strong>พร้อมส่ง</strong> ติ๊กเลือก AN แล้วกด <strong>ตรวจก่อนส่ง (Preflight)</strong></li>
+<li>กด <strong>ดาวน์โหลด 16 แฟ้ม</strong> หรือ <strong>ส่ง FDH</strong> แล้วจดเลข Batch</li>
+</ol>
+<p>ถ้ามีรายชื่อ AN เป็น Excel กด <strong>นำเข้า Excel</strong> หน้าจะกรองเฉพาะ AN ในไฟล์ กด <strong>ยกเลิกขอบเขตและดูทั้งหมด</strong> เพื่อกลับมาดูครบ</p>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>ส่ง FDH</strong></td>
+<td>ส่งข้อมูลผู้ป่วยในไป FDH จริงหลังยืนยัน</td>
+</tr>
+<tr>
+<td><strong>ดึงข้อมูล</strong> และ <strong>ตรวจ Authen ใหม่</strong></td>
+<td>ดึง Authen Code จาก สปสช. แล้วบันทึกลง HOSxP</td>
+</tr>
+</tbody>
+</table></div>
+<h3>เหตุที่ยังไม่พร้อมส่ง</h3>
+<ul>
+<li>ไม่พบ Principal diagnosis</li>
+<li>ไม่พบยอดค่าใช้จ่าย</li>
+<li>ติดความเสี่ยง Pre-audit และยังไม่มีผู้ตรวจชาร์ต</li>
+<li>สิทธิข้าราชการยังไม่มี Approve code</li>
+</ul>
+<p>ถ้าต้องส่งซ้ำ ให้ตรวจสถานะ FDH ของ AN นั้นก่อน แล้วจึงติ๊ก <strong>ยืนยันส่งซ้ำ</strong></p></article>
+<article id="ipdClaimMonitor"><div class="head"><h2>มอนิเตอร์เคลม IPD</h2><a class="open" href="/#/ipdClaimMonitor">เปิดหน้านี้</a></div><p>ใช้ดูว่าผู้ป่วยในแต่ละ AN ค้างอยู่ขั้นใด ตั้งแต่รอส่ง FDH รอ REP จนถึงมีผล STM หน้านี้อ่านข้อมูลอย่างเดียว</p>
+<h3>ก่อนเริ่ม</h3>
+<p>ข้อมูลส่วนหนึ่งมาจากหน้าภาพรวมประกันสุขภาพและหน้ากระทบยอด REP/STM ผู้ใช้ต้องมีสิทธิ์สองเมนูนั้นด้วย หากหน้าแจ้งว่าไม่มีสิทธิ์ ให้ผู้ดูแลระบบเพิ่มให้</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>ใส่วันที่จำหน่ายเริ่มต้นและถึงวันที่ แล้วกด <strong>โหลดข้อมูล</strong></li>
+<li>เลือก <strong>สถานะปัจจุบัน</strong> ที่ต้องการตาม</li>
+<li>เลือกดูตามหอผู้ป่วย หรือกด <strong>แสดงทุกหอพร้อมกัน</strong></li>
+<li>กด <strong>ดู REP/STM</strong> เพื่อดูผลทุกครั้งที่เคยส่งของ AN นั้น</li>
+<li>กด <strong>ส่งออก Excel</strong> เพื่อแจกงานให้แต่ละหอ</li>
+</ol>
+<h3>สถานะและงานถัดไป</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>สถานะ</th>
+<th>ทำอะไรต่อ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>รอ FDH</strong></td>
+<td>ไปหน้าส่งออก IPD</td>
+</tr>
+<tr>
+<td><strong>รอ REP</strong></td>
+<td>ตรวจว่านำเข้าไฟล์ REP งวดล่าสุดแล้วหรือยัง</td>
+</tr>
+<tr>
+<td><strong>REP ติด C/Deny</strong></td>
+<td>เปิดดูรหัส แก้ข้อมูล แล้วส่งใหม่</td>
+</tr>
+<tr>
+<td><strong>รอผลโอน STM</strong></td>
+<td>ตรวจงวดไฟล์ STM</td>
+</tr>
+<tr>
+<td><strong>STM ผิดปกติ</strong></td>
+<td>เทียบยอดและเหตุผลใน STM</td>
+</tr>
+<tr>
+<td><strong>ครบกระบวนการ (มี STM)</strong></td>
+<td>ส่งต่องานบัญชีเพื่อรับชำระ</td>
+</tr>
+</tbody>
+</table></div>
+<p>STM คือผลแจ้งยอดโอน ไม่ใช่หลักฐานว่าเงินเข้าบัญชีแล้ว ให้งานการเงินตรวจกับใบแจ้งธนาคารหรือรายงานโอนเงิน</p></article>
+<article id="nhsoClose"><div class="head"><h2>ปิดสิทธิ สปสช.</h2><a class="open" href="/#/nhsoClose">เปิดหน้านี้</a></div><p>ใช้ส่งรายการปิดสิทธิผู้ป่วยนอกสิทธิ UCS, LGO และ WEL ที่มารับบริการวันนี้หรือเมื่อวาน เพื่อให้ได้รหัส EP</p>
+<h3>ก่อนเริ่ม</h3>
+<ul>
+<li>ผู้ดูแลระบบตั้งค่า Token, เลขบัตรผู้บันทึก และ Endpoint แล้ว ผู้ใช้ทั่วไปบันทึกค่านี้ไม่ได้</li>
+<li>ถ้าจะใช้ปุ่ม <strong>ดึง Authen Code</strong> ต้องมีสิทธิ์เมนูตรวจสอบ Authen สปสช. ด้วย</li>
+</ul>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่ เช่น <strong>วันนี้</strong> หรือ <strong>เมื่อวานและวันนี้</strong> แล้วกด <strong>โหลดรายการใหม่</strong></li>
+<li>ดูแถบ <strong>พร้อมปิดสิทธิ</strong> ตรวจชื่อ สิทธิ และค่าใช้จ่าย</li>
+<li>ติ๊กเลือกรายการ แล้วกด <strong>ส่งปิดสิทธิ</strong></li>
+<li>อ่านจำนวนรายการและยอดรวม แล้วกด <strong>ยืนยันส่ง</strong></li>
+<li>ดูรหัส EP ในแถบ <strong>ปิดแล้ว</strong> หรือดูสาเหตุในแถบ <strong>ส่งแล้วผิดพลาด</strong></li>
+</ol>
+<h3>แถบสถานะ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>แถบ</th>
+<th>ความหมาย</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>พร้อมปิดสิทธิ</strong></td>
+<td>ข้อมูลครบ ส่งได้</td>
+</tr>
+<tr>
+<td><strong>ยังส่งไม่ได้</strong></td>
+<td>มีเงื่อนไขไม่ครบ อ่านเหตุผลในแถว</td>
+</tr>
+<tr>
+<td><strong>ส่งแล้วผิดพลาด</strong></td>
+<td>สปสช. ไม่รับ หรือไม่ทราบผล</td>
+</tr>
+<tr>
+<td><strong>ยกเลิกแล้ว</strong></td>
+<td>เคยปิดและถูกยกเลิก</td>
+</tr>
+<tr>
+<td><strong>ปิดแล้ว</strong></td>
+<td>มีรหัส EP แล้ว</td>
+</tr>
+</tbody>
+</table></div>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>ยืนยันส่ง</strong></td>
+<td>ส่งเข้า สปสช. จริง และบันทึกรหัส EP ลง HOSxP ยกเลิกจากหน้านี้ไม่ได้</td>
+</tr>
+<tr>
+<td><strong>สั่งส่งหนึ่งรอบ</strong></td>
+<td>ระบบเลือกรายการให้เองตามเงื่อนไขอัตโนมัติ สูงสุด 50 รายการ แม้ระบบอัตโนมัติจะปิดอยู่</td>
+</tr>
+<tr>
+<td><strong>ดึง Authen Code</strong></td>
+<td>ดึงรหัสจาก สปสช. แล้วบันทึกลง HOSxP</td>
+</tr>
+<tr>
+<td><strong>ตั้งค่า</strong> แล้ว <strong>เปิดใช้งาน</strong></td>
+<td>ระบบจะส่งรายการเองตามรอบโดยไม่ถามยืนยัน</td>
+</tr>
+</tbody>
+</table></div>
+<h3>ระวัง</h3>
+<ul>
+<li>รายการที่ไม่ทราบผล ให้ตรวจในระบบ สปสช. ก่อน แล้วจึงติ๊กว่าตรวจแล้วและส่งซ้ำ มิฉะนั้นอาจปิดสิทธิซ้ำ</li>
+<li>ถ้าเห็นคำว่าโหมดทดสอบ (UAT) รหัสที่ได้ใช้เบิกจริงไม่ได้</li>
+<li>เคสล้างแผลหรือฉีดยาที่ส่งอัตโนมัติ รอ 20 นาทีหลังเสร็จบริการเสมอ</li>
+</ul></article>
+<header class="module"><h1>นำเข้าและตรวจสิทธิ</h1></header>
+<article id="authenSync"><div class="head"><h2>ตรวจสอบ Authen สปสช.</h2><a class="open" href="/#/authenSync">เปิดหน้านี้</a></div><p>ใช้ดึงเลขยืนยันตัวตน (Authen Code) จาก สปสช. แล้วบันทึกเข้า HOSxP ตามช่วงวันที่</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>ตรวจว่า <strong>สภาพแวดล้อม (Environment)</strong> เป็นใช้งานจริง และมี Token แล้ว</li>
+<li>เลือกวันที่เริ่มต้นและวันที่สิ้นสุด แนะนำทีละไม่กี่วัน</li>
+<li>ถ้าห้องบัตรเพิ่งขอ Authen ย้อนหลัง ให้ติ๊กช่องตรวจซ้ำรายการที่เคยไม่พบ</li>
+<li>กด <strong>เริ่มนำเข้า Authen Code</strong> แล้วดูจำนวนที่ทำไปและจำนวนที่อัปเดต</li>
+<li>กด <strong>รีเฟรชประวัติ</strong> แล้วอ่านคอลัมน์ <strong>สถานะ</strong> และ <strong>ข้อความ</strong></li>
+</ol>
+<p>กด <strong>หยุดการนำเข้า</strong> ได้ระหว่างทาง รายการที่บันทึกไปแล้วยังคงอยู่</p>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>เริ่มนำเข้า Authen Code</strong></td>
+<td>ถาม สปสช. ด้วยเลขบัตรประชาชน แล้วบันทึกรหัสลง <code>visit_pttype.auth_code</code> และ <code>authenhos.claim_code</code></td>
+</tr>
+<tr>
+<td><strong>บันทึกค่าเชื่อมต่อ</strong></td>
+<td>เปลี่ยน Token และ URL ที่ทุกคนใช้ร่วมกัน เฉพาะผู้ดูแลระบบ</td>
+</tr>
+</tbody>
+</table></div>
+<h3>ระวัง</h3>
+<ul>
+<li>NOTFOUND แปลว่า สปสช. ยังไม่มีรหัสของวันนั้น ให้ห้องบัตรขอ Authen ก่อน ไม่ใช่กดซ้ำไปเรื่อย ๆ</li>
+<li>ถ้าขึ้นข้อผิดพลาดทุกแถว มักเป็น Token หมดอายุ</li>
+</ul></article>
+<article id="ktbApproveCode"><div class="head"><h2>นำเข้า Approve Code KTB (EDC)</h2><a class="open" href="/#/ktbApproveCode">เปิดหน้านี้</a></div><p>ใช้จับคู่รายการรูดบัตร EDC ของธนาคารกรุงไทยกับ VN แล้วบันทึก Approve Code สำหรับเบิกสิทธิข้าราชการ</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>ดาวน์โหลดไฟล์จากระบบ Krungthai Health Platform (ZIP หรือ TXT) โดยไม่แก้ไขไฟล์</li>
+<li>กด <strong>เลือกไฟล์นำเข้า (.zip / .txt)</strong> แล้วรอจับคู่ ขั้นนี้ยังไม่บันทึกลง HOSxP</li>
+<li>เปิดกลุ่ม <strong>พร้อมบันทึก</strong> เทียบชื่อ วันที่ และยอดเงินกับ VN</li>
+<li>ติ๊กเลือก แล้วกด <strong>บันทึก Approve Code ลง HOSxP</strong></li>
+<li>กด <strong>ส่งต่อไปหน้าส่งออก FDH ทันที</strong> เพื่อเปิดหน้าส่งออกเฉพาะ VN ที่เพิ่งได้รหัส</li>
+</ol>
+<h3>ผลการจับคู่</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>สถานะ</th>
+<th>ทำอะไรต่อ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>พร้อมบันทึก</strong></td>
+<td>ตรวจยอดแล้วบันทึก</td>
+</tr>
+<tr>
+<td><strong>มีรหัสตรงกันแล้ว</strong></td>
+<td>ไม่ต้องทำซ้ำ</td>
+</tr>
+<tr>
+<td><strong>รหัสขัดแย้ง</strong></td>
+<td>HOSxP มีรหัสอื่นอยู่แล้ว ให้เทียบสลิปก่อนตัดสินใจ</td>
+</tr>
+<tr>
+<td><strong>ไม่พบวิสิต</strong></td>
+<td>ตรวจวันที่รูดบัตรกับวันที่รับบริการ และเลขบัตรประชาชน</td>
+</tr>
+</tbody>
+</table></div>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>บันทึก Approve Code ลง HOSxP</strong></td>
+<td>เขียนรหัสลง HOSxP หลังยืนยัน เฉพาะบัญชีผู้ดูแลระบบ ผู้ใช้ทั่วไปจับคู่และตรวจได้ แต่บันทึกไม่ได้</td>
+</tr>
+<tr>
+<td>ช่อง <strong>อนุญาตให้บันทึกทับรหัสเดิมใน HOSxP (Overwrite)</strong></td>
+<td>รหัสเดิมจะหาย ใช้เฉพาะรายการที่ตรวจสลิปแล้ว</td>
+</tr>
+</tbody>
+</table></div></article>
+<article id="fdhImport"><div class="head"><h2>ดึงสถานะเคลม FDH</h2><a class="open" href="/#/fdhImport">เปิดหน้านี้</a></div><p>ใช้ถาม FDH ว่ารายการที่ส่งไปแล้วผ่านหรือติดอะไร แล้วบันทึกผลล่าสุด</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกแท็บ <strong>ตามช่วงวันที่</strong> กำหนดวันที่รับบริการ และสิทธิ</li>
+<li>ปกติให้ติ๊กช่อง <strong>ข้ามรายการที่โอนเงินแล้ว</strong> ไว้ ถ้าเพิ่งส่งเคลมและต้องการผลทันที ให้เอาเครื่องหมายออก</li>
+<li>กด <strong>ดึงสถานะ</strong> แล้วเปิดหน้านี้ไว้จนเสร็จ</li>
+<li>เปิดแถบ <strong>ต้องแก้ไข</strong> แล้วอ่านรหัสปฏิเสธ</li>
+<li>เปิดแถบ <strong>ดึงไม่สำเร็จ</strong> แล้วกด <strong>ลองใหม่</strong></li>
+</ol>
+<p>ถ้ามีเลขอ้างอิงจากการส่ง ใช้แท็บ <strong>ด้วย Transaction UID</strong> ใส่บรรทัดละหนึ่งเลข</p>
+<h3>แถบผลลัพธ์</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>แถบ</th>
+<th>ความหมาย</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>พบใน FDH</strong></td>
+<td>FDH มีรายการนี้และตอบสถานะแล้ว</td>
+</tr>
+<tr>
+<td><strong>ต้องแก้ไข</strong></td>
+<td>FDH ประมวลผลไม่ผ่าน</td>
+</tr>
+<tr>
+<td><strong>ไม่พบ</strong></td>
+<td>FDH ยังไม่มีรายการนี้ อาจยังไม่เคยส่งหรือเพิ่งส่ง</td>
+</tr>
+<tr>
+<td><strong>ดึงไม่สำเร็จ</strong></td>
+<td>เครือข่ายหรือ Token มีปัญหา ไม่ใช่ผลของเคลม</td>
+</tr>
+</tbody>
+</table></div>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<p>ปุ่ม <strong>ดึงสถานะ</strong> ส่งเลข VN/AN ไปถาม FDH และบันทึกผลลงตารางสถานะเคลมใน HOSxP ไม่ได้ส่งเคลมใหม่และไม่แก้ข้อมูลการรักษา</p>
+<p>ถ้าหยุดกลางทาง ให้กดดึงใหม่ภายใน 1 ชั่วโมง ระบบจะทำต่อจากเดิม</p></article>
+<article id="fdhClaimDetail"><div class="head"><h2>รายละเอียดเคลม FDH</h2><a class="open" href="/#/fdhClaimDetail">เปิดหน้านี้</a></div><p>ใช้เก็บไฟล์รายงานที่ดาวน์โหลดจากเว็บ Financial Data Hub เพื่อเทียบกับ HOSxP, REP และ STM</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>ดาวน์โหลดไฟล์ ClaimDetail (.xlsx) หรือรายงานผลการนำเข้า 16 แฟ้มรายบุคคล (.xlsx, .csv) จากเว็บ FDH</li>
+<li>กด <strong>เลือกหลายไฟล์ Excel / CSV จาก FDH</strong></li>
+<li>ตรวจคอลัมน์ <strong>ผลการอ่าน/นำเข้า</strong> ว่าอ่านได้ทุกไฟล์</li>
+<li>กรอก <strong>ผู้นำเข้า</strong> และ <strong>หมายเหตุ</strong> เช่น รอบปลายเดือน</li>
+<li>กด <strong>นำเข้าทั้งหมด</strong> แล้วดูจำนวนรายการและสถานะในตารางด้านล่าง</li>
+</ol>
+<h3>อ่านผล</h3>
+<ul>
+<li>ผู้ป่วยนอกเทียบด้วย SEQ/VN ส่วนผู้ป่วยในเทียบด้วย AN</li>
+<li>ระบบตรวจไฟล์ซ้ำจากเนื้อหา ไฟล์ชื่อเดิมแต่สถานะเปลี่ยนนำเข้าเป็นรอบใหม่ได้</li>
+</ul>
+<p>การนำเข้าบันทึกในฐาน REP/STM ของโปรแกรม ไม่แก้ HOSxP และไม่ส่งข้อมูลออก</p></article>
+<article id="preValidator"><div class="head"><h2>ตรวจความพร้อม 16 แฟ้ม</h2><a class="open" href="/#/preValidator">เปิดหน้านี้</a></div><p>ใช้ดูปัญหาก่อนส่งโดยจัดตามแฟ้ม เหมาะกับการแบ่งงานให้แต่ละแผนกแก้</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกวันที่เริ่มต้นและวันที่สิ้นสุด แล้วกด <strong>ตรวจสอบ</strong></li>
+<li>ดูหัวข้อ <strong>รายละเอียดปัญหาตามแฟ้ม</strong> แล้วกดแฟ้มที่มีปัญหาเพื่อเปิดรายชื่อ VN</li>
+<li>อ่านคอลัมน์ <strong>ปัญหา</strong> และ <strong>ประเภท</strong> ทำรายการห้ามส่งก่อนรายการควรตรวจสอบ</li>
+<li>แก้ใน HOSxP แล้วกด <strong>ตรวจสอบ</strong> อีกครั้งด้วยช่วงวันที่เดิม</li>
+</ol>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>แก้ไข Auto</strong></td>
+<td>แก้ HOSxP ของ VN นั้น ไม่มีปุ่มย้อนกลับ</td>
+</tr>
+<tr>
+<td><strong>แก้ไขอัตโนมัติทั้งหมด</strong></td>
+<td>แก้ HOSxP ทุก VN ที่โหลดไว้ในหน้า</td>
+</tr>
+</tbody>
+</table></div>
+<p>ก่อนยืนยัน ให้อ่านว่าระบบจะแก้เรื่องใดและกี่รายการ เรื่องที่แก้ได้เหมือนปุ่มแก้ไข Auto ในหน้าส่งออก OPD การผ่านหน้านี้ไม่ได้แปลว่าส่งเคลมแล้ว</p></article>
+<header class="module"><h1>ติดตามงาน</h1></header>
+<article id="dailyClaimMonitor"><div class="head"><h2>มอนิเตอร์งานเคลมรายวัน &amp; ย้อนหลัง</h2><a class="open" href="/#/dailyClaimMonitor">เปิดหน้านี้</a></div><p>ใช้ดูงานเคลมทั้ง OPD และ IPD ในหน้าเดียว ว่าแต่ละรายค้างขั้นใด และเก็บตกรายการที่ยังไม่ได้ส่ง FDH เหมาะกับหัวหน้างานเปิดทุกเช้า</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่ หรือกด <strong>วันนี้</strong> <strong>เมื่อวาน</strong> <strong>7 วันล่าสุด</strong> <strong>เดือนนี้</strong> แล้วกด <strong>ดึงข้อมูลล่าสุด</strong></li>
+<li>ดูจำนวนในแต่ละสถานะ แล้วเลือกกรองเฉพาะเคสที่ต้องจัดการ</li>
+<li>ในแท็บ <strong>รายการเคสทั้งหมด</strong> อ่านคอลัมน์ <strong>รายละเอียด / สิ่งที่ต้องแก้ไข</strong></li>
+<li>แท็บ <strong>เก็บตกค้างส่ง FDH</strong> กรองตามสาเหตุ แล้วติ๊กรายการที่พร้อมส่ง</li>
+<li>แท็บ <strong>แยกตามจุดบริการ / แผนก</strong> กด <strong>ดูรายเคส</strong> เพื่อส่งงานให้แผนก</li>
+<li>แท็บ <strong>เปรียบเทียบรายวัน</strong> กด <strong>เปิดดูวันนี้</strong> เพื่อเจาะวันที่ผิดปกติ</li>
+</ol>
+<h3>สถานะ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>สถานะ</th>
+<th>งานถัดไป</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>ข้อมูลไม่ครบ</strong></td>
+<td>แก้ตามคำอธิบายในแถว</td>
+</tr>
+<tr>
+<td><strong>รอปิดสิทธิ์</strong></td>
+<td>ไปหน้าปิดสิทธิ สปสช.</td>
+</tr>
+<tr>
+<td><strong>พร้อมส่งเคลม</strong></td>
+<td>ไปหน้าส่งออก OPD/IPD</td>
+</tr>
+<tr>
+<td><strong>ส่ง FDH แล้ว</strong></td>
+<td>รอและนำเข้า REP</td>
+</tr>
+<tr>
+<td><strong>ผ่าน REP</strong></td>
+<td>รอ STM</td>
+</tr>
+<tr>
+<td><strong>ติด C/Reject</strong></td>
+<td>ไปหน้ารายการติด C / ปฏิเสธจ่าย</td>
+</tr>
+<tr>
+<td><strong>ชำระเงิน/อื่นๆ</strong></td>
+<td>ไม่อยู่ในคิวส่งเบิก</td>
+</tr>
+</tbody>
+</table></div>
+<h3>หน้าต่างแก้ไข / เติมข้อมูล</h3>
+<p>กด <strong>แก้ไข / เติมข้อมูล</strong> ในแถว แล้วกรอกเฉพาะช่องที่ขาด ได้แก่ เลขบัตรประชาชน รหัสโรคหลัก Approve/Authen Code รหัสปิดสิทธิ์ และรหัสยา 24 หลัก จากนั้นกด <strong>บันทึกการแก้ไข</strong></p>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>บันทึกการแก้ไข</strong></td>
+<td>เขียนลง HOSxP ทันที ทั้งข้อมูลผู้ป่วย รหัสโรค และสิทธิ รหัสยา 24 หลักมีผลกับทะเบียนยาทั้งโรงพยาบาล</td>
+</tr>
+<tr>
+<td><strong>แก้ไขอัตโนมัติทันที</strong></td>
+<td>แก้ HOSxP ด้วยกฎเดียวกับปุ่มแก้ไข Auto โดยไม่มีหน้าต่างยืนยัน</td>
+</tr>
+<tr>
+<td><strong>ยิงปิดสิทธิ์ NHSO (EP) อัตโนมัติ</strong></td>
+<td>ส่งปิดสิทธิเข้า สปสช. จริงทันที ไม่มีหน้าต่างยืนยัน</td>
+</tr>
+<tr>
+<td><strong>ส่งเข้า FDH ทันที</strong></td>
+<td>ส่ง VN นั้นเข้า FDH จริงทันที ไม่มีหน้าต่างยืนยัน</td>
+</tr>
+<tr>
+<td><strong>ส่ง FDH เก็บตกที่เลือก</strong></td>
+<td>ส่งทุก VN ที่ติ๊ก หลังยืนยัน</td>
+</tr>
+</tbody>
+</table></div>
+<h3>ระวัง</h3>
+<ul>
+<li>รหัสโรคที่ระบบแนะนำเป็นเพียงตัวช่วยค้นหา ต้องให้ผู้วินิจฉัยหรือผู้ให้รหัสยืนยันจากเวชระเบียน</li>
+<li>ปุ่มส่ง FDH ต้องมีสิทธิ์เมนูส่งออก OPD ด้วย</li>
+<li>เปิดช่วงยาวจะช้า ใช้ช่วงไม่เกินหนึ่งเดือน</li>
+</ul></article>
+<article id="workQueue"><div class="head"><h2>คิวงานส่งตรวจ</h2><a class="open" href="/#/workQueue">เปิดหน้านี้</a></div><p>ใช้มอบหมายงานค้างราย VN ให้คนหรือแผนก และจดว่าทำถึงไหน</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่ แล้วกด <strong>นำเข้าจาก Eligible Visits</strong> เพื่อนำ VN เข้าคิว</li>
+<li>กรองตามสถานะ หรือค้นหา VN / HN / ชื่อ</li>
+<li>กด <strong>แก้ไข</strong> เลือก <strong>สถานะ</strong> ใส่ <strong>ผู้รับผิดชอบ</strong> และ <strong>หมายเหตุ</strong> แล้วกด <strong>บันทึก</strong></li>
+<li>เมื่องานคืบหน้า ให้เปลี่ยนสถานะทุกครั้ง</li>
+</ol>
+<p>สถานะที่ใช้ได้: <strong>รอแก้เวชระเบียน</strong> <strong>รอ Authen Code</strong> <strong>รอ ICD/ICD9</strong> <strong>รอการเงิน</strong> <strong>พร้อมส่ง</strong> <strong>ส่งแล้ว</strong> <strong>ตีกลับ</strong></p>
+<p>สถานะในคิวเป็นบันทึกงานของเราเท่านั้น เลือกส่งแล้วไม่ได้ทำให้ระบบส่งเคลม และไม่แก้ HOSxP</p></article>
+<article id="rejectTracking"><div class="head"><h2>ติดตามเคส Reject</h2><a class="open" href="/#/rejectTracking">เปิดหน้านี้</a></div><p>ใช้จดการแก้ไขของรายการที่ สปสช. ตีกลับ ว่าใครรับไปทำและทำถึงไหน</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่ สถานะการแก้ไข รหัสข้อผิดพลาด หรือกองทุน แล้วกด <strong>ค้นหา</strong></li>
+<li>อ่าน <strong>Error Code</strong> <strong>Verify Code</strong> และ <strong>ยอดต่าง</strong></li>
+<li>กด <strong>บันทึก</strong> ท้ายแถว เลือกสถานะ ใส่ <strong>ผู้รับผิดชอบ</strong> และสิ่งที่แก้</li>
+<li>เมื่อส่งใหม่แล้ว เปลี่ยนเป็น <strong>ส่งใหม่แล้ว</strong> และเปลี่ยนเป็น <strong>แก้ไขแล้ว</strong> เมื่อ REP รอบใหม่ผ่าน</li>
+</ol>
+<p>รายการมาจาก REP ที่นำเข้า ถ้าไม่พบ ให้ตรวจว่านำเข้าไฟล์ REP งวดนั้นแล้ว การบันทึกในหน้านี้เก็บเฉพาะบันทึกงาน ไม่แก้ HOSxP และไม่ส่งเคลม</p></article>
+<article id="uuc1Tracking"><div class="head"><h2>เคสบัตรทองรอเบิก (UUC1)</h2><a class="open" href="/#/uuc1Tracking">เปิดหน้านี้</a></div><p>ใช้ตามรายการที่ส่งแบบขอเบิก (UUC1) ว่าได้ REP และ STM กลับมาหรือยัง หน้านี้อ่านข้อมูลอย่างเดียว</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกวันที่เริ่ม วันที่สิ้นสุด ประเภทผู้ป่วย และกลุ่มสิทธิ แล้วกด <strong>โหลดข้อมูล</strong></li>
+<li>เลือก <strong>สถานะติดตาม</strong> ทีละกลุ่ม เริ่มจาก <strong>ติด C/Deny</strong> และ <strong>รอ REP</strong></li>
+<li>ดูคอลัมน์ <strong>วันรอ</strong> เพื่อทำรายการที่รอนานก่อน</li>
+<li>กด <strong>ส่งออก Excel</strong> เพื่อแจกงาน</li>
+</ol>
+<div class="table"><table>
+<thead>
+<tr>
+<th>สถานะ</th>
+<th>ความหมาย</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>รอ REP</strong></td>
+<td>ส่งแล้วแต่ยังไม่พบ REP ที่นำเข้า</td>
+</tr>
+<tr>
+<td><strong>รอ STM</strong></td>
+<td>มี REP แล้ว ยังไม่พบ STM</td>
+</tr>
+<tr>
+<td><strong>ติด C/Deny</strong></td>
+<td>REP แจ้งติดรหัส</td>
+</tr>
+<tr>
+<td><strong>ยอดต่าง</strong></td>
+<td>ยอดส่งกับยอดตอบกลับไม่เท่ากัน</td>
+</tr>
+<tr>
+<td><strong>ได้รับ STM</strong></td>
+<td>มีผลแจ้งโอนแล้ว</td>
+</tr>
+</tbody>
+</table></div>
+<p>ถ้ารายการ <strong>รอ REP</strong> เยอะผิดปกติ ให้ตรวจก่อนว่านำเข้า REP ครบงวดหรือไม่ ตัวเลือกสิทธิ์ใช้ข้อมูลเดียวกับหน้ากระทบยอด จึงอาจว่างถ้าผู้ใช้ไม่มีสิทธิ์เมนูกระทบยอด REP/STM</p></article>
+<article id="repDeny"><div class="head"><h2>รายการติด C / ปฏิเสธจ่าย</h2><a class="open" href="/#/repDeny">เปิดหน้านี้</a></div><p>ใช้แก้รายการที่ REP ติด C หรือ Deny ตั้งแต่ดูรหัส แก้ข้อมูล จนถึงส่งใหม่</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>กด <strong>รีเฟรชข้อมูล</strong> แล้วเลือก <strong>สถานะการติดตาม</strong> เริ่มจากเร่งด่วนที่เหลือไม่เกิน 15 วัน</li>
+<li>เลือก <strong>กลุ่มรหัส</strong> หรือกดการ์ดรหัส เพื่อทำรายการที่ติดเรื่องเดียวกันพร้อมกัน</li>
+<li>อ่าน <strong>รหัส Error</strong> และ <strong>รหัส Verify</strong> แล้วเปิดดูประวัติการส่งในแถว</li>
+<li>ติ๊กเลือกรายการ แล้วกด <strong>ตรวจเคสที่แก้ Auto ได้</strong> ขั้นนี้ยังไม่แก้ข้อมูล</li>
+<li>รายการที่แก้ Auto ไม่ได้ ให้แก้ใน HOSxP</li>
+<li>เมื่อแก้แล้ว กด <strong>ส่งใหม่ FDH</strong> หรือ <strong>ส่งออก 16 แฟ้ม</strong></li>
+<li>นำเข้า REP รอบใหม่ ถ้าครั้งล่าสุดไม่ติดรหัส ระบบจะย้ายไปกลุ่มแก้ไขสำเร็จเอง</li>
+</ol>
+<p>ผู้ดูแลระบบจดวิธีแก้ของแต่ละรหัส แล้วกด <strong>บันทึกโน้ต</strong> เพื่อให้คนอื่นใช้ร่วมกันได้ ผู้ใช้ทั่วไปอ่านโน้ตได้แต่บันทึกไม่ได้</p>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>แก้เลย</strong> และ <strong>แก้ไขอัตโนมัติ</strong></td>
+<td>แก้ HOSxP จริงหลังยืนยัน ไม่มีปุ่มย้อนกลับ</td>
+</tr>
+<tr>
+<td><strong>ส่งใหม่ FDH</strong></td>
+<td>ส่งเคลมใหม่เข้า FDH จริงหลังยืนยัน</td>
+</tr>
+</tbody>
+</table></div>
+<h3>ระวัง</h3>
+<ul>
+<li>หน้านับอายุความอุทธรณ์ 60 วันเพื่อช่วยจัดลำดับ ให้ยึดประกาศของกองทุนเป็นหลัก</li>
+<li>ปุ่มแก้อัตโนมัติต้องมีสิทธิ์เมนูกระทบยอด REP/STM และปุ่มส่งใหม่ต้องมีสิทธิ์เมนูส่งออก OPD ถ้าขึ้นว่าไม่มีสิทธิ์ ให้ผู้ดูแลระบบเพิ่มให้</li>
+</ul></article>
+<article id="eclaimUuc2"><div class="head"><h2>นำเข้าติด C ส่ง UUC2 (ไม่ประสงค์เบิก)</h2><a class="open" href="/#/eclaimUuc2">เปิดหน้านี้</a></div><p>ใช้เมื่อโรงพยาบาลตัดสินใจไม่ขอเบิกรายการที่ติด C แล้ว และต้องการส่งข้อมูลใหม่เป็น UUC2</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>ส่งออกรายการติด C จาก e-Claim แล้วกด <strong>เลือกไฟล์จากเครื่อง</strong> หรือวางตารางแล้วกด <strong>แปลงข้อมูลและจับคู่ HOSxP</strong></li>
+<li>ดูสรุปแยกกลุ่มตาม <strong>รหัสติด C / Deny</strong> <strong>เลขที่ REP</strong> หรือ <strong>ผู้บันทึกชดเชย</strong></li>
+<li>ติ๊กเฉพาะรายการที่ได้รับอนุมัติว่าไม่เบิก</li>
+<li>กด <strong>ตรวจ Preflight</strong> แล้วแก้ข้อผิดพลาด</li>
+<li>กด <strong>Excel สรุป</strong> เก็บเป็นหลักฐาน</li>
+<li>กด <strong>ส่ง API เป็น UUC2</strong> ตรวจจำนวน OPD/IPD และยอดเงิน แล้วกด <strong>ยืนยันส่ง UUC2 ทันที</strong></li>
+</ol>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<p><strong>ยืนยันส่ง UUC2 ทันที</strong> ส่งข้อมูลเข้า FDH จริงแบบไม่ขอเบิก เท่ากับสละการเบิกของรายการนั้นในรอบนี้ จึงควรมีผู้มีอำนาจอนุมัติเป็นลายลักษณ์อักษรก่อน</p>
+<p>รายการที่ยังแก้และเบิกได้ ให้ใช้หน้ารายการติด C / ปฏิเสธจ่ายแทน</p></article>
+<article id="collaboration"><div class="head"><h2>ศูนย์ตรวจสอบ (LINE)</h2><a class="open" href="/#/collaboration">เปิดหน้านี้</a></div><p>ใช้ดูงานที่ทีมต้องแก้ และคุยกันในกลุ่มเดียวทั้งบนเว็บและมือถือ</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>แท็บ <strong>ภาพรวม</strong> ดูจำนวนงานและสิ่งที่ควรทำก่อน</li>
+<li>แท็บ <strong>ต้องแก้ไข</strong> กดรายการเพื่อเปิดหน้าที่เกี่ยวข้อง</li>
+<li>แท็บ <strong>แชตกลุ่ม</strong> พิมพ์ข้อความ แนบเอกสาร รูป หรือถ่ายภาพ</li>
+<li>กด <strong>ให้บอทสรุปตอนนี้</strong> เพื่อให้บอทโพสต์สรุปงานวันนี้ลงในห้องแชตของระบบ</li>
+</ol>
+<h3>ระวัง</h3>
+<ul>
+<li>ทุกคนที่มีสิทธิ์เมนูนี้เห็นข้อความและไฟล์แนบ อย่าส่งภาพที่เห็นเลขบัตรประชาชนหรือผลตรวจโดยไม่จำเป็น</li>
+<li>ผู้ดูแลระบบตั้งค่าการแจ้งเตือนเข้ากลุ่ม LINE ในหน้าตั้งค่าระบบ</li>
+</ul></article>
+<header class="module"><h1>REP/STM และกระทบยอด</h1><div class="table"><table>
+<thead>
+<tr>
+<th>คำ</th>
+<th>ความหมาย</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>REP</td>
+<td>ผลตรวจข้อมูลที่กองทุนตอบกลับ บอกว่าผ่านหรือติดรหัสใด และยอดที่คาดว่าจะชดเชย</td>
+</tr>
+<tr>
+<td>STM</td>
+<td>รายการแจ้งยอดโอนของกองทุน</td>
+</tr>
+<tr>
+<td>INV</td>
+<td>รายการยอดสุทธิหรือใบแจ้งหนี้ที่มากับบางกองทุน</td>
+</tr>
+</tbody>
+</table></div>
+<p>ลำดับงาน: นำเข้า REP/STM → กระทบยอด → ตรวจรายการติดรหัสหรือยอด 0 → ส่งต่องานบัญชีตัดลูกหนี้</p></header>
+<article id="repstm"><div class="head"><h2>นำเข้า REP/STM</h2><a class="open" href="/#/repstm">เปิดหน้านี้</a></div><p>ใช้ดึงไฟล์ REP/STM จาก e-Claim หรืออัปโหลดเอง แล้วบันทึกเข้าฐาน REP/STM ของโปรแกรม หน้านี้ไม่แก้ HOSxP</p>
+<h3>วิธีที่ 1 ดึงจาก e-Claim สปสช.</h3>
+<ol>
+<li>เลือกแท็บ <strong>ดึงจาก e-Claim สปสช.</strong> แล้วกด <strong>เชื่อมต่อ e-Claim</strong></li>
+<li>ถ้าเข้าด้วยรหัสผ่านไม่ได้ กด <strong>สลับไปใช้ QR ThaID</strong> แล้วให้เจ้าของบัญชีสแกนเอง</li>
+<li>เลือกวันที่เริ่มต้น วันที่สิ้นสุด <strong>ประเภทไฟล์</strong> และกองทุน</li>
+<li>ติ๊ก <strong>เฉพาะไฟล์ที่ยังไม่มีในระบบ</strong> และ <strong>นำเข้าฐานข้อมูลหลังโหลดเสร็จ</strong></li>
+<li>กดปุ่มตรวจรายชื่อไฟล์ รอรายชื่อใน <strong>3. รายชื่อไฟล์ที่ต้องโหลด</strong> แล้วกด <strong>ดาวน์โหลด</strong></li>
+<li>ดูสรุปว่าสำเร็จกี่ไฟล์และผิดพลาดกี่ไฟล์ ถ้ามีผิดพลาดกด <strong>ลองใหม่</strong></li>
+<li>กด <strong>ปิดการเชื่อมต่อ</strong> เมื่อเสร็จ</li>
+</ol>
+<p>ถ้าต้องการทำงานอื่นไปด้วย กด <strong>เริ่มซิงค์เบื้องหลัง</strong> แล้วดูความคืบหน้าที่แถบมุมบนขวา</p>
+<h3>วิธีที่ 2 อัปโหลดไฟล์เอง</h3>
+<ol>
+<li>เลือกแท็บ <strong>อัปโหลดไฟล์เอง</strong> แล้วกด <strong>เลือกไฟล์</strong> หรือ <strong>เลือกทั้งโฟลเดอร์</strong></li>
+<li>รองรับ Excel, CSV และ ZIP ให้ใช้ไฟล์ต้นฉบับ ไม่เปิดแล้วบันทึกทับ</li>
+<li>ตรวจชนิดไฟล์ที่ระบบแนะนำว่าเป็น REP, STM หรือ INV และดูตัวอย่างข้อมูล</li>
+<li>กรอก <strong>ผู้นำเข้า</strong> และ <strong>หมายเหตุ</strong> เช่น งวดเดือน</li>
+<li>กด <strong>นำเข้ารายการที่พร้อม</strong></li>
+</ol>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>นำเข้ารายการที่พร้อม</strong></td>
+<td>เพิ่มข้อมูลในฐาน REP/STM ไฟล์ซ้ำจะถูกข้าม</td>
+</tr>
+<tr>
+<td><strong>นำเข้าซ้ำ</strong></td>
+<td>แทนข้อมูลชุดเดิมของไฟล์นั้นหลังยืนยัน</td>
+</tr>
+<tr>
+<td><strong>บันทึกการตั้งค่า</strong></td>
+<td>เปลี่ยนบัญชี e-Claim และรอบดึงอัตโนมัติของทั้งโรงพยาบาล เฉพาะผู้ดูแลระบบ</td>
+</tr>
+</tbody>
+</table></div>
+<h3>ระวัง</h3>
+<ul>
+<li>ถ้าระบบแจ้งว่านำเข้าไม่สมบูรณ์ ให้ถือว่างวดนั้นยังไม่ครบ อย่าเพิ่งสรุปยอด</li>
+<li>ชีตประกอบไม่บวกยอดซ้ำกับไฟล์หลัก ให้ติ๊ก <strong>รวม Sub file / ชีตข้อมูลประกอบ</strong> เมื่อต้องการเก็บรายละเอียดเท่านั้น</li>
+<li>นำเข้าผิดไฟล์ ให้ผู้ดูแลระบบลบทั้งชุดในหน้าจัดการฐานข้อมูล REP/STM</li>
+</ul></article>
+<article id="repstmDownload"><div class="head"><h2>ดาวน์โหลดไฟล์ REP/STM/INV</h2><a class="open" href="/#/repstmDownload">เปิดหน้านี้</a></div><p>คลังไฟล์ต้นฉบับที่ระบบเก็บไว้บนเซิร์ฟเวอร์ ใช้เมื่อต้องส่งไฟล์ให้บัญชีหรือตรวจย้อนหลัง หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>เลือกเดือนทางรายการเดือน หรือกด <strong>ทุกเดือน</strong></li>
+<li>กรองด้วย <strong>สิทธิกองทุน</strong> <strong>ประเภทผู้ป่วย</strong> และ <strong>การนำเข้า</strong></li>
+<li>กด <strong>ดาวน์โหลด</strong> ทีละไฟล์ หรือติ๊กหลายไฟล์แล้วกด <strong>ดาวน์โหลดที่เลือกเป็น ZIP</strong></li>
+</ol>
+<ul>
+<li>ถ้าเลือก <strong>ยังไม่ได้นำเข้า</strong> แล้วพบไฟล์ ให้กลับไปนำเข้าให้ครบก่อนกระทบยอด</li>
+<li>ZIP หนึ่งชุดไม่เกิน 500 ไฟล์</li>
+<li>ไฟล์มีข้อมูลผู้ป่วย ห้ามส่งผ่านแชตสาธารณะ</li>
+</ul></article>
+<article id="reconciliation"><div class="head"><h2>กระทบยอด REP/STM</h2><a class="open" href="/#/reconciliation">เปิดหน้านี้</a></div><p>ใช้เทียบยอดตั้งลูกหนี้ของแต่ละ Visit กับ REP, STM และ INV เพื่อหารายการที่ยังไม่มีผลหรือยอดไม่ตรง หน้านี้อ่านอย่างเดียว</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่รับบริการ <strong>ประเภทผู้ป่วย</strong> และ <strong>สิทธิใน HOSxP</strong> แล้วกด <strong>โหลดข้อมูล</strong></li>
+<li>เริ่มจากสถานะ <strong>รอ REP</strong> ตรวจว่านำเข้าไฟล์ครบงวดหรือยัง</li>
+<li>เลือกสถานะ <strong>ยอดต่าง</strong> แล้วเรียงตามส่วนต่าง เพื่อดูรายที่ต่างมากก่อน</li>
+<li>กด <strong>Excel สรุปผู้บริหาร (ทุก Visit)</strong> หรือ <strong>Excel รายการที่แสดง</strong></li>
+</ol>
+<h3>สถานะ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>สถานะ</th>
+<th>ความหมาย</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>ตรงกัน</strong></td>
+<td>ยอดลูกหนี้เท่ากับ REP/STM</td>
+</tr>
+<tr>
+<td><strong>ยอดต่าง</strong></td>
+<td>ได้น้อยหรือมากกว่ายอดตั้ง ให้ดูประเด็นในแถว</td>
+</tr>
+<tr>
+<td><strong>รอ REP</strong></td>
+<td>ยังไม่พบผลตอบรับ</td>
+</tr>
+<tr>
+<td><strong>รอ STM/INV</strong></td>
+<td>มี REP แล้ว ยังไม่พบยอดโอน</td>
+</tr>
+<tr>
+<td><strong>เสร็จสิ้น (มีเงิน INV)</strong></td>
+<td>มียอด INV แล้ว</td>
+</tr>
+<tr>
+<td><strong>ไม่มีข้อมูล</strong></td>
+<td>ไม่พบทั้ง REP และ STM</td>
+</tr>
+</tbody>
+</table></div>
+<h3>ระวัง</h3>
+<ul>
+<li>INV อาจเป็นเงินก้อนเดียวกับ STM ห้ามนำมาบวกกัน</li>
+<li>STM ที่ไม่ทราบยอดจ่ายไม่นับเป็น 0</li>
+<li>หน้านี้ไม่ตัดลูกหนี้ให้ การตัดบัญชีทำที่เมนู 2. รับชำระ &amp; ตัดลูกหนี้</li>
+</ul></article>
+<article id="stmZeroAudit"><div class="head"><h2>ตรวจ STM / REP ยอด 0</h2><a class="open" href="/#/stmZeroAudit">เปิดหน้านี้</a></div><p>ใช้หาสาเหตุของรายการที่กองทุนจ่าย 0 บาท แล้วเตรียมแก้หรือส่งใหม่ เลือกแท็บ <strong>STM จ่าย 0</strong> หรือแท็บ REP Data Sheet 0</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่นำเข้าไฟล์ แล้วกด <strong>ค้นหา</strong></li>
+<li>คงตัวกรอง <strong>ยังไม่เคยส่ง FDH (แนะนำ)</strong> ไว้ เพื่อไม่ให้ส่งซ้ำ</li>
+<li>กด <strong>ดูหลักฐาน</strong> อ่านเหตุผลจาก REP เทียบกับข้อมูล HIS ปัจจุบัน</li>
+<li>แก้ข้อมูลใน HOSxP</li>
+<li>ติ๊กเลือกรายการที่แก้แล้ว เลือก <strong>ช่องทางส่งต่อ</strong> กรอก <strong>ผลการตรวจ / สิ่งที่แก้ไข</strong> และติ๊กยืนยัน</li>
+<li>กด <strong>เปิดหน้าส่งออก OPD</strong> หรือ <strong>เปิดหน้าส่งออก IPD</strong> ระบบจะพาไปหน้าส่งออกเฉพาะรายการที่เลือก ยังไม่ได้ส่งเคลมให้</li>
+</ol>
+<h3>แถบสถานะการจัดการ</h3>
+<ul>
+<li><strong>รอจัดการ</strong> ยังไม่มีคนทำ</li>
+<li><strong>ส่งแล้ว รอผล</strong> ส่งใหม่แล้ว รอ REP รอบหน้า</li>
+<li><strong>ตัดยอด / ผ่านแล้ว</strong> ปิดงานแล้ว</li>
+</ul>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>แก้ไขอัตโนมัติ</strong> และ <strong>แก้ไขอัตโนมัติที่เลือก</strong></td>
+<td>แก้ HOSxP จริง ไม่มีปุ่มย้อนกลับ</td>
+</tr>
+<tr>
+<td><strong>แก้ไขอัตโนมัติทุกรายการ</strong></td>
+<td>แก้ HOSxP ทุกรายการตามตัวกรอง ไม่ใช่เฉพาะหน้าที่เห็น</td>
+</tr>
+<tr>
+<td><strong>ตัดยอด</strong> และ <strong>ตัดยอดที่เลือก</strong></td>
+<td>ปิดงานในคิวนี้พร้อมเหตุผล ไม่ใช่การตัดลูกหนี้ทางบัญชี กด <strong>ยกเลิกตัดยอด</strong> ได้</td>
+</tr>
+<tr>
+<td><strong>ซิงค์ตัดยอดอัตโนมัติ</strong></td>
+<td>ปิดงานของรายการที่ FDH ผ่านหรือได้รับเงินใน STM แล้ว</td>
+</tr>
+</tbody>
+</table></div>
+<h3>ระวัง</h3>
+<ul>
+<li>จำนวนที่เห็นนับเป็นแถว หนึ่ง Visit อาจมีบางแถวได้ 0 และบางแถวได้เงินแล้ว จึงไม่ใช่ยอดเสียหาย</li>
+<li>รายการที่เคยส่ง FDH แล้ว ถ้าส่งซ้ำจะถูกปฏิเสธว่าเป็น Duplicate Visit</li>
+<li>ปุ่มแก้อัตโนมัติและตัดยอดต้องมีสิทธิ์เมนูกระทบยอด REP/STM ร่วมด้วย</li>
+</ul></article>
+<article id="repSheetZeroAudit"><div class="head"><h2>ตรวจ REP Data Sheet 0</h2><a class="open" href="/#/repSheetZeroAudit">เปิดหน้านี้</a></div><p>หน้านี้ใช้หน้าจอเดียวกับตรวจ STM / REP ยอด 0 แต่เปิดที่ข้อมูล REP Data Sheet 0 ทันที ไม่มีในเมนูกลุ่ม เข้าได้จากปุ่ม <strong>ตรวจ REP Data Sheet 0</strong> ในหน้านำเข้า REP/STM หรือกระทบยอด</p>
+<p>ขั้นตอน ปุ่ม และข้อควรระวังเหมือนหัวข้อก่อนหน้า ให้อ่าน <a href="#stmZeroAudit">ตรวจ STM / REP ยอด 0</a></p>
+<ul>
+<li>กองทุน HERB_GB อาจยังรอประมวลผล จึงเห็นเป็น 0 ชั่วคราว</li>
+<li>รหัส W305 ให้ตรวจการอนุมัติ และ D011 ให้ตรวจการเปิดแก้ไขใน eClaim/OSR</li>
+</ul></article>
+<article id="repDailySummary"><div class="head"><h2>สรุป REP รายวัน</h2><a class="open" href="/#/repDailySummary">เปิดหน้านี้</a></div><p>ใช้ดูว่าแต่ละวันที่รับบริการมี REP และ STM กลับมาครบแค่ไหน หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>เลือกช่วงวันที่ <strong>ประเภทผู้ป่วย</strong> และ <strong>สถานะ REP</strong> แล้วกด <strong>โหลดข้อมูล</strong></li>
+<li>ดูคอลัมน์ <strong>ยังไม่พบ REP</strong> หาวันที่สูงผิดปกติ</li>
+<li>กดวันที่เพื่อดูราย Visit แล้วกด VN/AN เพื่อดูวินิจฉัย หัตถการ แล็บ และค่าใช้จ่าย</li>
+<li>กด <strong>ส่งออก Excel</strong> เพื่อแจกงาน</li>
+</ol>
+<ul>
+<li>วันที่ในตารางคือวันที่รับบริการหรือวันจำหน่าย ไม่ใช่วันที่นำเข้าไฟล์</li>
+<li>ป้าย UUC2 ในหน้านี้หมายถึงยังไม่พบ REP ไม่ได้ยืนยันว่ารายการนั้นถูกส่งแบบไม่ประสงค์เบิก</li>
+</ul></article>
+<header class="module"><h1>ทะเบียนลูกหนี้ค่ารักษา</h1><p>หมวดนี้มีคู่มือเฉพาะที่ละเอียดกว่า รวมตัวอย่างใบสำคัญและการปิดงวด: <a href="manual_ar_monthly.html">คู่มืองานลูกหนี้ค่ารักษารายเดือน</a></p>
+<p>งานต่อเดือนมี 3 ขั้น: ตั้งลูกหนี้ → รับชำระและตัดลูกหนี้ → ตรวจงบทดลองแล้วปิดงวด จากนั้นจึงพิมพ์แบบราชการและรายงาน</p></header>
+<article id="receivable"><div class="head"><h2>1. ตั้งลูกหนี้ประจำเดือน &amp; ปรับปรุงสิทธิ</h2><a class="open" href="/#/receivable">เปิดหน้านี้</a></div><p>ใช้ดึงค่ารักษาของเดือนจาก HOSxP มาจับคู่ผังบัญชี แล้วบันทึกเป็นลูกหนี้ของเดือนนั้น</p>
+<p>ในหน้าเดียวกันมีแท็บปรับปรุงสิทธิ อ่านที่ <a href="#receivableAdjustment">ปรับปรุง/เปลี่ยนสิทธิย้อนหลัง</a></p>
+<ol>
+<li>เลือกเดือนที่จะตั้งลูกหนี้ แล้วโหลดรายการ</li>
+<li>ตรวจสิทธิที่ยังไม่ได้จับคู่ผังบัญชี ถ้ามีให้ผู้ดูแลระบบแก้การจับคู่ก่อน</li>
+<li>เทียบจำนวนรายและยอดกับรายงาน HOSxP</li>
+<li>บันทึกงวด แล้วไปตรวจยอดตั้งหนี้ในหน้างบทดลอง</li>
+</ol>
+<p>การบันทึกเขียนลงทะเบียนลูกหนี้ของโปรแกรม ไม่แก้ HOSxP เดือนที่ปิดแล้วห้ามตั้งซ้ำ ให้ใช้หนังสือปรับปรุงสิทธิ</p>
+<p>อ่านขั้นตอนเต็มที่ <a href="manual_ar_monthly.html#chapter-3">บทที่ 3</a> และการแก้เดือนที่ปิดแล้วที่ <a href="manual_ar_monthly.html#chapter-4">บทที่ 4</a></p></article>
+<article id="receivableSettlement"><div class="head"><h2>2. รับชำระ &amp; ตัดลูกหนี้ (STM / กองทุน / SMT)</h2><a class="open" href="/#/receivableSettlement">เปิดหน้านี้</a></div><p>ใช้บันทึกเงินที่ได้รับ แล้วตัดลูกหนี้ราย Visit ตาม STM กองทุนอื่น หรือ พ.ร.บ.</p>
+<p>ในหน้าเดียวกันมีแท็บเงินโอน SMT อ่านที่ <a href="#smtBudget">ตัดลูกหนี้ SMT / e-Budget</a></p>
+<ol>
+<li>ยืนยันก่อนว่าเงินเข้าบัญชีจริง และรู้ยอดกับวันที่โอน</li>
+<li>เลือกงวด STM หรือแหล่งเงิน แล้วตรวจรายการที่ระบบจับคู่</li>
+<li>ตรวจผลต่าง แล้วตรวจใบสำคัญก่อนบันทึก</li>
+<li>แนบหลักฐานการโอน</li>
+</ol>
+<p>ถ้าบันทึกผิด ให้ยกเลิกรายการพร้อมเหตุผล ไม่แก้ด้วยการลงรายการซ้ำ</p>
+<p>อ่านขั้นตอนเต็มที่ <a href="manual_ar_monthly.html#chapter-5">บทที่ 5</a> รหัสคู่บัญชีในใบสำคัญต้องให้งานบัญชียืนยันก่อนใช้จริง ดู <a href="manual_ar_monthly.html#chapter-9">บทที่ 9</a></p></article>
+<article id="receivableAdjustment"><div class="head"><h2>ปรับปรุง/เปลี่ยนสิทธิย้อนหลัง (รวมในหน้า 1)</h2><a class="open" href="/#/receivableAdjustment">เปิดหน้านี้</a></div><p>ใช้เมื่อผู้ป่วยเปลี่ยนสิทธิหรือยอดเปลี่ยนหลังส่งบัญชีแล้ว ปกติเปิดจากหน้า 1</p>
+<ol>
+<li>กด <strong>ตรวจเปลี่ยนแปลง</strong> ของงวดที่ปิดไว้ ระบบจะเทียบกับ HOSxP ปัจจุบัน</li>
+<li>ตรวจทีละรายว่าเป็น <strong>เปลี่ยนสิทธิ์</strong> <strong>แก้ยอดเงิน</strong> หรือ <strong>ถูกลบ / ยอด 0</strong></li>
+<li>ถ้าไม่พบรายที่ต้องการ กด <strong>เพิ่มรายการแก้ไขสิทธิ์เอง (ย้อนหลัง)</strong> แล้วค้นด้วย VN หรือ AN</li>
+<li>กด <strong>ออกหนังสือขอเปลี่ยนแปลงลูกหนี้สิทธิ์ (ใบปะหน้า + รายตัว)</strong> ตรวจตัวอย่าง แล้วกด <strong>บันทึกออกเลขหนังสือ</strong></li>
+<li>พิมพ์ให้ผู้มีอำนาจลงนาม</li>
+</ol>
+<p>ก่อนออกหนังสือให้ตรวจว่า Visit นั้นไม่เคยอยู่ในหนังสือฉบับอื่น ถ้าออกผิดให้ยกเลิกพร้อมเหตุผล</p></article>
+<article id="arTrialBalance"><div class="head"><h2>3. งบทดลอง &amp; ทะเบียนคุมลูกหนี้</h2><a class="open" href="/#/arTrialBalance">เปิดหน้านี้</a></div><p>ใช้ตรวจยอดลูกหนี้ยกมา เพิ่ม ลด และคงเหลือของแต่ละผังบัญชี แล้วปิดงวด</p>
+<p>แท็บ <strong>รายงานและ Excel</strong> ในหน้าเดียวกันมี <a href="#officialReceivable">แบบลูกหนี้ราชการ 4 แบบ</a> และ <a href="#receivableStandardReport">รายงานลูกหนี้ 8 รูปแบบ</a></p>
+<ol>
+<li>เลือกงวด แล้วตรวจว่ายอดยกมาเท่ากับยอดคงเหลือของเดือนก่อน</li>
+<li>ตรวจยอดตั้งหนี้กับหน้า 1 และยอดรับชำระกับหน้า 2</li>
+<li>ดูรายการตรวจก่อนปิดงวด แก้ให้ครบทุกข้อ</li>
+<li>ให้งานบัญชีเทียบกับงบทดลองของโรงพยาบาลก่อนล็อกงวด</li>
+</ol>
+<p>อ่าน <a href="manual_ar_monthly.html#chapter-6">บทที่ 6</a> และ <a href="manual_ar_monthly.html#chapter-7">บทที่ 7</a> ก่อนใช้ปุ่มจับคู่ตัดหนี้ ตัดเหมา หรือล็อกงวด</p></article>
+<article id="officialReceivable"><div class="head"><h2>แบบลูกหนี้ราชการ 4 แบบ</h2><a class="open" href="/#/officialReceivable">เปิดหน้านี้</a></div><p>ใช้ดูและพิมพ์แบบลูกหนี้ที่ส่งหน่วยงานราชการ หน้านี้อ่านอย่างเดียว เปิดเป็นแท็บในหน้า 3</p>
+<ol>
+<li>เลือกปีงบประมาณและเดือน แล้วเลือกแบบที่ 1 ถึง 4</li>
+<li>ตรวจยอดรวมให้เท่ากับงบทดลองของเดือนเดียวกัน</li>
+<li>กด <strong>พิมพ์ A4</strong> หรือ <strong>Excel ทั้ง 4 แบบ</strong></li>
+</ol>
+<p>อ่านเพิ่มที่ <a href="manual_ar_monthly.html#chapter-10">บทที่ 10</a></p></article>
+<article id="receivableStandardReport"><div class="head"><h2>รายงานลูกหนี้ 8 รูปแบบ</h2><a class="open" href="/#/receivableStandardReport">เปิดหน้านี้</a></div><p>ใช้พิมพ์รายงานลูกหนี้ผู้ป่วยนอกและผู้ป่วยในแบบสรุป แยกตามสิทธิ หรือแจกแจงรายคน หน้านี้อ่านอย่างเดียว เปิดเป็นแท็บในหน้า 3</p>
+<ol>
+<li>เลือกช่วงวันที่ หรือกด <strong>เดือนนี้</strong> <strong>เดือนที่แล้ว</strong></li>
+<li>เลือกรูปแบบ เช่น <strong>สรุปรวมสิทธิ</strong> <strong>แยกตามสิทธิ</strong> หรือ <strong>แจกแจงรายละเอียด</strong></li>
+<li>กด <strong>คำนวณรายงาน</strong> แล้วกด <strong>พิมพ์ / PDF</strong> หรือ <strong>ส่งออก Excel</strong></li>
+</ol>
+<p>แบบแจกแจงรายละเอียดมีข้อมูลผู้ป่วย แจกเฉพาะผู้ที่เกี่ยวข้อง</p></article>
+<article id="smtBudget"><div class="head"><h2>ตัดลูกหนี้ SMT / e-Budget</h2><a class="open" href="/#/smtBudget">เปิดหน้านี้</a></div><p>ใช้ดูงวดเงินที่ สปสช. โอนเข้าบัญชี (SMT / e-Budget) เทียบกับ Statement ที่นำเข้าแล้ว เปิดเป็นแท็บในหน้า 2</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือก <strong>ปีงบประมาณ</strong> แล้วกด <strong>ดึงข้อมูลจาก SMT</strong></li>
+<li>ดูแถบ <strong>รายการโอนเงิน</strong> และ <strong>ยังไม่มี Statement</strong></li>
+<li>งวดที่ยังไม่มี Statement ให้นำเข้าไฟล์ STM ก่อน หรือใช้ <strong>ดาวน์โหลดรายตัว (ThaID)</strong></li>
+<li>งวดที่มี STM แล้ว กด <strong>นำไปกรอกใบสำคัญ</strong> ระบบจะพาวันที่โอน เลขงวด และยอดไปหน้าตัดลูกหนี้</li>
+</ol>
+<h3>อ่านผล</h3>
+<ul>
+<li><strong>เงินโอนเข้าบัญชีจริง (สุทธิ)</strong> คือยอดหลังหักชะลอโอนและหักกลบ ใช้ยอดนี้เทียบธนาคาร</li>
+<li><strong>งวดที่ตัดหนี้แล้ว</strong> นับเฉพาะงวดที่ลงใบสำคัญในโปรแกรมแล้ว</li>
+</ul>
+<p>ปุ่ม <strong>ดึงข้อมูลจาก SMT</strong> บันทึกรายการโอนลงฐานของโปรแกรมเท่านั้น ยังไม่ตัดลูกหนี้และไม่ลงบัญชี</p></article>
+<header class="module"><h1>การเงิน รพ.สต. และต้นทุน</h1><p>ลำดับงานจ่ายเงิน รพ.สต.: พึงจ่าย รพ.สต. (นำเข้า) → ตรวจการจ่ายยาและรหัสโรค → ดู Case และทุน → คำนวณจ่ายเงินและพิมพ์ใบสำคัญ</p></header>
+<article id="hsubPayment"><div class="head"><h2>พึงจ่าย รพ.สต. (H-Sub)</h2><a class="open" href="/#/hsubPayment">เปิดหน้านี้</a></div><p>ใช้นำเข้า Statement พึงจ่ายของ รพ.สต. แล้วดูยอดราย รพ.สต. และเทียบกับเงินโอน</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>กด <strong>เลือกไฟล์</strong> เลือกได้หลายไฟล์ (.xls, .xlsx, .csv)</li>
+<li>ตรวจข้อความสรุปว่านำเข้าสำเร็จครบทุกไฟล์</li>
+<li>เลือก <strong>รพ.สต.</strong> หรือ <strong>หนังสือ REP</strong> ที่ต้องการ</li>
+<li>แท็บ <strong>ยอดราย รพ.สต.</strong> ดูยอดแยกหมวด</li>
+<li>แท็บ <strong>หักทุนและยอดจ่ายคืน</strong> ดูยอดหลังหักทุน</li>
+<li>แท็บ <strong>เทียบ e-Budget</strong> ตรวจว่ายอดตามหนังสือ REP ตรงกับเงินโอน</li>
+<li>แท็บ <strong>รายบุคคล</strong> ใช้ค้นรายคนเมื่อ รพ.สต. ทักท้วง</li>
+</ol>
+<p>สูตร: ยอดจ่ายคืน = ชดเชยยา H-Sub (1) − ทุน PPFS (2) − ทุนยา (3)</p>
+<h3>ระวัง</h3>
+<ul>
+<li>ถ้าขึ้นว่าอ่านทุนยาจาก รพ.สต. ไม่สำเร็จ ยอดจ่ายคืนจะสูงกว่าความจริง กด <strong>ลองใหม่</strong> ก่อนใช้</li>
+<li>ขณะใช้ตัวกรอง ยอดชดเชยถูกกรองแต่ทุนถูกหักเต็ม กด <strong>ล้างตัวกรอง</strong> ก่อนนำยอดไปจ่าย</li>
+<li>การนำเข้าเก็บในฐานของโปรแกรม ไม่แก้ HOSxP</li>
+</ul></article>
+<article id="pcuHerbal"><div class="head"><h2>จ่ายยาสมุนไพร 46 รายการ (รพ.สต.)</h2><a class="open" href="/#/pcuHerbal">เปิดหน้านี้</a></div><p>ใช้เทียบยาสมุนไพร Triferdine และ Folic ที่ รพ.สต. จ่ายจริงกับยอดชดเชย และตรวจรหัสโรคที่ทำให้เบิกไม่ได้</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือก <strong>หน่วยบริการ</strong> <strong>หมวดยา</strong> และช่วงวันที่</li>
+<li>กด <strong>ทดสอบการเชื่อมต่อ</strong> ถ้ามีแห่งใดต่อไม่ได้ ยอดของแห่งนั้นจะขาด</li>
+<li>แท็บ <strong>สรุปราย รพ.สต.</strong> กด <strong>ดูรายคน</strong> เมื่อต้องการรายละเอียด</li>
+<li>แท็บ <strong>ตรวจรหัสโรคกับยา</strong> เปิดกลุ่ม <strong>ขาดรหัสโรค</strong> และ <strong>ยาไม่ตรงกับโรค</strong></li>
+<li>กด <strong>ส่งออก Excel ที่กรองไว้</strong> ส่งให้ รพ.สต. ตรวจเวชระเบียนและแก้ในระบบของตนเอง</li>
+</ol>
+<h3>ระวัง</h3>
+<ul>
+<li>รหัสที่แนะนำเป็นแนวทาง ผู้ให้บริการต้องยืนยันจากอาการจริง</li>
+<li><strong>กำไรหลังหักทุนยา</strong> ยังไม่หักทุน PPFS ห้ามใช้เป็นยอดจ่าย ให้ใช้หน้าคำนวณจ่ายเงิน รพ.สต.</li>
+<li>ปุ่ม <strong>ตั้งค่าการเชื่อมต่อ</strong> ใช้ได้เฉพาะผู้ดูแลระบบ หน้านี้อ่านฐาน รพ.สต. อย่างเดียว</li>
+</ul></article>
+<article id="pcuPayout"><div class="head"><h2>คำนวณจ่ายเงิน รพ.สต.</h2><a class="open" href="/#/pcuPayout">เปิดหน้านี้</a></div><p>ใช้คำนวณยอดจ่ายสุทธิให้แต่ละ รพ.สต. และพิมพ์ใบสำคัญจ่าย</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่รับบริการและ <strong>หมวดยา</strong></li>
+<li>เลือก <strong>วิธีหักทุนยา HOSxP (3)</strong> ตามมติที่ตกลงกับเครือข่าย</li>
+<li>เลือก <strong>ส่วนแบ่งให้ รพ.สต.</strong> และ <strong>ค่าบริหาร รพ.แม่ข่าย</strong></li>
+<li>ถ้าต้องการกันเงินรายการที่รหัสโรคไม่ตรงกับยา ให้ติ๊กช่องกันเงินสำรอง</li>
+<li>ตรวจตารางทีละแห่ง แล้วกด <strong>ใบสำคัญจ่าย</strong> ตรวจตัวเลขและกด <strong>พิมพ์ A4</strong></li>
+</ol>
+<h3>ห้ามใช้ยอดเมื่อ</h3>
+<ul>
+<li>ตารางขึ้นว่าอ่านต้นทุนไม่ได้</li>
+<li>ขึ้นว่ายังไม่มีผลงาน PPFS ของเครือข่าย เพราะทุนข้อ (2) จะเป็น 0</li>
+<li>ขึ้นว่าอ่านผลตรวจรหัสโรคไม่สำเร็จ เพราะเงินกันสำรองจะเป็น 0</li>
+</ul>
+<p>ทุน Triferdine และ Folic หักครั้งเดียวในข้อ (2) แล้ว ไม่หักซ้ำในข้อ (3)</p>
+<p>หน้านี้คำนวณและพิมพ์เท่านั้น ไม่บันทึกว่าจ่ายแล้วและไม่ลงบัญชี ให้เก็บใบที่ลงนามแล้วพร้อม Excel ของรอบนั้นไว้เป็นหลักฐาน เพราะผลอาจเปลี่ยนเมื่อคำนวณใหม่</p></article>
+<article id="pcuCaseCost"><div class="head"><h2>จำนวน Case &amp; ราคาทุน (รพ.สต.)</h2><a class="open" href="/#/pcuCaseCost">เปิดหน้านี้</a></div><p>ใช้ดูว่าแต่ละ รพ.สต. จ่ายยาอะไร กี่ครั้ง และใช้ทุนเท่าไร หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>เลือก <strong>หน่วยบริการ</strong> <strong>หมวดยา</strong> และช่วงวันที่</li>
+<li>ดู <strong>ทุนเฉลี่ยต่อ Case</strong> เทียบระหว่างแห่ง</li>
+<li>แท็บ <strong>เทียบยาแต่ละตัวข้าม รพ.สต.</strong> ใช้หายาที่ใช้ต่างกันมาก</li>
+<li>กด <strong>ดูรายคน</strong> เมื่อต้องตรวจรายละเอียด</li>
+</ol>
+<p>ผู้ป่วยที่ได้ยาหลายตัวถูกนับหลาย Case จึงไม่ใช่จำนวนคน</p></article>
+<article id="unitCostProfit"><div class="head"><h2>คำนวณต้นทุน &amp; กำไรขาดทุนรายหน่วย</h2><a class="open" href="/#/unitCostProfit">เปิดหน้านี้</a></div><p>ใช้เทียบต้นทุนกับยอดเรียกเก็บของยาและบริการแต่ละรายการ</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่ <strong>แผนก</strong> <strong>หน่วยบริการ</strong> และ <strong>สิทธิการรักษา</strong> แล้วกด <strong>คำนวณใหม่</strong></li>
+<li>ถ้าขึ้นว่ามีรายการยังไม่มีต้นทุน กด <strong>ดูรายการ</strong> แล้วกด <strong>ตั้งต้นทุน</strong></li>
+<li>ใส่ต้นทุนและที่มา แล้วกด <strong>บันทึกต้นทุน</strong></li>
+<li>เปิดกลุ่ม <strong>ขาดทุน</strong> เพื่อดูรายการที่ต้องทบทวนราคา</li>
+</ol>
+<h3>ระวัง</h3>
+<ul>
+<li>รายรับในหน้านี้คือยอดเรียกเก็บใน HOSxP ไม่ใช่เงินที่ได้รับจริง</li>
+<li>ต้นทุนที่ตั้งเองมีผลกับทุกช่วงวันที่และทุกคนที่ใช้หน้านี้ แต่ไม่แก้ต้นทุนใน HOSxP</li>
+</ul></article>
+<article id="misCompare"><div class="head"><h2>เทียบ MIS HOS vs STM/SMT</h2><a class="open" href="/#/misCompare">เปิดหน้านี้</a></div><p>ใช้เทียบยอดจากเว็บ MIS HOS ของ สปสช. กับ STM และเงินโอน SMT ที่มีในโปรแกรม หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>เลือกปีงบประมาณ ตรวจเดือนที่ MIS ตัดยอดล่าสุด แล้วกด <strong>ซิงก์จาก MIS HOS</strong></li>
+<li>ดูหน้าภาพรวม แล้วกดเข้าหมวดที่ต่างกันมาก</li>
+<li>ใช้ <strong>ดูคอลัมน์ดิบจาก MIS</strong> เมื่อต้องการตัวเลขตามต้นฉบับ</li>
+<li>กด <strong>ส่งออก Excel</strong></li>
+</ol>
+<p>ก่อนสรุปว่าเงินขาด ให้ตรวจว่าเดือนตัดยอดของ MIS ตรงกับช่วงที่นำเข้า STM และนำเข้าไฟล์ครบแล้ว</p></article>
+<article id="accountingRevenueBudget"><div class="head"><h2>รายงานบัญชี / ประมาณการรายได้</h2><a class="open" href="/#/accountingRevenueBudget">เปิดหน้านี้</a></div><p>ใช้สรุปค่ารักษา OPD/IPD ตามรหัสบัญชีรายได้ และประมาณการรายได้ตามแบบฟอร์มบัญชี</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือก <strong>ปีงบประมาณ</strong> หรือช่วงวันที่ แล้วกด <strong>ดึงข้อมูลและตรวจยอด</strong></li>
+<li>ดูว่าขึ้น <strong>ยอดจัดกลุ่มครบ</strong> ถ้าไม่สมดุล ให้เปิดดูสิทธิที่ต้องตรวจจับคู่</li>
+<li>กรอกอัตราต่อ Visit หรือต่อ RW ตามเอกสารที่งานบัญชีใช้</li>
+<li>ส่วน IPD รายเดือน กด <strong>ดึงรายงาน IPD</strong> เพื่อดู CMI</li>
+<li>กด <strong>Excel</strong> เก็บผล อัตราที่กรอกจำไว้ในเบราว์เซอร์เครื่องนั้นแยกตามปีงบประมาณ เครื่องอื่นจะไม่เห็น</li>
+</ol>
+<p>สูตร: Total Charge = จำนวน Visit × อัตราต่อ Visit หรือ SumAdjRW × อัตราต่อ RW ตัวเลขนี้เป็นประมาณการ ไม่ใช่รายได้ที่รับจริง</p></article>
+<header class="module"><h1>กองทุนเฉพาะ</h1></header>
+<article id="specific"><div class="head"><h2>กองทุนเฉพาะ (FDH / 43 / KTB / อื่นๆ)</h2><a class="open" href="/#/specific">เปิดหน้านี้</a></div><p>ใช้ตรวจว่าผู้ป่วยที่เข้าข่ายแต่ละกองทุนมีรหัสโรค แล็บ ยา หัตถการ และรหัสบริการครบหรือไม่ เช่น ANC คัดกรองเบาหวาน สมุนไพร Palliative และเปลี่ยนสิทธิทันที</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกกองทุน กองทุนที่เห็นขึ้นกับสิทธิ์ของบัญชีผู้ใช้และการตั้งค่าของโรงพยาบาล</li>
+<li>เลือกวันที่เริ่มและวันที่สิ้นสุด แล้วกด <strong>ดึงข้อมูล</strong></li>
+<li>อ่าน <strong>เงื่อนไขการตรวจสอบ</strong> ของกองทุนนั้นก่อนดูตาราง</li>
+<li>กด <strong>เฉพาะไม่สมบูรณ์</strong> เพื่อดูรายที่ขาดข้อมูล แล้วส่งให้ผู้ให้บริการตรวจเวชระเบียนและแก้ใน HOSxP</li>
+<li>ดึงข้อมูลใหม่ แล้วกด <strong>เลือกยังไม่ส่ง/ติด C</strong></li>
+<li>กด <strong>ส่ง FDH API</strong> แล้วกด <strong>ตรวจสอบสถานะ FDH</strong></li>
+<li>กดเลข REP หรือ STM ในแถวเพื่อดูผลย้อนหลัง</li>
+</ol>
+<p>กองทุนช่องทาง 43 แฟ้ม KTB หรือ NTIP ให้ใช้หน้านี้ตรวจความครบ แล้วส่งตามช่องทางของกองทุนนั้น</p>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<p>ปุ่มเหล่านี้เขียนลง HOSxP ของผู้ป่วยจริง ผู้กดต้องเห็นหลักฐานในเวชระเบียนก่อนทุกครั้ง</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>ส่ง FDH API</strong></td>
+<td>ส่ง Visit ที่เลือกเข้า FDH จริงหลังยืนยัน</td>
+</tr>
+<tr>
+<td><strong>เติม Auto</strong> และ <strong>เติมข้อมูลที่ขาดอัตโนมัติทั้งหมด</strong></td>
+<td>เพิ่มรหัสวินิจฉัยหรือรหัสบริการ (ADP) ที่ขาดของงานคัดกรอง ระบบตรวจเกณฑ์ซ้ำก่อนบันทึก</td>
+</tr>
+<tr>
+<td><strong>เติม Diagnosis</strong> (สมุนไพร)</td>
+<td>เพิ่มรหัสโรคที่ผู้ใช้เลือกเอง ต้องตรงกับอาการจริง</td>
+</tr>
+<tr>
+<td><strong>ตรวจและเติม</strong> (ยาพอกเข่า)</td>
+<td>เพิ่มหรือแทนรายการบริการพอกเข่า ต้องเลือกผู้ให้บริการก่อน</td>
+</tr>
+<tr>
+<td><strong>ลบ WALKIN</strong> และ <strong>ตรวจสิทธิแล้ว ตั้ง C</strong> (เปลี่ยนสิทธิทันที)</td>
+<td>ลบรายการ WALKIN ราคา 0 บาท หรือเปลี่ยนค่าสิทธิของ Visit</td>
+</tr>
+<tr>
+<td><strong>ลบรายการ Palliative</strong></td>
+<td>ลบรหัสโรคและรายการบริการ Palliative ของ Visit ที่ไม่เข้าเกณฑ์</td>
+</tr>
+<tr>
+<td><strong>ยืนยันเป็น visit เยี่ยมบ้าน</strong></td>
+<td>เปลี่ยนประเภท Visit เป็นเยี่ยมบ้าน</td>
+</tr>
+<tr>
+<td><strong>กู้คืนทั้งหมด</strong> (มอร์ฟีน)</td>
+<td>เพิ่มรหัส Z51.5 / Z71.8 ให้ผู้ป่วยที่ได้ยากลุ่มมอร์ฟีน</td>
+</tr>
+</tbody>
+</table></div>
+<p>ระบบเก็บประวัติการแก้เหล่านี้ไว้ แต่ไม่มีปุ่มย้อนกลับในหน้าจอ ถ้ากดผิดให้แจ้งผู้ดูแลระบบพร้อม VN และเวลา</p>
+<h3>ระวัง</h3>
+<ul>
+<li>เงื่อนไขที่แสดงเป็นกฎที่ตั้งไว้ในโปรแกรม ถ้าประกาศกองทุนเปลี่ยน ให้ยึดประกาศและแจ้งผู้ดูแลระบบ</li>
+<li>ข้อมูลครบไม่ได้แปลว่าอนุมัติ ต้องรอผล REP</li>
+<li>อย่าใช้ปุ่มเติมทั้งหมด ถ้ายังไม่ได้สุ่มเปิดเวชระเบียนเทียบ</li>
+</ul></article>
+<article id="fundFdh"><div class="head"><h2>กองทุน FDH / e-Claim</h2><a class="open" href="/#/fundFdh">เปิดหน้านี้</a></div><p>หน้าจอเดียวกับกองทุนเฉพาะ แต่แสดงเฉพาะกองทุนที่เบิกผ่าน FDH หรือ e-Claim เช่น Palliative, Telemedicine, สมุนไพร, ANC และคัดกรองเบาหวาน</p>
+<p>เมนูนี้ไม่อยู่ในกลุ่มเมนู ใช้เมื่อผู้ดูแลระบบให้สิทธิ์เฉพาะช่องทาง วิธีใช้และปุ่มที่แก้ข้อมูล อ่านที่ <a href="#specific">กองทุนเฉพาะ</a></p></article>
+<article id="fund43"><div class="head"><h2>กองทุน 43 แฟ้ม</h2><a class="open" href="/#/fund43">เปิดหน้านี้</a></div><p>หน้าจอเดียวกับกองทุนเฉพาะ แต่แสดงเฉพาะบริการที่ใช้ข้อมูล 43 แฟ้ม เช่น ยาพอกเข่า นวดไทย ประคบ อบไอน้ำ คัดกรอง NCD พัฒนาการเด็ก จอประสาทตา และเท้าเบาหวาน</p>
+<p>ใช้ตรวจความครบก่อนส่งออก 43 แฟ้มจาก HOSxP การแก้ข้อมูลในหน้านี้ไม่ได้ส่ง 43 แฟ้มให้ วิธีใช้อ่านที่ <a href="#specific">กองทุนเฉพาะ</a></p></article>
+<article id="fundKtb"><div class="head"><h2>กองทุน KTB / NTIP</h2><a class="open" href="/#/fundKtb">เปิดหน้านี้</a></div><p>หน้าจอเดียวกับกองทุนเฉพาะ แต่แสดงเฉพาะบริการที่บันทึกเบิกในระบบ KTB หรือ NTIP เช่น ซิฟิลิส ไวรัสตับอักเสบ กระดูกพรุน TDAS และ Latent TB</p>
+<p>ใช้ตรวจรายชื่อและหลักฐาน แล้วนำไปบันทึกในระบบของช่องทางนั้น วิธีใช้อ่านที่ <a href="#specific">กองทุนเฉพาะ</a></p></article>
+<article id="fundOther"><div class="head"><h2>กองทุนอื่นๆ</h2><a class="open" href="/#/fundOther">เปิดหน้านี้</a></div><p>หน้าจอเดียวกับกองทุนเฉพาะ แต่แสดงเฉพาะกองทุนที่ไม่อยู่ในสามกลุ่มข้างต้น เช่น ฟอกเลือด (CRRT) วิธีใช้อ่านที่ <a href="#specific">กองทุนเฉพาะ</a></p></article>
+<article id="monitor"><div class="head"><h2>มอนิเตอร์กองทุน &amp; Fee Schedule</h2><a class="open" href="/#/monitor">เปิดหน้านี้</a></div><p>ใช้ติดตามหน่วยไต โรคเรื้อรัง และ OP Refer ทั้งค่าใช้จ่ายและผล REP/STM หน้านี้อ่านอย่างเดียว</p>
+<h3>หน่วยไตและโรคเรื้อรัง</h3>
+<ol>
+<li>เลือกแท็บกลุ่มผู้ป่วยและช่วงวันที่ แล้วกด <strong>รีโหลด</strong></li>
+<li>ดูรายการที่ขึ้น <strong>หลักฐานฟอกไตไม่ครบ</strong> และ <strong>สิทธิ์เปลี่ยนภายในช่วง</strong> ก่อน</li>
+<li>กดแถวเพื่อดูยา แล็บ ค่าล้างไต ต้นทุน และกำไร</li>
+<li>ตามรายการ <strong>พบ REP · รอ STM</strong> และ <strong>REP/STM ยอดต่าง</strong></li>
+</ol>
+<h3>OP Refer</h3>
+<ol>
+<li>เลือกช่วงวันที่ แล้วกด <strong>ตรวจสอบใหม่</strong></li>
+<li>กรอง <strong>ต้องแก้ข้อมูล</strong> แล้วอ่านการจัดการที่แนะนำ</li>
+<li>ผู้ป่วย Refer ที่ไปเองต้องไม่มีรายการค่ารถ ถ้าใช้รถพยาบาลต้องมีข้อมูลรถครบ</li>
+</ol>
+<p>ต้นทุนแล็บและบริการบางส่วนเป็นค่าที่ตั้งไว้ในโปรแกรม กำไรที่เห็นจึงเป็นประมาณการ</p></article>
+<article id="fsMonitor"><div class="head"><h2>มอนิเตอร์ Fee Schedule</h2><a class="open" href="/#/fsMonitor">เปิดหน้านี้</a></div><p>ใช้สรุปรายการ Fee Schedule ตามสิทธิ เทียบยอดใน HOSxP กับอัตราตามคู่มือ หน้านี้อ่านอย่างเดียวและไม่อยู่ในกลุ่มเมนู</p>
+<ol>
+<li>เลือกวันที่เริ่มและวันที่สิ้นสุด แล้วกด <strong>ดึงข้อมูล</strong></li>
+<li>ดู <strong>ส่วนต่างสุทธิ</strong> และรายการที่ขึ้นว่าต่าง</li>
+<li>ตรวจราคาและจำนวนใน HOSxP แล้วกด <strong>ส่งออก Excel</strong> ส่งผู้รับผิดชอบ</li>
+</ol></article>
+<article id="dentalAudit"><div class="head"><h2>ตรวจสอบงานห้องฟัน</h2><a class="open" href="/#/dentalAudit">เปิดหน้านี้</a></div><p>ใช้ตรวจว่ารหัสโรคสัมพันธ์กับหัตถการทันตกรรม และหัตถการถูกบันทึกครบก่อนส่งเบิก</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่ หมวดบริการ และสิทธิ แล้วกด <strong>ค้นหา</strong></li>
+<li>กรองมีข้อผิดพลาดเร่งด่วนก่อน แล้วกด <strong>ดูรายละเอียด</strong> เพื่อเทียบโรค หัตถการ ซี่ฟัน และค่าบริการ</li>
+<li>ให้ทันตบุคลากรตรวจเวชระเบียน แล้วแก้ใน HOSxP</li>
+<li>กด <strong>รีเฟรช</strong> ตรวจว่ารายการผ่านแล้ว</li>
+<li>เลือกรายการแล้วกด <strong>ส่งออก FDH ที่เลือก</strong> เพื่อเปิดหน้าส่งออก OPD เฉพาะรายนั้น ยังไม่ได้ส่งเคลม</li>
+</ol>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<p><strong>แก้ไขอัตโนมัติ</strong> และ <strong>แก้ไขอัตโนมัติทั้งหมด</strong> ใช้ได้เฉพาะผู้ดูแลระบบ และแก้ HOSxP จริงหลังยืนยัน</p>
+<p>ปุ่มนี้ต่างจากปุ่มแก้ไข Auto ในหน้าอื่น เพราะเพิ่มรหัสโรคใหม่จากหัตถการได้ เช่น ขูดหินปูนเพิ่ม K05.1 อุดฟันเพิ่ม K02.1 ผ่าฟันคุดเพิ่ม K01.1 และเพิ่มหรือลบหัตถการบางรายการได้ด้วย</p>
+<p>ให้ใช้เฉพาะเมื่อทันตบุคลากรยืนยันแล้วว่าผู้ป่วยแต่ละรายมีโรคนั้นจริง ไม่ควรกดทั้งหมดเพื่อให้ผ่านการตรวจ</p></article>
+<article id="mophDmht"><div class="head"><h2>MOPH DMHT</h2><a class="open" href="/#/mophDmht">เปิดหน้านี้</a></div><p>ใช้ส่งผลแล็บผู้ป่วยเบาหวานและความดันเข้า MOPH Claim: DM ใช้ HbA1C, HT ใช้ Potassium หรือ Creatinine</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่และโรค ติ๊ก <strong>เฉพาะสิทธิ UC</strong> และ <strong>เฉพาะที่มีเลขปิดสิทธิ์/AuthenCode</strong> ตามต้องการ แล้วโหลดรายการ</li>
+<li>กด <strong>เลือกพร้อมส่ง</strong> แล้วทบทวนผลแล็บและวันที่</li>
+<li>กด <strong>ตรวจสอบสถานะ</strong> เพื่อดูว่าส่งไปแล้วหรือยัง</li>
+<li>ตรวจว่าช่อง <strong>TestZone</strong> ไม่ได้ติ๊ก ถ้าต้องการส่งจริง</li>
+<li>กด <strong>ส่ง MOPH Claim</strong> แล้วอ่านผลทีละแถว</li>
+</ol>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<p><strong>ส่ง MOPH Claim</strong> ส่งข้อมูลออกทันทีโดยไม่มีหน้าต่างยืนยัน ให้ตรวจจำนวนที่เลือกก่อนกด ผลการส่งถูกบันทึกไว้เพื่อกันส่งซ้ำ</p>
+<p>ถ้าผลไม่ชัดเจนหรือเครือข่ายหลุด ให้กด <strong>ตรวจสอบสถานะ</strong> ก่อนส่งซ้ำ</p></article>
+<article id="mophVaccine"><div class="head"><h2>MOPH Vaccine</h2><a class="open" href="/#/mophVaccine">เปิดหน้านี้</a></div><p>ใช้ตรวจและส่งบริการวัคซีน EPI, dT, HPV และ aP เข้า MOPH Claim</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือกช่วงวันที่ ติ๊กชนิดวัคซีนอย่างน้อย 1 ชนิด แล้วโหลดรายการ</li>
+<li>กรอง <strong>ErrorName</strong> เป็น Error แล้วแก้ Lot, Dose, วันหมดอายุ หรืออายุครรภ์ใน HOSxP</li>
+<li>กรอง <strong>ยังไม่ได้ส่ง</strong> แล้วกด <strong>เลือกพร้อมส่ง</strong></li>
+<li>กด <strong>ตรวจสอบสถานะ</strong> ตรวจช่อง <strong>TestZone</strong> แล้วกด <strong>ส่ง MOPH Claim</strong></li>
+</ol>
+<p>ปุ่ม <strong>ส่ง MOPH Claim</strong> ส่งข้อมูลออกทันทีโดยไม่มีหน้าต่างยืนยัน เช่นเดียวกับหน้า MOPH DMHT</p></article>
+<header class="module"><h1>ประกันสังคม</h1><p>ลำดับงาน: จัดทำ DrugCatalog → ส่งออก SSOP/AIPN → นำไฟล์ไปส่งระบบประกันสังคม → นำเข้าผลตอบกลับ → แก้และส่งซ้ำเฉพาะรายที่ติด</p></header>
+<article id="sssExport"><div class="head"><h2>ส่งออก SSOP (ประกันสังคม)</h2><a class="open" href="/#/sssExport">เปิดหน้านี้</a></div><p>ใช้ตรวจและสร้างไฟล์ ZIP สิทธิประกันสังคม ผู้ป่วยนอกเป็น SSOP ผู้ป่วยในเป็น AIPN</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>เลือก <strong>ผู้ป่วยนอก — SSOP</strong> หรือ <strong>ผู้ป่วยใน — AIPN</strong></li>
+<li>เลือกช่วงวันที่ เครือข่าย และคงสถานะ <strong>ยังไม่เคยส่ง (ป้องกันส่งซ้ำ)</strong> แล้วกด <strong>ตรวจสอบข้อมูล</strong></li>
+<li>เปิดผลตรวจ <strong>ต้องแก้ไข</strong> กด <strong>แก้ไข</strong> ในแถว หรือแก้ใน HOSxP แล้วตรวจใหม่</li>
+<li>ใส่ <strong>เลขงวดส่งออก (Batch No.)</strong> ให้ไม่ซ้ำกับงวดก่อน</li>
+<li>เลือกรายการ แล้วกดปุ่มส่งออกเพื่อดาวน์โหลด ZIP</li>
+<li>นำ ZIP ไปส่งในระบบของประกันสังคมเอง โปรแกรมไม่ได้ส่งให้</li>
+</ol>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>บันทึกการแก้ไข</strong> และ <strong>Auto-Fix ก่อนส่ง</strong></td>
+<td>เก็บค่าที่ใช้ในไฟล์ส่งออกไว้ในโปรแกรม ไม่แก้ HOSxP ถ้าต้นทางผิดต้องแก้ HOSxP ด้วย</td>
+</tr>
+<tr>
+<td><strong>ส่งออก</strong></td>
+<td>สร้าง ZIP และบันทึกว่าส่งแล้ว รายการจะหายจากกลุ่มยังไม่เคยส่ง</td>
+</tr>
+</tbody>
+</table></div>
+<p>อย่าเติมเวลาสิ้นสุดบริการด้วยปุ่มอัตโนมัติ ถ้ามีเวลาจริงในเวชระเบียน</p></article>
+<article id="sssRepStm"><div class="head"><h2>REP/STM ประกันสังคม</h2><a class="open" href="/#/sssRepStm">เปิดหน้านี้</a></div><p>ใช้นำเข้าผลตอบกลับของประกันสังคม แล้วแก้และส่งซ้ำเฉพาะรายที่ติด Error</p>
+<h3>นำเข้า</h3>
+<ol>
+<li>แท็บ <strong>นำเข้าไฟล์ตอบกลับ (REP/STM)</strong> เลือกประเภทและเครือข่าย</li>
+<li>กด <strong>เลือกไฟล์ REP/STM</strong> ตรวจตัวอย่างข้อมูล แล้วกดนำเข้า</li>
+<li>ดู <strong>ประวัตินำเข้า SSS</strong> ว่าจำนวนแถวและยอดตรงกับไฟล์</li>
+</ol>
+<p>ถ้าเลือกไฟล์แล้วขึ้นว่าไม่มีสิทธิ์ ให้ผู้ดูแลระบบเพิ่มสิทธิ์เมนูนำเข้า REP/STM</p>
+<h3>แก้ไขและส่งซ้ำ</h3>
+<ol>
+<li>แท็บ <strong>แก้ไขเคสติด Error &amp; ส่งออกซ้ำ</strong> เลือกไฟล์ และกรอง <strong>เฉพาะเคสไม่ผ่าน (C/R)</strong></li>
+<li>อ่านคอลัมน์รหัส Error และคำแนะนำ แล้วกด <strong>แก้ไข</strong></li>
+<li>คงเลข InvNo เดิมไว้ตามคำแนะนำบนหน้าจอ</li>
+<li>เลือก TFlag เป็น <strong>E (แก้ไขส่งซ้ำ)</strong> แล้วกด <strong>ส่งออกเฉพาะเคส Error</strong></li>
+<li>นำ ZIP ไปส่ง แล้วนำเข้าผลรอบใหม่</li>
+</ol>
+<p>ถ้าติดเรื่องยา กด <strong>จัดทำ DrugCatalog</strong> เพื่อแก้ทะเบียนยา การแก้ในหน้านี้ไม่แก้ HOSxP</p></article>
+<article id="drugCatalog"><div class="head"><h2>จัดทำ DrugCatalog (สกส./สปสช.)</h2><a class="open" href="/#/drugCatalog">เปิดหน้านี้</a></div><p>ใช้ตรวจทะเบียนยาและส่งออกไฟล์ DrugCatalog ของ สปสช. สกส. และ FDH</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>นำเข้าไฟล์ตอบกลับล่าสุดก่อน กด <strong>เลือกไฟล์ตอบกลับ</strong></li>
+<li>เลือกตัวกรองต้องแก้ไข หรือขาด TMTID</li>
+<li>กด <strong>แก้ไข</strong> ตรวจ TMTID, NDC24, ISED, ราคา และ UpdateFlag กับทะเบียนยาจริง แล้วกด <strong>บันทึกการแก้ไข</strong></li>
+<li>เลือก <strong>ราคาที่ส่งออก</strong> และรายการยา</li>
+<li>กดปุ่มส่งออกของกองทุนที่ต้องการ แล้วนำไฟล์ไปส่งเอง</li>
+</ol>
+<h3>UpdateFlag</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ค่า</th>
+<th>ใช้เมื่อ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A</td>
+<td>เพิ่มรายการใหม่</td>
+</tr>
+<tr>
+<td>E</td>
+<td>แก้ไขรายละเอียด</td>
+</tr>
+<tr>
+<td>U</td>
+<td>ปรับราคา</td>
+</tr>
+<tr>
+<td>D</td>
+<td>ยกเลิก</td>
+</tr>
+</tbody>
+</table></div>
+<h3>ระวัง</h3>
+<ul>
+<li>การแก้ไขเก็บในโปรแกรม ไม่เปลี่ยนทะเบียนยาใน HOSxP</li>
+<li>ติ๊ก <strong>แทนที่ข้อมูลเดิมของกองทุนนี้</strong> หรือกด <strong>ล้าง</strong> จะลบผลตอบกลับเดิมที่ใช้เทียบ</li>
+<li>ให้เภสัชกรยืนยันรหัสก่อนส่ง</li>
+</ul></article>
+<header class="module"><h1>ผู้บริหารและวิเคราะห์</h1><p>ตัวเลขในหมวดนี้มาจากหลายแหล่ง ก่อนนำไปรายงานให้ดูเสมอว่าเป็นยอดเรียกเก็บ ยอด REP ยอด STM หรือเงินที่เข้าบัญชี เพราะไม่ใช่ยอดเดียวกัน</p></header>
+<article id="rightsServiceDashboard"><div class="head"><h2>แดชบอร์ดสิทธิรับบริการ (OPD/IPD &amp; AdjRW)</h2><a class="open" href="/#/rightsServiceDashboard">เปิดหน้านี้</a></div><p>ใช้ดูจำนวนผู้รับบริการ ค่ารักษา ยอดใบเสร็จ ยอดเบิกได้ AdjRW และ CMI แยกตามสิทธิ หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>เลือกช่วงเวลา เช่น <strong>เดือนนี้</strong> หรือ <strong>ปีงบประมาณนี้</strong> เลือกประเภทผู้ป่วยและสิทธิ แล้วกด <strong>ดึงข้อมูล</strong></li>
+<li>แท็บ <strong>แยกตามแต่ละสิทธิ</strong> ดูรายสิทธิ</li>
+<li>แท็บแนวโน้มดูรายวัน รายเดือน หรือรายปี</li>
+<li>แท็บ <strong>สรุปกลุ่มกองทุน</strong> ใช้ในที่ประชุม แล้วกด <strong>ส่งออก Excel</strong></li>
+</ol>
+<p>OPD นับเป็นครั้ง IPD นับเป็นราย ยอดเบิกได้เป็นยอดตามสิทธิใน HOSxP ยังไม่ใช่เงินที่ได้รับ</p></article>
+<article id="claimChannelHub"><div class="head"><h2>แผนผัง 28 ช่องทางเคลม &amp; เปรียบเทียบรายเดือน</h2><a class="open" href="/#/claimChannelHub">เปิดหน้านี้</a></div><p>ใช้ดูว่าบริการเข้าช่องทางเบิกใด ส่งแล้วเท่าไร ได้เงินเท่าไร และติด C เท่าไร หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>เลือก <strong>ปีงบประมาณ</strong> หรือ <strong>ช่วงวันที่</strong> แล้วกด <strong>แสดงผล</strong></li>
+<li>เลือกมุมมอง <strong>สรุป 5 กลุ่ม</strong> หรือ <strong>แผนผังทุกช่องทาง</strong></li>
+<li>กดตัวเลขเพื่อดูราย Visit กดยอดติด C เพื่อดูรหัสและเหตุผล</li>
+<li>กด <strong>เปรียบเทียบรายเดือน</strong> แล้วเลือกไตรมาสหรือทั้งปี</li>
+<li>กด <strong>ดูวิธีคำนวณ</strong> ก่อนอธิบายตัวเลขให้ผู้อื่น</li>
+</ol>
+<p>ป้ายซ้ำช่องอื่นแปลว่า Visit เดียวกันถูกนับในหลายช่องทาง ห้ามบวกทุกช่องเป็นยอดรวม</p></article>
+<article id="executiveMonitor"><div class="head"><h2>มอนิเตอร์ผู้บริหาร (สิทธิ x บริการ)</h2><a class="open" href="/#/executiveMonitor">เปิดหน้านี้</a></div><p>ใช้ดูตารางสิทธิคูณบริการ เทียบยอดส่งเบิก ติด C ชดเชย และงบ e-Budget หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>เลือกช่วงวันที่หรือปีงบ แล้วกด <strong>โหลดข้อมูลใหม่</strong></li>
+<li>แท็บ <strong>เมทริกซ์ 2 แกน (สิทธิ x บริการ)</strong> สลับดู <strong>ส่งเบิก (Claimed)</strong> <strong>ติด C / Deny</strong> <strong>ชดเชยแล้ว (STM)</strong> หรือ <strong>อัตราชดเชย (%)</strong></li>
+<li>แท็บรหัสติด C สูงสุด ใช้เลือกเรื่องที่จะแก้ก่อน</li>
+<li>แท็บวิเคราะห์จุดผิดพลาด ดูแผนกและรายเคส แล้วกด <strong>ส่งออกสรุปแยกแผนก (Excel)</strong></li>
+</ol>
+<p>ช่วงล่าสุดมักมีอัตราชดเชยต่ำเพราะ STM ยังไม่ออก ไม่ควรเทียบกับเดือนที่ปิดแล้ว</p></article>
+<article id="insuranceOverview"><div class="head"><h2>ภาพรวมประกันสุขภาพ</h2><a class="open" href="/#/insuranceOverview">เปิดหน้านี้</a></div><p>ใช้ดูสถานะงานประกันและลูกหนี้ตามหัวบัญชีในหน้าเดียว ตั้งแต่ปิดสิทธิ ส่ง FDH REP STM จนถึงยอดคาดรับ หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>เลือกช่วงวันที่ แล้วกด <strong>ดูรายงาน</strong></li>
+<li>ดูจำนวนที่ต้องไล่ปิดสิทธิ์ก่อนส่งบัญชี และสิทธิที่ต้องเติมหัวบัญชี</li>
+<li>กด <strong>เปิดหน้า OPD</strong> หรือ <strong>เปิดหน้า IPD</strong> เพื่อไปแก้รายคน</li>
+<li>ใส่ชื่อไฟล์ Vale แล้วกด <strong>อัปเดทข้อมูล Vale</strong> เมื่อต้องการตรวจว่าไฟล์นั้นถูกนำเข้าแล้ว</li>
+</ol>
+<p>ยอดคาดรับเป็นประมาณการ ยอดลูกหนี้ทางบัญชีให้ใช้หน้างบทดลอง</p></article>
+<article id="admin"><div class="head"><h2>Dashboard ภาพรวม</h2><a class="open" href="/#/admin">เปิดหน้านี้</a></div><p>ใช้ดูมูลค่าพร้อมส่ง ค้างแก้ไข และรายได้เสี่ยงตกหล่นของช่วงที่เลือก หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>เลือกช่วงวันที่ หรือกด <strong>วันนี้</strong> <strong>เดือนนี้</strong> <strong>เดือนก่อน</strong></li>
+<li>ดู <strong>มูลค่าค้างแก้ไข</strong> แล้วกด <strong>ดูรายการที่ต้องแก้</strong> ระบบจะเปิดหน้ารายการ OPD ที่กรองไว้</li>
+<li>กด <strong>เปิดหน้ากระทบยอด</strong> เพื่อดูยอดค้างรับ</li>
+</ol>
+<p>ผู้ใช้ต้องมีสิทธิ์เมนูรายการ OPD และกระทบยอด REP/STM ด้วย มิฉะนั้นบางกล่องจะว่าง</p></article>
+<article id="aiReports"><div class="head"><h2>FDH AI Analytics</h2><a class="open" href="/#/aiReports">เปิดหน้านี้</a></div><p>ใช้พิมพ์ขอรายงานเป็นภาษาไทย ระบบค้น HOSxP แบบอ่านอย่างเดียวแล้วสร้าง Excel หรือ Word</p>
+<h3>ขั้นตอน</h3>
+<ol>
+<li>พิมพ์หัวข้อ ช่วงเวลา คอลัมน์ และรูปแบบไฟล์ เช่น จำนวนผู้ป่วยนอกแยกแผนก เดือนธันวาคม 2569 เป็น Excel</li>
+<li>ตรวจตัวอย่าง ช่วงวันที่ และเงื่อนไขที่ระบบใช้</li>
+<li>ถ้ายังไม่ตรง พิมพ์แก้ต่อได้เลย</li>
+<li>กด <strong>Excel</strong> หรือ <strong>Word</strong> แล้วดาวน์โหลด</li>
+<li>เริ่มเรื่องใหม่ให้กด <strong>บทสนทนาใหม่</strong></li>
+</ol>
+<h3>ระวัง</h3>
+<ul>
+<li>เทียบยอดกับรายงานมาตรฐานอย่างน้อยหนึ่งครั้งก่อนใช้รายงานแบบใหม่</li>
+<li>กด <strong>จำเป็นต้นแบบรายงาน</strong> เฉพาะผลที่ตรวจแล้ว รายการจะรอการตรวจสอบก่อนนำกลับมาใช้</li>
+<li>แท็บคลังความรู้ AI ใช้เก็บกติกาและวิธีแก้ ห้ามใส่ชื่อ HN เลขบัตร หรือข้อมูลผู้ป่วย</li>
+</ul></article>
+<article id="hospitalReports"><div class="head"><h2>ศูนย์รายงานโรงพยาบาล</h2><a class="open" href="/#/hospitalReports">เปิดหน้านี้</a></div><p>รวมรายงานสำเร็จรูปจาก HOSxP แบ่งเป็นงานบริการ งานบริหาร คุณภาพ และการเงิน หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>เลือกหมวด แล้วเลือกรายงาน ดูป้ายว่า <strong>พร้อมใช้</strong> <strong>ใช้ได้บางส่วน</strong> หรือ <strong>รอเชื่อมข้อมูล</strong></li>
+<li>เลือกช่วงวันที่ รายงานรายคนต้องใส่ HN, VN หรือ AN</li>
+<li>เลือก <strong>รูปแบบไฟล์</strong> แล้วกด <strong>สร้างรายงาน</strong></li>
+<li>ตรวจตัวอย่างและข้อจำกัดของข้อมูล แล้วกด <strong>ดาวน์โหลดไฟล์</strong></li>
+</ol>
+<p>ถ้าให้ AI ช่วยสรุป ให้ตรวจข้อความกับตารางก่อนใช้ ตัวเลขในตารางเป็นหลัก</p></article>
+<article id="ssjRawServ"><div class="head"><h2>รายงานส่ง สสจ (RawServ)</h2><a class="open" href="/#/ssjRawServ">เปิดหน้านี้</a></div><p>ใช้สร้างข้อมูลบริการ 54 รายการตามแม่แบบของ สสจ. หน้านี้อ่านอย่างเดียวและไม่ส่งไฟล์ให้</p>
+<ol>
+<li>เลือก <strong>ประจำเดือน</strong> และ <strong>ปี พ.ศ.</strong> แล้วกด <strong>ค้นหา / คำนวณ</strong></li>
+<li>ตรวจ OPD 18 รายการ และ IPD 36 รายการ</li>
+<li>เปิดรายละเอียดการจับคู่สิทธิ ตรวจว่าสิทธิใหม่ถูกจัดเข้ากลุ่มที่ถูกต้อง</li>
+<li>กด <strong>ส่งออก template_ข้อมูลบริการ.xlsx</strong> แล้วส่งตามช่องทางของ สสจ.</li>
+</ol></article>
+<article id="annualCheckupReport"><div class="head"><h2>หลักฐานเบิกตรวจสุขภาพ</h2><a class="open" href="/#/annualCheckupReport">เปิดหน้านี้</a></div><p>ใช้พิมพ์หลักฐานการเบิกค่าตรวจสุขภาพประจำปี ทั้งตารางรวมและใบรายบุคคล หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>เลือกช่วงวันที่และสิทธิ แล้วกด <strong>ค้นหาข้อมูล</strong></li>
+<li>กรอกปี ส่วนราชการ และผู้ลงนาม</li>
+<li>ติ๊กเลือกผู้รับบริการ ตรวจอายุ รายการตรวจ และราคา</li>
+<li>กด <strong>พิมพ์ตารางรวม</strong> หรือ <strong>พิมพ์ใบรายบุคคล</strong></li>
+</ol>
+<p>ตรวจรายการและราคาเทียบประกาศที่ใช้ในปีนั้นก่อนลงนาม</p></article>
+<article id="revenueOpportunity"><div class="head"><h2>โอกาสสร้างรายได้</h2><a class="open" href="/#/revenueOpportunity">เปิดหน้านี้</a></div><p>ใช้หาบริการที่ทำแล้วแต่ข้อมูลไม่ครบ ยังไม่ส่ง หรือยังไม่ได้เงิน หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>เลือกช่วงวันที่ แล้วกด <strong>วิเคราะห์ข้อมูล</strong></li>
+<li>กดการ์ดกลุ่มบริการ แล้วกรองสถานะ <strong>ต้องแก้ข้อมูล</strong></li>
+<li>อ่าน <strong>หลักฐานที่พบ</strong> และ <strong>สิ่งที่ขาด</strong> แล้วกด <strong>ดูวิธีทำ</strong></li>
+<li>มอบหมายผู้รับผิดชอบและแก้ใน HOSxP</li>
+</ol>
+<p>ค่าใช้จ่าย ยอดเคลม และยอดรับเป็นคนละยอด เครื่องหมาย — แปลว่ายังไม่มีหลักฐาน ไม่ใช่ศูนย์บาท</p>
+<p>ถ้าหน้าแจ้งว่าไม่มีสิทธิ์ ให้ผู้ดูแลระบบเพิ่มสิทธิ์เมนูรายการ OPD หรือมอนิเตอร์กองทุนด้วย</p></article>
+<article id="ppfsBenchmark"><div class="head"><h2>เทียบยอดจัดสรร PPFS</h2><a class="open" href="/#/ppfsBenchmark">เปิดหน้านี้</a></div><p>ใช้เทียบรายงาน PP Fee Schedule ของ สปสช. กับยอด STM ที่นำเข้าในโปรแกรม หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>ตรวจ HCODE แล้วโหลดรายงาน</li>
+<li>เลือกดูเป็นจำนวนเงิน จำนวนครั้ง หรือจำนวนคน</li>
+<li>ดูช่องว่างรายปีและรายการที่ได้เงินสูงสุด</li>
+<li>กด <strong>ส่งออก Excel</strong></li>
+</ol>
+<p>ช่องว่างอาจเกิดจากนำเข้า STM ไม่ครบงวดหรือช่วงข้อมูลไม่ตรงกัน ให้ตรวจสองเรื่องนี้ก่อนสรุปว่าไม่ได้เบิก</p></article>
+<article id="ppfsVisitMatch"><div class="head"><h2>จับคู่บริการ PPFS</h2><a class="open" href="/#/ppfsVisitMatch">เปิดหน้านี้</a></div><p>ใช้ตรวจราย Visit ว่ารายการ P&amp;P / PPFS ที่ตั้งยอดไว้มี REP และ STM กลับมาแล้วหรือไม่ หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>เลือกช่วงวันที่ ประเภท และสิทธิ แล้วกด <strong>ตรวจสอบ</strong></li>
+<li>ดูสถานะ <strong>ยังไม่พบ REP</strong> <strong>ยังไม่พบ STM</strong> และ <strong>ยอดต่าง</strong></li>
+<li>อ่านคอลัมน์ประเด็นและเลขรับกลับ</li>
+<li>กด <strong>Excel</strong> ส่งให้ผู้รับผิดชอบ</li>
+</ol></article>
+<article id="ucOutsideCup"><div class="head"><h2>UC นอก CUP (WALKIN)</h2><a class="open" href="/#/ucOutsideCup">เปิดหน้านี้</a></div><p>ใช้ตรวจผู้ป่วยบัตรทองนอก CUP ว่ามีรหัสบริการ WALKIN และรหัสโรคสัมพันธ์กับหัตถการ พร้อมติดตามยอดเรียกเก็บจาก HMAIN</p>
+<h3>ตรวจเวชระเบียน</h3>
+<ol>
+<li>แท็บตรวจสอบความถูกต้องเวชระเบียน เลือกช่วงวันที่ แล้วกด <strong>ตรวจสอบเวชระเบียน</strong></li>
+<li>กรองเสี่ยงติด C แล้วกด <strong>ตรวจ Visit</strong> เพื่อดูอาการ โรค หัตถการ และค่าใช้จ่าย</li>
+<li>ให้ผู้ให้บริการแก้ใน HOSxP แล้วตรวจใหม่</li>
+</ol>
+<h3>กระทบยอด HMAIN</h3>
+<ol>
+<li>แท็บ <strong>กระทบยอดและตามจ่าย HMAIN</strong> เลือกปีงบและประเภท แล้วกด <strong>ค้นหาข้อมูล</strong></li>
+<li>ดูตาราง <strong>ยอดตาม HMAIN</strong> กด <strong>เลือก</strong> หน่วยที่ต้องติดตาม</li>
+<li>กด <strong>ดูข้อมูล Visit</strong> หรือกดสถานะเพื่อดูเลข REP, STM และ INV</li>
+</ol>
+<h3 class="write">ปุ่มที่แก้ข้อมูลหรือส่งออกนอกระบบ</h3>
+<p>ทุกปุ่มในตารางนี้ใช้ได้เฉพาะผู้ดูแลระบบ และเขียนลง HOSxP จริง</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>เติม WALKIN อัตโนมัติ</strong> (ช่องติ๊ก)</td>
+<td>เมื่อเปิดไว้ ทุกครั้งที่หน้านี้ตรวจพบรายการที่ขาด ระบบจะเพิ่มให้ทันทีโดยไม่ถาม เบราว์เซอร์จำค่านี้ไว้</td>
+</tr>
+<tr>
+<td><strong>เพิ่ม WALKIN อัตโนมัติทันที</strong></td>
+<td>เพิ่มรายการ WALKIN ราคา 0 บาทลงใบสั่งยา</td>
+</tr>
+<tr>
+<td><strong>แก้ไขอัตโนมัติ</strong> และ <strong>แก้ไขอัตโนมัติทุกเคสในหน้านี้</strong></td>
+<td>เพิ่มหรือสลับรหัสโรคตามหัตถการทันตกรรม เช่น K05.1, K02.1, K01.1</td>
+</tr>
+<tr>
+<td><strong>สั่งรัน Batch ทันที</strong> และการเปิด Batch อัตโนมัติ</td>
+<td>ให้เซิร์ฟเวอร์ทำสองเรื่องข้างต้นตามรอบ ครอบคลุมวันย้อนหลังที่ตั้งไว้</td>
+</tr>
+</tbody>
+</table></div>
+<p>รหัสโรคที่ระบบเพิ่มให้เป็นการเดาจากหัตถการ ต้องให้ผู้ให้บริการยืนยันก่อน จึงไม่ควรเปิดการแก้รหัสโรคใน Batch อัตโนมัติ</p></article>
+<header class="module"><h1>ระบบและอ้างอิง</h1></header>
+<article id="memberAdmin"><div class="head"><h2>สมาชิกและสิทธิ์เมนู</h2><a class="open" href="/#/memberAdmin">เปิดหน้านี้</a></div><p>ใช้เพิ่มผู้ใช้ อนุมัติผู้สมัคร กำหนดเมนู และปลดล็อกเครื่องที่ใส่รหัสผิดหลายครั้ง เฉพาะผู้ดูแลระบบ</p>
+<h3>เพิ่มหรืออนุมัติผู้ใช้</h3>
+<ol>
+<li>ผู้ใช้สมัครเองที่หน้าเข้าสู่ระบบ แล้วผู้ดูแลกด <strong>Approve</strong> หรือผู้ดูแลกรอกช่อง <strong>เพิ่มผู้ใช้</strong> เอง</li>
+<li>เลือกกลุ่มให้ตรงหน้าที่</li>
+<li>กด <strong>กองทุน</strong> เพื่อกำหนดกองทุนที่เข้าถึงได้ แล้วกด <strong>บันทึกสิทธิ์กองทุน</strong></li>
+<li>คนลาออกให้กด <strong>ปิดใช้</strong> ทันที</li>
+</ol>
+<h3>กำหนดเมนูของกลุ่ม</h3>
+<ol>
+<li>กด <strong>กลุ่มใหม่</strong> หรือกดกลุ่มเดิมเพื่อแก้</li>
+<li>เลือกชุดสิทธิ์สำเร็จรูปที่ใกล้เคียง แล้วปรับรายเมนู</li>
+<li>กด <strong>บันทึกกลุ่ม</strong> แล้วให้ผู้ใช้เข้าใหม่และลองเปิดหน้าที่ต้องใช้</li>
+</ol>
+<h3>เมนูที่ต้องให้พร้อมกัน</h3>
+<p>บางหน้าใช้ข้อมูลของอีกเมนู ถ้าให้สิทธิ์เมนูเดียว ปุ่มบางปุ่มจะแจ้งว่าไม่มีสิทธิ์</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>เมนูที่ใช้</th>
+<th>ต้องให้เมนูนี้ด้วย</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ส่งออก IPD</td>
+<td>รายการ IPD และส่งออก OPD</td>
+</tr>
+<tr>
+<td>มอนิเตอร์เคลม IPD</td>
+<td>ภาพรวมประกันสุขภาพ และกระทบยอด REP/STM</td>
+</tr>
+<tr>
+<td>ปิดสิทธิ สปสช. (ปุ่มดึง Authen Code)</td>
+<td>ตรวจสอบ Authen สปสช.</td>
+</tr>
+<tr>
+<td>มอนิเตอร์งานเคลมรายวัน (ปุ่มส่ง FDH)</td>
+<td>ส่งออก OPD</td>
+</tr>
+<tr>
+<td>เคสบัตรทองรอเบิก (UUC1) และจับคู่บริการ PPFS (ตัวเลือกสิทธิ)</td>
+<td>กระทบยอด REP/STM</td>
+</tr>
+<tr>
+<td>รายการติด C / ปฏิเสธจ่าย (ปุ่มแก้และส่งใหม่)</td>
+<td>กระทบยอด REP/STM และส่งออก OPD</td>
+</tr>
+<tr>
+<td>ตรวจ STM / REP ยอด 0 (ปุ่มแก้และตัดยอด)</td>
+<td>กระทบยอด REP/STM</td>
+</tr>
+<tr>
+<td>กองทุนเฉพาะ และกองทุน FDH / e-Claim (ดูผล REP/STM)</td>
+<td>กระทบยอด REP/STM</td>
+</tr>
+<tr>
+<td>กองทุน 43 แฟ้ม, KTB, อื่นๆ</td>
+<td>กองทุนเฉพาะ และกระทบยอด REP/STM</td>
+</tr>
+<tr>
+<td>REP/STM ประกันสังคม (อ่านไฟล์)</td>
+<td>นำเข้า REP/STM</td>
+</tr>
+<tr>
+<td>พึงจ่าย รพ.สต. (ดึงทุนยา)</td>
+<td>จ่ายยาสมุนไพร 46 รายการ</td>
+</tr>
+<tr>
+<td>Dashboard ภาพรวม</td>
+<td>รายการ OPD และกระทบยอด REP/STM</td>
+</tr>
+<tr>
+<td>โอกาสสร้างรายได้</td>
+<td>รายการ OPD</td>
+</tr>
+</tbody>
+</table></div>
+<p>ชุดสิทธิ์สำเร็จรูปบางชุดยังไม่มีเมนูคู่ครบ เช่น เจ้าหน้าที่เคลมไม่มีเมนูกระทบยอด REP/STM ให้ตรวจกับตารางนี้ทุกครั้ง</p>
+<h3>ปลดล็อกเครื่อง</h3>
+<p>ดูรายการใน <strong>ปลดล็อกเครื่องที่เข้าสู่ระบบไม่ผ่าน (Login Lockout)</strong> ตรวจว่าเป็นเครื่องของเจ้าหน้าที่จริง แล้วกด <strong>ปลดล็อกเครื่องนี้</strong> ถ้าเป็นเครื่องที่ไม่รู้จัก ให้แจ้งฝ่าย IT ก่อน</p></article>
+<article id="repstmManage"><div class="head"><h2>จัดการฐานข้อมูล REP/STM</h2><a class="open" href="/#/repstmManage">เปิดหน้านี้</a></div><p>ใช้ลบไฟล์ REP/STM/INV ที่นำเข้าผิดทั้งชุด เฉพาะผู้ดูแลระบบ</p>
+<ol>
+<li>ค้นด้วยเลข Batch ชื่อไฟล์ หรือผู้นำเข้า แล้วกด <strong>ค้นหา</strong></li>
+<li>กด <strong>ดูข้อมูล</strong> ตรวจว่าเป็นชุดที่ต้องลบจริง</li>
+<li>ตรวจกับงานบัญชีว่า STM ชุดนั้นยังไม่ถูกใช้ตัดลูกหนี้</li>
+<li>กด <strong>ลบทั้ง Batch</strong> ใส่ <strong>เหตุผลในการลบ</strong> พิมพ์ข้อความยืนยัน แล้วกด <strong>ยืนยันลบทั้ง Batch</strong></li>
+</ol>
+<p>การลบมีผลกับทุกหน้าที่ใช้ REP/STM และเลือกลบรายคนไม่ได้ ถ้าลบผิดต้องนำเข้าไฟล์ต้นฉบับใหม่ ถ้าไฟล์ถูกแต่ต้องการข้อมูลล่าสุด ให้ใช้ <strong>นำเข้าซ้ำ</strong> ในหน้านำเข้าแทน</p></article>
+<article id="icd9Lookup"><div class="head"><h2>ค้นหารหัสหัตถการ ICD-9</h2><a class="open" href="/#/icd9Lookup">เปิดหน้านี้</a></div><p>ใช้ค้นรหัสหัตถการ ICD-9-CM และดูว่าเกี่ยวกับกองทุนใด หน้านี้อ่านอย่างเดียว</p>
+<ol>
+<li>พิมพ์รหัสหรือชื่อภาษาอังกฤษ เช่น 45.23 หรือ colonoscopy</li>
+<li>จำกัดผลด้วยหมวดหมู่หรือกองทุน</li>
+<li>กด <strong>ก๊อปปี้</strong> แล้วนำรหัสไปวางใน HOSxP</li>
+<li>แท็บ <strong>หัตถการใช้บ่อยใน รพ.</strong> ช่วยหารหัสที่ใช้ประจำ</li>
+</ol>
+<p>กองทุนที่แสดงเป็นความเกี่ยวข้อง ไม่ใช่การรับรองว่าเบิกได้</p></article>
+<article id="guide"><div class="head"><h2>คู่มือกองทุน</h2><a class="open" href="/#/guide">เปิดหน้านี้</a></div><p>รวม Checklist ของแต่ละกองทุน ว่าต้องใช้รหัสโรคใด ต้องกรอกอะไร และข้อผิดพลาดที่พบบ่อย</p>
+<ol>
+<li>ค้นชื่อกองทุน รหัสโรค หรืออาการ</li>
+<li>เปิดหัวข้อ แล้วอ่าน Diag ข้อมูลที่ต้องมี และหลักฐานประกอบ</li>
+<li>แท็บคลังความรู้ AI ใช้ค้นบทความเพิ่มเติม</li>
+</ol>
+<p>ถ้าต้องการวิธีใช้แต่ละหน้าจอ ให้ใช้คู่มือเล่มนี้ ถ้าต้องการเกณฑ์ของกองทุน ให้ใช้หน้าคู่มือกองทุน และยึดประกาศล่าสุดเป็นหลัก</p></article>
+<article id="settings"><div class="head"><h2>ตั้งค่าระบบ</h2><a class="open" href="/#/settings">เปิดหน้านี้</a></div><p>ใช้ตั้งค่าโรงพยาบาล การเชื่อมต่อ ผังบัญชี และอัปเดตรุ่น เฉพาะผู้ดูแลระบบ เปิดจากเมนูชื่อผู้ใช้มุมขวาบน</p>
+<h3>แท็บที่มี</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>แท็บ</th>
+<th>ใช้ทำอะไร</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>ตรวจความพร้อมระบบ</strong></td>
+<td>ดูตารางและรหัสที่ HOSxP ยังขาด เริ่มจากแท็บนี้</td>
+</tr>
+<tr>
+<td><strong>เติมรหัส Master Data</strong></td>
+<td>เติมรหัสยา 24 หลัก รหัส ADP และ HIPDATA</td>
+</tr>
+<tr>
+<td><strong>ฐานข้อมูล HOSxP</strong></td>
+<td>ตั้งค่าฐานของโรงพยาบาลและ รพ.สต.</td>
+</tr>
+<tr>
+<td><strong>เชื่อมต่อ FDH</strong></td>
+<td>บัญชีและ URL ของ FDH</td>
+</tr>
+<tr>
+<td><strong>อัปเดตระบบ</strong></td>
+<td>ติดตั้งรุ่นใหม่หรือย้อนรุ่น</td>
+</tr>
+<tr>
+<td><strong>ขอบเขตบริการ / WALKIN</strong></td>
+<td>สิทธินอก CUP หมู่บ้านในเขต และเครือข่าย รพ.สต.</td>
+</tr>
+<tr>
+<td><strong>ผู้ลงนามและกองทุน</strong></td>
+<td>ชื่อผู้ลงนามในรายงาน และกองทุนที่แสดง</td>
+</tr>
+<tr>
+<td><strong>ต้นทุนและกฎ Lab</strong></td>
+<td>ต้นทุนที่ใช้คำนวณหน่วยไตและแล็บ</td>
+</tr>
+<tr>
+<td><strong>ICD-10 / LOS</strong></td>
+<td>วันนอนเป้าหมายตามรหัสโรค</td>
+</tr>
+<tr>
+<td><strong>บัญชีและข้อมูลขั้นสูง</strong></td>
+<td>ผังบัญชีของแต่ละสิทธิ และกฎระบบ</td>
+</tr>
+</tbody>
+</table></div>
+<h3>ขั้นตอนเปลี่ยนค่า</h3>
+<ol>
+<li>กด <strong>Export JSON</strong> เก็บค่าปัจจุบันก่อน</li>
+<li>แก้เฉพาะช่องที่ต้องการ แล้วกด <strong>บันทึกการเปลี่ยนแปลง</strong></li>
+<li>ส่วนที่มีปุ่มบันทึกของตัวเอง เช่น <strong>บันทึกการจับคู่</strong> <strong>บันทึก LOS</strong> และ <strong>บันทึกเครือข่าย</strong> ต้องกดแยก</li>
+<li>กดทดสอบการเชื่อมต่อ แล้วลองเปิดหน้าที่เกี่ยวข้อง</li>
+</ol>
+<h3 class="write">ปุ่มที่ต้องระวัง</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>ปุ่ม</th>
+<th>ผลที่เกิดขึ้น</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>ซิงค์เข้า HOSxP</strong></td>
+<td>เขียนรหัสมาตรฐานทับทะเบียนยา ค่าบริการ และสิทธิใน HOSxP มีผลทั้งโรงพยาบาล ต้องสำรองฐานก่อน</td>
+</tr>
+<tr>
+<td><strong>บันทึกใน FDH Checker</strong></td>
+<td>เก็บรหัสไว้ใช้ในโปรแกรม ไม่แก้ HOSxP ใช้ปุ่มนี้ก่อนได้</td>
+</tr>
+<tr>
+<td><strong>ยืนยันและอัปเดตระบบ</strong></td>
+<td>ติดตั้งรุ่นใหม่และรีสตาร์ต ผู้ใช้ทุกคนจะหลุดชั่วครู่ ทำนอกเวลางาน</td>
+</tr>
+<tr>
+<td><strong>ยืนยันอัปเดตสำรองทันที</strong> และ <strong>ปลดล็อกสถานะค้าง</strong></td>
+<td>ใช้เมื่อวิธีปกติไม่ได้ผล และตรวจแล้วว่าไม่มีงานอัปเดตกำลังทำ</td>
+</tr>
+<tr>
+<td><strong>ยืนยันและย้อนเวอร์ชัน</strong></td>
+<td>กลับไปใช้โปรแกรมรุ่นก่อน ไม่ได้ย้อนข้อมูลในฐาน</td>
+</tr>
+<tr>
+<td><strong>บันทึกการจับคู่</strong></td>
+<td>เปลี่ยนผังบัญชีของสิทธิ มีผลกับการตั้งลูกหนี้ครั้งต่อไป ให้งานบัญชียืนยันก่อน</td>
+</tr>
+</tbody>
+</table></div>
+<p>ห้ามส่งไฟล์ตั้งค่า รหัสผ่าน หรือ Token ผ่านแชต</p></article></main></div><script>
+const links=[...document.querySelectorAll('aside a')],q=document.getElementById('q'),none=document.getElementById('none');
+const texts=new Map(links.map(a=>[a,(a.textContent+' '+document.getElementById(a.hash.slice(1)).textContent).toLowerCase()]));
+function filter(){const w=q.value.trim().toLowerCase();let n=0;for(const a of links){const hit=!w||texts.get(a).includes(w);a.hidden=!hit;a.style.display=hit?'':'none';n+=hit}
+for(const s of document.querySelectorAll('aside section'))s.style.display=[...s.querySelectorAll('a')].some(a=>!a.hidden)?'':'none';none.hidden=n>0}
+q.addEventListener('input',filter);
+function mark(){const id=decodeURIComponent(location.hash.slice(1));for(const a of links){const on=a.hash==='#'+id;a.classList.toggle('now',on);if(on)a.scrollIntoView({block:'nearest'})}document.body.classList.remove('nav')}
+addEventListener('hashchange',mark);mark();
+document.getElementById('menu').onclick=()=>document.body.classList.toggle('nav');
+document.getElementById('all').onclick=()=>print();
+document.getElementById('one').onclick=()=>{const a=document.getElementById(decodeURIComponent(location.hash.slice(1)));if(!a){print();return}a.classList.add('print');document.body.classList.add('one');print();document.body.classList.remove('one');a.classList.remove('print')};
+</script></body></html>

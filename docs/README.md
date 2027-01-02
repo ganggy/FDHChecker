@@ -41,6 +41,7 @@ as the current project state.
 | Local AI and Ollama | [Local AI setup](../LOCAL_AI_SETUP_TH.md) |
 | User workflows | [Manual by role](USER_MANUAL_BY_ROLE.md) |
 | งานลูกหนี้รายเดือน (ตั้งหนี้ ตัดหนี้ ปิดงวด) | [คู่มืองานลูกหนี้ค่ารักษารายเดือน](AR_MONTHLY_MANUAL.md) สร้างหน้าเว็บซ้ำด้วย `uv run --with markdown python scripts/build-ar-manual.py` |
+| วิธีใช้ทีละเมนู (เปิดจากปุ่มคู่มือหน้านี้) | แก้ที่ [docs/manual](manual/) แล้วสร้างหน้าเว็บซ้ำด้วย `uv run --with markdown python scripts/build-menu-manual.py` |
 | Mobile connectivity | [Mobile connection](MOBILE_CONNECTION.md) |
 | MOPH FDH Manual Ver.3 (Official) | [คู่มือ MOPH FDH Ver.3](../knowlage/vault/MOPH_FDH_MANUAL_V3.md) |
 | Agent development conventions | [AGENTS.md](../AGENTS.md) |

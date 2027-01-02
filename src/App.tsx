@@ -518,6 +518,16 @@ function App() {
               <span>v{__APP_VERSION__} · {new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' })}</span>
             </div>
             <GlobalEclaimSyncWidget />
+            <a
+              className="nav2-help"
+              href={`/manual_menu.html#${currentPage || 'login'}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="เปิดวิธีใช้ของหน้านี้ในแท็บใหม่"
+            >
+              <span aria-hidden="true">❔</span>
+              <span>คู่มือหน้านี้</span>
+            </a>
             {updateInfo?.available && (
               <button
                 type="button"
@@ -782,6 +792,7 @@ function App() {
             </div>
 
             <footer className="mobile-nav-actions">
+              <a href={`/manual_menu.html#${currentPage || 'login'}`} target="_blank" rel="noopener noreferrer" onClick={() => setMobileMenuOpen(false)}>❔ คู่มือหน้านี้</a>
               <button type="button" onClick={() => { setMobileMenuOpen(false); setPasswordDialogOpen(true); }}>🔑 เปลี่ยนรหัสผ่าน</button>
               {canOpenPage('settings') && (
                 <button type="button" onClick={() => {

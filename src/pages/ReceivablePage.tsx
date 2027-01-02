@@ -12,6 +12,7 @@ import { ReceivableMappingSettings } from '../components/ReceivableMappingSettin
 import { ArHead, ArTabs, Metric, Metrics } from '../components/ArPage';
 import { Field, Filters, Notice, Pill } from '../components/WorkPage';
 import { consumeArTabIntent } from '../utils/navigationState';
+import { readArWorkMonth, saveArWorkMonth } from '../utils/arWorkMonth';
 
 /** จำนวนแถวที่วาดบนจอ รายการที่เหลือดูได้จากตัวกรองหรือ Excel */
 const SHOWN_CANDIDATES = 500;
@@ -106,7 +107,8 @@ export const ReceivablePage: React.FC = () => {
   const [settings, setSettings] = useState<ReceivableSettings | null>(null);
 
   // Tab 1: Monthly Posting State
-  const [periodYm, setPeriodYm] = useState<string>(currentMonthYm());
+  const [periodYm, setPeriodYm] = useState<string>(() => readArWorkMonth(currentMonthYm()));
+  useEffect(() => saveArWorkMonth(periodYm), [periodYm]);
   const [patientScope, setPatientScope] = useState<'ALL' | 'OPD' | 'IPD'>('ALL');
   const [selectedPttype, setSelectedPttype] = useState<string>('ALL');
   const [stateFilter, setStateFilter] = useState<'ALL' | 'NEW' | 'POSTED' | 'CHANGED'>('ALL');
@@ -239,6 +241,22 @@ export const ReceivablePage: React.FC = () => {
       setError('กรุณาคลิกเลือกสิทธิที่ต้องการตั้งลูกหนี้ก่อน');
       return;
     }
+    const label = formatPeriodLabel(periodYm);
+    const scopeText = patientScope === 'ALL' ? 'OPD และ IPD' : `เฉพาะ ${patientScope}`;
+    const question = mode === 'SYNC_UPDATES'
+      ? [
+          `ปรับทะเบียนเดือน ${label} (${scopeText}) ให้ตรงกับ HOSxP?`,
+          '',
+          'เพิ่มรายใหม่ แก้สิทธิและยอดที่เปลี่ยน ลบรายที่ไม่มีใน HOSxP แล้ว และลบรายที่ตั้งซ้ำสองบัญชี',
+          'รายที่ตัดหนี้ ปรับยอด หรือออกหนังสือแล้วจะไม่ถูกแก้',
+        ]
+      : [
+          `ตั้งลูกหนี้เดือน ${label} (${scopeText}) ${mode === 'SELECTED_RIGHT' ? `เฉพาะสิทธิ ${targetPttype}` : 'ทุกสิทธิ'}?`,
+          '',
+          'เดบิตลูกหนี้ตามบัญชีของแต่ละสิทธิ และงบทดลองของเดือนนี้จะเปลี่ยนทันที',
+          'กดซ้ำได้ ไม่เกิดหนี้ซ้ำ รายที่ตัดหนี้แล้วจะไม่ถูกแก้',
+        ];
+    if (!window.confirm(question.join('\n'))) return;
     setPostingBusy(true);
     setError('');
     setMessage('');
@@ -251,8 +269,16 @@ export const ReceivablePage: React.FC = () => {
       setOverview(res.overview);
       await loadCandidates(periodYm, patientScope, selectedPttype, stateFilter);
       setMessage(
-        `บันทึกงวด ${formatPeriodLabel(periodYm)} สำเร็จ: ตั้งหนี้ใหม่ ${res.posted_count.toLocaleString('th-TH')} รายการ, อัปเดต ${res.updated_count.toLocaleString('th-TH')} รายการ${res.skipped_settled_count > 0 ? ` (ข้ามรายการที่ตัดรับชำระแล้ว ${res.skipped_settled_count} รายการ)` : ''} — ซิงก์เข้างบทดลองลูกหนี้เรียบร้อยแล้ว`
+        [
+          `บันทึกเดือน ${label} แล้ว ตั้งหนี้ใหม่ ${res.posted_count.toLocaleString('th-TH')} ราย แก้ไข ${res.updated_count.toLocaleString('th-TH')} ราย`,
+          res.removed_cancelled_count > 0 && `ลบรายที่ไม่มีใน HOSxP ${res.removed_cancelled_count.toLocaleString('th-TH')} ราย`,
+          res.removed_duplicate_count > 0 && `ลบรายตั้งซ้ำ ${res.removed_duplicate_count.toLocaleString('th-TH')} ราย ${formatMoney(res.removed_duplicate_amount)} บาท`,
+          res.skipped_settled_count > 0 && `ไม่แก้รายที่ตัดหรือปรับแล้ว ${res.skipped_settled_count.toLocaleString('th-TH')} ราย`,
+        ].filter(Boolean).join(' · ')
       );
+      if (res.unresolved_duplicate_count > 0) {
+        setError(`มี ${res.unresolved_duplicate_count.toLocaleString('th-TH')} รายที่ตั้งซ้ำสองบัญชีและตัดหรือปรับไปแล้วทั้งคู่ ระบบลบให้ไม่ได้ กรุณาตรวจที่แท็บรายตัวคงเหลือ ในขั้นตอน 3`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'บันทึกตั้งลูกหนี้ประจำเดือนไม่สำเร็จ');
     } finally {
@@ -486,7 +512,7 @@ export const ReceivablePage: React.FC = () => {
       <ArHead
         step={1}
         title="ตั้งลูกหนี้ประจำเดือน"
-        subtitle={`${settings?.hospital_name ? `${settings.hospital_name} · ` : ''}OPD หักส่วนที่ชำระเองและส่วนลด · IPD เฉพาะผู้ป่วยที่จำหน่ายในเดือน`}
+        subtitle="หนี้ที่ตั้ง = ค่ารักษารวม − เงินที่ผู้ป่วยชำระเอง − ส่วนลด · ผู้ป่วยนอกใช้วันที่รับบริการ ผู้ป่วยในใช้วันที่จำหน่าย"
       />
       <ArTabs
         label="งานในขั้นตอนตั้งลูกหนี้"
@@ -558,7 +584,7 @@ export const ReceivablePage: React.FC = () => {
                   className="wp-button"
                   disabled={postingBusy || isLocked}
                   onClick={() => handleCommitPosting('SYNC_UPDATES')}
-                  title="อัปเดตสิทธิและยอดเงินที่แก้ใน HOSxP ระหว่างที่งวดนี้ยังเปิดอยู่"
+                  title="เพิ่ม แก้ และลบรายการให้ตรงกับ HOSxP รวมถึงลบรายที่ตั้งซ้ำสองบัญชี ใช้ได้เฉพาะงวดที่ยังเปิด"
                 >
                   ซิงก์ยอดที่แก้ใน HOSxP ({overview?.totals.changed_total_count || 0})
                 </button>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchAppSettings } from '../services/hosxpService';
 import { ArTabs, Metric, Metrics } from '../components/ArPage';
-import { Field } from '../components/WorkPage';
+import { Field, Notice } from '../components/WorkPage';
 import './OfficialReceivablePage.css';
 
 type Signer = {
@@ -104,19 +104,21 @@ const formatCount = (val?: number) => {
   return Number(val).toLocaleString('th-TH');
 };
 
-export const OfficialReceivablePage = () => {
+export const OfficialReceivablePage = ({ initialPeriodYm }: { initialPeriodYm?: string }) => {
   const now = new Date();
-  const defaultMonth = now.getMonth() + 1;
-  const defaultYearBE = now.getFullYear() + (defaultMonth >= 10 ? 544 : 543);
+  const [initialYear, initialMonth] = (initialPeriodYm || '').split('-').map(Number);
+  const defaultMonth = initialMonth || now.getMonth() + 1;
+  const defaultYearBE = (initialYear || now.getFullYear()) + (defaultMonth >= 10 ? 544 : 543);
 
   const [month, setMonth] = useState<number>(defaultMonth);
   const [yearBE, setYearBE] = useState<number>(defaultYearBE);
   const [accountFilter, setAccountFilter] = useState<string>('ALL');
-  const [activeTab, setActiveTab] = useState<'1' | '2' | '3' | '4'>('2');
+  const [activeTab, setActiveTab] = useState<'1' | '2' | '3' | '4'>('1');
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(100);
 
+  const [source, setSource] = useState<'ledger' | 'hosxp'>('ledger');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -156,6 +158,7 @@ export const OfficialReceivablePage = () => {
         month: String(month),
         yearBE: String(yearBE),
         accountCode: accountFilter,
+        source,
       });
 
       if (activeTab === '1') {
@@ -184,7 +187,7 @@ export const OfficialReceivablePage = () => {
     } finally {
       setLoading(false);
     }
-  }, [month, yearBE, accountFilter, activeTab]);
+  }, [month, yearBE, accountFilter, activeTab, source]);
 
   useEffect(() => {
     setPage(1);
@@ -258,6 +261,7 @@ export const OfficialReceivablePage = () => {
       month: String(month),
       yearBE: String(yearBE),
       accountCode: accountFilter,
+      source,
     });
     window.open(`/api/official-receivable/export-all-excel?${params.toString()}`, '_blank');
   };
@@ -275,8 +279,14 @@ export const OfficialReceivablePage = () => {
 
   const periodName = useMemo(() => {
     const m = THAI_MONTHS.find(item => item.value === month);
-    return `${m ? m.label.split(' - ')[0] : `เดือน ${month}`} ${yearBE}`;
+    return `${m ? m.label.split(' - ')[0] : `เดือน ${month}`} ${month >= 10 ? yearBE - 1 : yearBE}`;
   }, [month, yearBE]);
+  // yearBE คือปีงบประมาณ เดือน ต.ค.–ธ.ค. จึงอยู่ในปีปฏิทินก่อนหน้า
+  const monthLabel = periodName.replace(/ \([^)]*\)/, '');
+
+  const tieOut = (activeTab === '1' ? form1Data : activeTab === '3' ? form3Data : activeTab === '4' ? form4Data : null)?.tie_out;
+
+  const hasUnaged = Math.abs(Number(form1Data?.totals?.unagedAmount || 0)) >= 0.01;
 
   const renderPagination = (totalItems: number) => {
     const totalPages = pageSize === 0 ? 1 : Math.ceil(totalItems / pageSize) || 1;
@@ -335,7 +345,7 @@ export const OfficialReceivablePage = () => {
         <div className="ar-panel-head">
           <div>
             <h2>แบบลูกหนี้ราชการ 4 แบบ</h2>
-            <p>ทะเบียนคุมลูกหนี้ข้าราชการ อปท. และรัฐวิสาหกิจ กระทบยอด HOSxP, FDH, REP และ STM</p>
+            <p>{source === 'ledger' ? 'แบบ 1, 3 และ 4 ใช้ยอดชุดเดียวกับงบทดลอง แบบ 2 ใช้ติดตามการส่งเบิก' : 'ยอดประมาณการจาก HOSxP และไฟล์เคลม ไม่ใช่ยอดตามบัญชี'}</p>
           </div>
           <div className="wp-actions">
             <button type="button" className="wp-button" onClick={loadActiveData} disabled={loading}>{loading ? 'กำลังโหลด…' : 'โหลดใหม่'}</button>
@@ -356,6 +366,12 @@ export const OfficialReceivablePage = () => {
               {[defaultYearBE + 1, defaultYearBE, defaultYearBE - 1, defaultYearBE - 2].map(y => (
                 <option key={y} value={y}>{y}</option>
               ))}
+            </select>
+          </Field>
+          <Field label="ที่มาของยอดแบบ 1, 3, 4">
+            <select value={source} onChange={(e) => setSource(e.target.value as 'ledger' | 'hosxp')}>
+              <option value="ledger">ทะเบียนลูกหนี้ (ใช้ส่งบัญชี)</option>
+              <option value="hosxp">ประมาณการจาก HOSxP และไฟล์เคลม</option>
             </select>
           </Field>
           <Field label="ผังบัญชีลูกหนี้">
@@ -379,7 +395,22 @@ export const OfficialReceivablePage = () => {
         </div>
       </section>
 
-      {form2Data && (
+      {activeTab !== '2' && tieOut && !loading && (
+        <div className="no-print">
+          <Notice
+            tone={tieOut.period_status === null || Math.abs(tieOut.difference) >= 0.01 ? 'warning' : 'success'}
+            title={tieOut.note}
+            detail={tieOut.period_status === null ? undefined : `งบทดลอง ${formatMoney(tieOut.control_closing)} บาท · รายตัว ${formatMoney(tieOut.itemized_closing)} บาท · ต่างกัน ${formatMoney(tieOut.difference)} บาท`}
+          />
+        </div>
+      )}
+      {activeTab === '2' && (
+        <div className="no-print">
+          <Notice title="แบบที่ 2 ใช้ติดตามการส่งเบิก ไม่ใช่ยอดตามบัญชี" detail="คำนวณจาก HOSxP และไฟล์เคลมของเดือนที่เลือก ไม่รวมหนี้ยกมา จึงไม่เท่ากับงบทดลอง" />
+        </div>
+      )}
+
+      {activeTab === '2' && form2Data && (
         <div className="no-print">
           <Metrics>
             <Metric label="จำนวนเคสทั้งหมด" value={formatCount(form2Data.rows?.length || 0)} unit="เคส" note={periodName} />
@@ -422,7 +453,7 @@ export const OfficialReceivablePage = () => {
         {loading && (
           <div className="official-rec-loading">
             <div style={{ fontSize: '1.75rem', marginBottom: '0.5rem' }}>⏳</div>
-            <div>กำลังดึงข้อมูลและกระทบยอดบัญชีลูกหนี้ (HOSxP ➡️ FDH ➡️ REP ➡️ STM)...</div>
+            <div>{source === 'ledger' && activeTab !== '2' ? 'กำลังอ่านทะเบียนลูกหนี้…' : 'กำลังดึงข้อมูลจาก HOSxP และไฟล์เคลม…'}</div>
           </div>
         )}
 
@@ -432,8 +463,8 @@ export const OfficialReceivablePage = () => {
         {activeTab === '1' && form1Data && !loading && (
           <div>
             <div className="official-rec-sheet-header">
-              <h2>รายงานลูกหนี้ค่ารักษาพยาบาลคงเหลือ (แยกตามอายุ) ประจำเดือน {form1Data.period?.monthName} {form1Data.period?.yearBE}</h2>
-              <h3>{hospitalLabel} (จากทะเบียนคุมของงานประกัน)</h3>
+              <h2>รายงานลูกหนี้ค่ารักษาพยาบาลคงเหลือ (แยกตามอายุ) ประจำเดือน {monthLabel}</h2>
+              <h3>{hospitalLabel} ({form1Data.source === 'LEDGER' ? 'จากทะเบียนลูกหนี้และงบทดลอง' : 'ประมาณการจากทะเบียนคุมของงานประกัน'})</h3>
             </div>
 
             <div className="official-rec-table-wrap">
@@ -444,13 +475,14 @@ export const OfficialReceivablePage = () => {
                     <th rowSpan={2} style={{ width: '50px' }}>ลำดับ</th>
                     <th rowSpan={2} className="text-left">ชื่อผังบัญชี</th>
                     <th colSpan={2}>คงเหลือลูกหนี้</th>
-                    <th colSpan={2}>จำแนกตามอายุ (ระบุมูลค่า)</th>
+                    <th colSpan={hasUnaged ? 3 : 2}>จำแนกตามอายุ (ระบุมูลค่า)</th>
                   </tr>
                   <tr>
                     <th style={{ width: '90px' }} className="text-right">จำนวนราย</th>
                     <th style={{ width: '140px' }} className="text-right">มูลค่าลูกหนี้ (บาท)</th>
                     <th style={{ width: '140px' }} className="text-right">ไม่เกิน 30 วัน (บาท)</th>
                     <th style={{ width: '140px' }} className="text-right">เกิน 30 วัน (บาท)</th>
+                    {hasUnaged && <th style={{ width: '140px' }} className="text-right">ไม่มีรายตัว ระบุอายุไม่ได้ (บาท)</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -471,6 +503,7 @@ export const OfficialReceivablePage = () => {
                           <td className="text-right font-mono" style={{ color: item.gt30Days > 0 ? '#b91c1c' : 'inherit' }}>
                             {formatMoney(item.gt30Days)}
                           </td>
+                          {hasUnaged && <td className="text-right font-mono">{formatMoney(item.unagedAmount)}</td>}
                         </tr>
                       );
                     })}
@@ -482,6 +515,7 @@ export const OfficialReceivablePage = () => {
                     <td className="text-right font-mono" style={{ color: '#14532d' }}>{formatMoney(form1Data.totals?.totalValue)}</td>
                     <td className="text-right font-mono">{formatMoney(form1Data.totals?.le30Days)}</td>
                     <td className="text-right font-mono" style={{ color: '#7f1d1d' }}>{formatMoney(form1Data.totals?.gt30Days)}</td>
+                    {hasUnaged && <td className="text-right font-mono">{formatMoney(form1Data.totals?.unagedAmount)}</td>}
                   </tr>
                 </tfoot>
               </table>
@@ -496,7 +530,7 @@ export const OfficialReceivablePage = () => {
           <div>
             <div className="official-rec-sheet-header">
               <h2>ลูกหนี้ค่ารักษาพยาบาลประเภท {form2Data.accountName} (ตัวอย่างจากทะเบียนคุมงานประกัน)</h2>
-              <h3>{hospitalLabel} | ประจำเดือน {form2Data.period?.monthName} {form2Data.period?.yearBE}</h3>
+              <h3>{hospitalLabel} | ประจำเดือน {monthLabel}</h3>
             </div>
 
             {renderPagination(filteredForm2Rows.length)}
@@ -628,7 +662,7 @@ export const OfficialReceivablePage = () => {
           <div>
             <div className="official-rec-sheet-header">
               <h2>ทะเบียนคุมลูกหนี้ค่ารักษาพยาบาล {form3Data.accountName} ประจำปีงบประมาณ {form3Data.period?.yearBE}</h2>
-              <h3>ประจำเดือน {form3Data.period?.monthName} | {hospitalLabel}</h3>
+              <h3>ประจำเดือน {monthLabel} | {hospitalLabel}</h3>
             </div>
 
             {renderPagination(filteredForm3Rows.length)}
@@ -733,7 +767,7 @@ export const OfficialReceivablePage = () => {
           <div>
             <div className="official-rec-sheet-header">
               <h2>ทะเบียนคุมลูกหนี้ค่ารักษาพยาบาล {form4Data.accountName} ประจำปีงบประมาณ {form4Data.period?.yearBE}</h2>
-              <h3>ประจำเดือน {form4Data.period?.monthName} | {hospitalLabel} (ผู้ป่วยใน)</h3>
+              <h3>ประจำเดือน {monthLabel} | {hospitalLabel} (ผู้ป่วยใน)</h3>
             </div>
 
             {renderPagination(filteredForm4Rows.length)}

@@ -20,10 +20,10 @@ import {
 import {
   SETTLEMENT_DEBTOR_CREDIT_SQL,
   postLockedPeriodReversal,
-  syncSubledgerSettlements,
+  refreshOpenPeriods, syncSubledgerSettlements,
 } from './arTrialBalanceService.js';
 import { assertDateNotInLockedPeriod } from './arPeriodLock.js';
-import { assertDebtsNotMoved } from './memoLedger.js';
+import { assertDebtsNotMoved, assertVouchersMatchLedger } from './memoLedger.js';
 import {
   findUsedPayments,
   LEGACY_MATCH_ERROR,
@@ -34,7 +34,13 @@ import {
   resolvePaymentKey,
   type PaymentIdentity,
 } from './paymentUsage.js';
-import { normalizeHnKey, normalizeIdentifier } from './arSubledgerAutoMatch.js';
+import {
+  matchSubledgerWithPayments,
+  normalizeHnKey,
+  normalizeIdentifier,
+  resolveStatementPaidAmount,
+  type AutoMatchSubledgerInput,
+} from './arSubledgerAutoMatch.js';
 import type { PoolConnection } from 'mysql2/promise';
 
 export interface SettlementStatementSummary {
@@ -74,6 +80,10 @@ export interface SettlementCandidateItem {
   diff_amount: number;
   settle_action: 'full' | 'partial' | 'writeoff_diff' | 'hold_appeal';
   match_level?: SettlementMatchLevel;
+  /** ยอดเรียกเก็บในไฟล์ Statement ใช้อ้างอิงเท่านั้น ไม่ใช่ยอดหนี้ในบัญชี */
+  billed_amount?: number;
+  /** เหตุผลที่แถวนี้ยังผูกกับทะเบียนลูกหนี้ไม่ได้ */
+  ledger_note?: string | null;
   already_settled?: boolean;
   settled_no?: string | null;
   notes?: string;
@@ -90,6 +100,8 @@ export interface SettlementCandidateResult {
   statement_no: string;
   payer_type: string;
   total_cases: number;
+  /** แถวที่พบลูกหนี้ที่ยังค้างในทะเบียน */
+  linked_cases?: number;
   total_claimable: number;
   total_received: number;
   total_diff: number;
@@ -158,24 +170,33 @@ const BAD_DEBT_ACCOUNT = { code: '5104010101.101', name: 'ค่าเผื่�
 const OVERPAY_ACCOUNT = { code: '4301020105.101', name: 'รายได้ค่ารักษาพยาบาลสูงกว่าเกณฑ์/เงินชดเชยเพิ่ม' };
 
 /** สร้างรายการบัญชีชุดเดียวกันทั้งหน้าพรีวิวและตอนบันทึก โดยเครดิตลูกหนี้แยกตามรหัสบัญชีจาก mapping สิทธิ์ */
-type SubledgerSync = (connection: PoolConnection) => Promise<unknown>;
-const syncAllSubledger: SubledgerSync = (connection) => syncSubledgerSettlements(connection, '2099-12-31');
+type LedgerDocument = { settlementNo: string; dates: unknown[]; actor: string };
+type SubledgerSync = (connection: PoolConnection, document: LedgerDocument) => Promise<unknown>;
+const toDateText = (value: unknown): string =>
+  value instanceof Date
+    ? `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`
+    : String(value || '');
+/** ปรับรายตัว แล้วคำนวณงวดที่เปิดอยู่ของเอกสาร เพื่อไม่ให้ยอดคุมค้างเป็นยอดก่อนตัดหนี้ */
+const syncAllSubledger: SubledgerSync = async (connection, document) => {
+  await syncSubledgerSettlements(connection, '2099-12-31');
+  await refreshOpenPeriods(connection, document.dates.map(toDateText), document.actor);
+};
 
 /** ใบสำคัญบันทึกไปแล้วจึงไม่โยนข้อผิดพลาด แต่ต้องคืนคำเตือนให้ผู้ใช้รู้ว่ายอดรายตัวยังไม่ตรง */
 const syncSubledgerOrWarn = async (
   connection: PoolConnection,
-  settlementNo: string,
+  document: LedgerDocument,
   sync: SubledgerSync | undefined
 ): Promise<string | null> => {
   if (!sync) return null;
   try {
-    await sync(connection);
+    await sync(connection, document);
     return null;
   } catch (error) {
     // บันทึกเฉพาะรหัส เพราะข้อความจากฐานข้อมูลอาจมีข้อมูลผู้ป่วย
     const code = (error as { code?: unknown } | null)?.code;
-    console.error(`Subledger sync failed after settlement ${settlementNo}: ${typeof code === 'string' ? code : 'UNKNOWN'}`);
-    return `ใบสำคัญ ${settlementNo} มีผลแล้ว แต่ปรับยอดลูกหนี้รายตัวไม่สำเร็จ กรุณากด "คำนวณยอดอัตโนมัติ" ที่หน้างบทดลอง ในงวดของวันที่โอนหรืองวดหลังจากนั้น`;
+    console.error(`Subledger sync failed after settlement ${document.settlementNo}: ${typeof code === 'string' ? code : 'UNKNOWN'}`);
+    return `ใบสำคัญ ${document.settlementNo} มีผลแล้ว แต่ปรับยอดลูกหนี้รายตัวไม่สำเร็จ กรุณากด "คำนวณยอดใหม่" ที่หน้างบทดลอง ในงวดของวันที่โอนหรืองวดหลังจากนั้น`;
   }
 };
 
@@ -331,6 +352,73 @@ export const getAvailableStatements = async (payerType?: string): Promise<Settle
   }
 };
 
+/** ลูกหนี้ที่ยังค้างของผู้ป่วยใน Statement ไม่รวมหนี้ที่ Auto-Match รุ่นแรกยังให้เครดิตอยู่ */
+const loadOpenDebtsForStatement = async (
+  connection: PoolConnection,
+  rows: Array<{ hn?: unknown; an?: unknown; pid?: unknown }>,
+  excludedIds: Set<number>
+): Promise<AutoMatchSubledgerInput[]> => {
+  const values = { an: new Set<string>(), hn: new Set<string>(), cid: new Set<string>() };
+  for (const r of rows) {
+    const an = String(r.an || '').trim();
+    const hn = String(r.hn || '').trim();
+    const cid = String(r.pid || '').trim();
+    if (an && an !== '-') values.an.add(an);
+    if (cid && cid !== '-') values.cid.add(cid);
+    const bare = hn.replace(/^0+/, '');
+    if (bare && bare !== '-') [hn, bare, bare.padStart(7, '0'), bare.padStart(9, '0')].forEach((v) => values.hn.add(v));
+  }
+  const found = new Map<number, AutoMatchSubledgerInput>();
+  for (const column of ['an', 'hn', 'cid'] as const) {
+    const list = [...values[column]];
+    for (let start = 0; start < list.length; start += 400) {
+      const part = list.slice(start, start + 400);
+      const [debtRows] = await connection.query(
+        `SELECT id, visit_key, account_code, account_name, patient_type, hn, an, vn, cid, patient_name,
+                DATE_FORMAT(service_date, '%Y-%m-%d') AS service_date, rep_no,
+                initial_debt, settled_amount, adjusted_amount, remaining_balance
+         FROM ar_subledger_item
+         WHERE status IN ('OPEN', 'PARTIAL') AND remaining_balance > 0.005 AND ${column} IN (${part.map(() => '?').join(',')})`,
+        part
+      );
+      for (const d of (Array.isArray(debtRows) ? debtRows : []) as any[]) {
+        const id = Number(d.id);
+        if (excludedIds.has(id)) continue;
+        found.set(id, {
+          id,
+          visit_key: String(d.visit_key || ''),
+          account_code: String(d.account_code || ''),
+          account_name: String(d.account_name || ''),
+          patient_type: String(d.patient_type || 'OPD') === 'IPD' ? 'IPD' : 'OPD',
+          hn: String(d.hn || ''),
+          an: d.an ? String(d.an) : null,
+          vn: d.vn ? String(d.vn) : null,
+          cid: d.cid ? String(d.cid) : null,
+          patient_name: String(d.patient_name || ''),
+          service_date: String(d.service_date || ''),
+          rep_no: d.rep_no ? String(d.rep_no) : null,
+          initial_debt: Number(d.initial_debt || 0),
+          settled_amount: Number(d.settled_amount || 0),
+          adjusted_amount: Number(d.adjusted_amount || 0),
+          remaining_balance: Number(Number(d.remaining_balance || 0).toFixed(2)),
+        });
+      }
+    }
+  }
+  return [...found.values()];
+};
+
+/** บัญชีรายได้คู่กับบัญชีลูกหนี้ คืนค่าว่างเมื่อ mapping ให้คำตอบมากกว่าหนึ่งบัญชี */
+const findRevenueByDebtor = (debtorCode: string): string => {
+  const codes = new Set(
+    RECEIVABLE_RIGHT_MAPPINGS.flatMap((m) => [
+      ...(m.debtor_opd === debtorCode && m.revenue_opd ? [m.revenue_opd] : []),
+      ...(m.debtor_ipd === debtorCode && m.revenue_ipd ? [m.revenue_ipd] : []),
+    ])
+  );
+  return codes.size === 1 ? [...codes][0] : '';
+};
+
 export const getStatementSettlementCandidates = async (
   statementNo: string, existingConnection?: PoolConnection
 ): Promise<SettlementCandidateResult> => {
@@ -397,6 +485,7 @@ export const getStatementSettlementCandidates = async (
   const autoMatchedAnMap = new Map<string, string>();
   const autoMatchedVnMap = new Map<string, string>();
   const autoMatchedHnDateMap = new Map<string, Array<{ patientType: string; vn: string; an: string; label: string }>>();
+  const legacyIds = new Set<number>();
   if (rows.length > 0) {
     const addMatchedDebt = (am: any, label: string) => {
       if (am.an) autoMatchedAnMap.set(normalizeIdentifier(String(am.an)), label);
@@ -413,7 +502,10 @@ export const getStatementSettlementCandidates = async (
       });
       autoMatchedHnDateMap.set(hnDateKey, list);
     };
-    for (const debt of await loadLegacyMatchedDebts(connection)) addMatchedDebt(debt, LEGACY_MATCH_LABEL);
+    for (const debt of await loadLegacyMatchedDebts(connection)) {
+      addMatchedDebt(debt, LEGACY_MATCH_LABEL);
+      legacyIds.add(Number(debt.id));
+    }
     try {
       const [amRows] = await connection.query(
         // รวมรายการที่ตัดเร็วบางส่วน เพราะรายตัวชุดนี้ไม่รับยอดจากใบสำคัญ
@@ -429,35 +521,61 @@ export const getStatementSettlementCandidates = async (
     }
   }
 
+  // บัญชีและยอดหนี้ต้องมาจากทะเบียนลูกหนี้ที่ตั้งไว้ ไม่ใช่ยอดเรียกเก็บในไฟล์ ซึ่งมักไม่เท่ากับหนี้ที่ลงบัญชี
+  // ใช้กติกาจับคู่เดียวกับ Auto-Match ในงบทดลอง: เงินหนึ่งแถวต่อหนี้หนึ่งราย
+  const openDebts = rows.length > 0 ? await loadOpenDebtsForStatement(connection, rows, legacyIds) : [];
+  const debtById = new Map(openDebts.map((debt) => [debt.id, debt]));
+  const freeRows = rows.filter((r) => !settledMap.has(Number(r.id)) && !usedPayments.has(resolvePaymentKey(toPayment(r))));
+  const linkByRow = new Map(
+    matchSubledgerWithPayments(
+      openDebts,
+      freeRows.map((r) => ({
+        source: 'STM' as const,
+        source_id: Number(r.id),
+        payment_key: resolvePaymentKey(toPayment(r)),
+        ref_no: String(r.statement_no || ''),
+        hn: r.hn ? String(r.hn) : null,
+        an: r.an ? String(r.an) : null,
+        vn: r.vn ? String(r.vn) : null,
+        cid: r.pid ? String(r.pid) : null,
+        service_date: r.service_date ? String(r.service_date) : '',
+        paid_amount: resolveStatementPaidAmount(r) ?? 0,
+        transfer_date: '',
+        filename: String(r.filename || ''),
+      }))
+    ).proposals.map((proposal) => [proposal.source_id, proposal])
+  );
+  const linkedDebtHns = new Set(
+    [...linkByRow.values()].map((proposal) => `${normalizeHnKey(proposal.hn)}|${proposal.service_date}`)
+  );
+
   let totalClaimable = 0;
   let totalReceived = 0;
   let totalDiff = 0;
   let totalDisallowance = 0;
   let totalOverpay = 0;
+  let linkedCases = 0;
 
   for (const r of rows) {
-    const isIpd = Boolean(r.an && String(r.an).trim() !== '') || String(r.patient_type || '').toUpperCase() === 'IPD';
+    const link = linkByRow.get(Number(r.id));
+    const debt = link ? debtById.get(link.subledger_id) : undefined;
+    const isIpd = debt
+      ? debt.patient_type === 'IPD'
+      : Boolean(r.an && String(r.an).trim() !== '') || String(r.patient_type || '').toUpperCase() === 'IPD';
     const patientType = isIpd ? 'IPD' : 'OPD';
-    const mapping = findRightMapping(r.maininscl || r.subinscl, undefined);
-
-    const debtorCode = isIpd
-      ? (mapping?.debtor_ipd || '')
-      : (mapping?.debtor_opd || '');
-    const revenueCode = isIpd
-      ? (mapping?.revenue_ipd || '')
-      : (mapping?.revenue_opd || '');
-
-    const invAmount = Number(r.invoice_amount || 0);
-    const rawAmount = Number(r.amount || 0);
+    const debtorCode = debt?.account_code || '';
+    const revenueCode = debt ? findRevenueByDebtor(debtorCode) : '';
     const paidAmount = Number(r.paid_amount || 0);
-
-    // Billed/claimable amount: use invoice_amount if > 0, else amount, else paidAmount
-    const claimableAmount = invAmount > 0 ? invAmount : (rawAmount > 0 ? rawAmount : paidAmount);
-    const diffAmount = Number((paidAmount - claimableAmount).toFixed(2));
+    // ยอดตั้งหนี้ = ยอดที่ยังค้างในทะเบียน แถวที่ไม่พบหนี้จึงเป็น 0 และเลือกตัดไม่ได้
+    const claimableAmount = debt ? debt.remaining_balance : 0;
+    const diffAmount = debt ? Number((paidAmount - claimableAmount).toFixed(2)) : 0;
 
     let settleAction: 'full' | 'partial' | 'writeoff_diff' | 'hold_appeal' = 'full';
-    if (diffAmount < 0) {
-      settleAction = paidAmount > 0 ? 'writeoff_diff' : 'hold_appeal';
+    if (!debt) {
+      settleAction = 'hold_appeal';
+    } else if (diffAmount < 0) {
+      // หนี้หนึ่งรายมักได้เงินหลายกองทุนหลาย Statement จึงไม่ตัดส่วนต่างทิ้งให้เอง ผู้ใช้ต้องเลือกเมื่อรับครบแล้ว
+      settleAction = paidAmount <= 0 ? 'hold_appeal' : 'partial';
     } else if (diffAmount > 0) {
       settleAction = 'full';
     }
@@ -471,14 +589,16 @@ export const getStatementSettlementCandidates = async (
     totalClaimable += claimableAmount;
     totalReceived += paidAmount;
     totalDiff += diffAmount;
+    if (debt) linkedCases += 1;
 
     items.push({
       id: Number(r.id),
       statement_no: String(r.statement_no || ''),
       tran_id: r.tran_id ? String(r.tran_id) : null,
       hn: r.hn ? String(r.hn) : null,
-      vn: r.vn ? String(r.vn) : null,
-      an: r.an ? String(r.an) : null,
+      // ใช้ VN/AN ของทะเบียน เพื่อให้ใบสำคัญตัดหนี้ถูกแถว (ไฟล์ STM ผู้ป่วยนอกไม่มี VN)
+      vn: debt?.vn || (r.vn ? String(r.vn) : null),
+      an: debt?.an || (r.an ? String(r.an) : null),
       cid: r.pid ? String(r.pid) : null,
       patient_name: r.patient_name ? String(r.patient_name) : null,
       patient_type: patientType,
@@ -492,12 +612,15 @@ export const getStatementSettlementCandidates = async (
       claimable_amount: claimableAmount,
       paid_amount: paidAmount,
       payment_known: r.paid_amount != null,
-      mapping_known: Boolean(debtorCode && revenueCode),
+      mapping_known: Boolean(debtorCode),
+      billed_amount: Number(r.invoice_amount || 0) || Number(r.amount || 0),
       diff_amount: diffAmount,
       settle_action: settleAction,
     });
     const pushed = items[items.length - 1];
     pushed.match_level = classifyMatchLevel(pushed);
+    // วันที่รับบริการห่างกัน 1 วัน ต้องให้เจ้าหน้าที่ตรวจก่อน
+    if (link && link.confidence !== 'HIGH') pushed.match_level = 'weak';
     const amHit =
       (pushed.an && autoMatchedAnMap.get(normalizeIdentifier(pushed.an))) ||
       (pushed.vn && autoMatchedVnMap.get(normalizeIdentifier(pushed.vn))) ||
@@ -515,6 +638,14 @@ export const getStatementSettlementCandidates = async (
     const usedLabel = usedPayments.get(resolvePaymentKey(toPayment(r)))?.label || null;
     pushed.already_settled = settledMap.has(pushed.id) || Boolean(usedLabel) || Boolean(amHit);
     pushed.settled_no = settledMap.get(pushed.id) || usedLabel || amHit || null;
+    if (!debt && !pushed.already_settled) {
+      pushed.ledger_note =
+        r.paid_amount == null || paidAmount <= 0
+          ? 'ไฟล์ไม่มียอดจ่าย จึงยังตัดหนี้ไม่ได้'
+          : linkedDebtHns.has(`${normalizeHnKey(pushed.hn)}|${String(pushed.service_date || '')}`)
+            ? 'หนี้รายนี้จับคู่กับเงินอีกแถวแล้ว บันทึกใบแรกแบบรับบางส่วนก่อน แล้วโหลดใหม่เพื่อตัดแถวนี้'
+            : 'ไม่พบลูกหนี้ที่ยังค้างในทะเบียน อาจยังไม่ได้ตั้งหนี้ ตัดไปแล้ว หรืออยู่ในบัญชีเหมาจ่ายที่ตัดเหมาแล้ว';
+    }
   }
 
   totalClaimable = Number(totalClaimable.toFixed(2));
@@ -524,12 +655,15 @@ export const getStatementSettlementCandidates = async (
   totalOverpay = Number(totalOverpay.toFixed(2));
 
   // Build GL Journal Preview according to MOPH accounting rules (GFMIS)
-  const { entries: journalEntries, isBalanced } = buildSettlementJournal(items);
+  const { entries: journalEntries, isBalanced } = buildSettlementJournal(
+    items.filter((item) => item.mapping_known && !item.already_settled)
+  );
 
   return {
     statement_no: statementNo,
     payer_type: rows[0]?.filefrom || 'NHSO',
     total_cases: items.length,
+    linked_cases: linkedCases,
     total_claimable: totalClaimable,
     total_received: totalReceived,
     total_diff: totalDiff,
@@ -578,7 +712,13 @@ export const executeSettlement = async (payload: ExecuteSettlementPayload, actor
     const candidates = await dependencies.getCandidates(payload.statement_no, connection);
     const items = requests.map(request => {
       const candidate = candidates.items.find(item => item.id === Number(request.statement_record_id));
-      if (candidate?.mapping_known === false) throw new Error('ยังยืนยันบัญชีลูกหนี้และรายได้ไม่ได้ กรุณาตรวจ mapping สิทธิ์กับฝ่ายการเงิน');
+      if (candidate?.mapping_known === false) {
+        throw new Error(
+          candidate.ledger_note
+            ? `${candidate.an || candidate.vn || candidate.hn || candidate.id}: ${candidate.ledger_note}`
+            : 'ยังยืนยันบัญชีลูกหนี้และรายได้ไม่ได้ กรุณาตรวจ mapping สิทธิ์กับฝ่ายการเงิน'
+        );
+      }
       if (!candidate || candidate.payment_known === false) throw new Error('รายการต้นทางเปลี่ยนแปลงหรือยังไม่ทราบยอดจ่าย กรุณาโหลดใหม่');
       for (const key of ['claimable_amount', 'paid_amount', 'diff_amount'] as const) {
         if (!Number.isFinite(candidate[key]) || (key !== 'diff_amount' && candidate[key] < 0)) throw new Error('ยอดต้นทางไม่ถูกต้อง');
@@ -602,7 +742,7 @@ export const executeSettlement = async (payload: ExecuteSettlementPayload, actor
       if (!same) throw new Error('มีรายการที่ถูกตัดลูกหนี้แล้ว กรุณาโหลดใหม่');
       await connection.rollback(); inTransaction = false;
       // กดซ้ำอาจเกิดหลังปรับยอดรายตัวไม่สำเร็จ จึงปรับให้อีกครั้ง
-      const warning = await syncSubledgerOrWarn(connection, String(first.settlement_no), dependencies.syncSubledger);
+      const warning = await syncSubledgerOrWarn(connection, { settlementNo: String(first.settlement_no), dates: [transferDate], actor }, dependencies.syncSubledger);
       return { success: true, warning, duplicate: true, batch_id: Number(first.batch_id), settlement_no: String(first.settlement_no), item_count: ids.length, total_claimable: Number(first.total_claimable), total_received: Number(first.total_received), total_diff: Number(first.total_diff) };
     }
     const usedItem = items.find((item) => item.already_settled);
@@ -734,7 +874,7 @@ export const executeSettlement = async (payload: ExecuteSettlementPayload, actor
 
   await connection.commit();
   inTransaction = false;
-  const warning = await syncSubledgerOrWarn(connection, settlementNo, dependencies.syncSubledger);
+  const warning = await syncSubledgerOrWarn(connection, { settlementNo, dates: [transferDate], actor }, dependencies.syncSubledger);
   return {
     success: true,
     warning,
@@ -1682,7 +1822,7 @@ export const executeNonNhsoSettlement = async (
           if ((allItems as unknown[]).length === normalizedItems.length) {
             await connection.rollback();
             inTransaction = false;
-            const warning = await syncSubledgerOrWarn(connection, String(first.settlement_no), dependencies.syncSubledger);
+            const warning = await syncSubledgerOrWarn(connection, { settlementNo: String(first.settlement_no), dates: [transferDate], actor }, dependencies.syncSubledger);
             return {
               success: true,
               warning,
@@ -1777,6 +1917,7 @@ export const executeNonNhsoSettlement = async (
       };
     });
     await assertDebtsNotMoved(connection, resolvedItems);
+    await assertVouchersMatchLedger(connection, resolvedItems);
 
     const yymm = transferDate.slice(0, 7).replace('-', '');
     const [lastRows] = await connection.query(
@@ -1886,7 +2027,7 @@ export const executeNonNhsoSettlement = async (
 
     await connection.commit();
     inTransaction = false;
-    const warning = await syncSubledgerOrWarn(connection, settlementNo, dependencies.syncSubledger);
+    const warning = await syncSubledgerOrWarn(connection, { settlementNo, dates: [transferDate], actor }, dependencies.syncSubledger);
     return {
       success: true,
       warning,
@@ -1956,7 +2097,8 @@ export const voidSettlementBatch = async (
     inTransaction = true;
 
     const [rows] = await connection.query(
-      `SELECT id, settlement_no, payer_type, COALESCE(status, 'ACTIVE') AS status
+      `SELECT id, settlement_no, payer_type, DATE_FORMAT(transfer_date, '%Y-%m-%d') AS transfer_date,
+              COALESCE(status, 'ACTIVE') AS status
        FROM receivable_settlement_batch
        WHERE id = ? FOR UPDATE`,
       [batchId]
@@ -1968,6 +2110,12 @@ export const voidSettlementBatch = async (
     if (String(batch.status || 'ACTIVE').toUpperCase() === 'VOIDED') {
       throw new Error(`ใบสำคัญ ${String(batch.settlement_no || batchId)} ถูกยกเลิกไปแล้ว`);
     }
+
+    const [voidItemRows] = await connection.query(
+      `SELECT patient_type, vn, an, debtor_code FROM receivable_settlement_item WHERE settlement_batch_id = ?`,
+      [batchId]
+    );
+    await assertDebtsNotMoved(connection, Array.isArray(voidItemRows) ? (voidItemRows as any[]) : [], 'VOID');
 
     const [postedRows] = await connection.query(
       `SELECT i.debtor_code AS account_code, 0 AS debit, SUM(${SETTLEMENT_DEBTOR_CREDIT_SQL}) AS credit
@@ -2016,7 +2164,15 @@ export const voidSettlementBatch = async (
 
     await connection.commit();
     inTransaction = false;
-    const warning = await syncSubledgerOrWarn(connection, String(batch.settlement_no || ''), dependencies.syncSubledger);
+    const warning = await syncSubledgerOrWarn(
+      connection,
+      {
+        settlementNo: String(batch.settlement_no || ''),
+        dates: [batch.transfer_date, reversal?.reversal_period_ym],
+        actor: actor.trim(),
+      },
+      dependencies.syncSubledger
+    );
     return {
       success: true,
       warning,

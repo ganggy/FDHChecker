@@ -60,6 +60,7 @@ export const ReceivableStandardReportPage: React.FC = () => {
   const now = new Date();
   const curMonth = now.getMonth() + 1;
   const curYear = now.getFullYear();
+  const fiscalYearBE = curYear + 543 + (curMonth >= 10 ? 1 : 0);
   const defaultStartDate = `${curYear}-${String(curMonth).padStart(2, '0')}-01`;
   const defaultEndDate = bangkokDate(now);
 
@@ -135,7 +136,7 @@ export const ReceivableStandardReportPage: React.FC = () => {
   };
 
   // Preset Handlers
-  const applyPreset = (type: 'today' | 'thisMonth' | 'lastMonth' | 'fy2568' | 'fy2569') => {
+  const applyPreset = (type: 'today' | 'thisMonth' | 'lastMonth' | 'lastFiscalYear' | 'thisFiscalYear') => {
     const todayStr = bangkokDate();
     if (type === 'today') {
       setStartDate(todayStr);
@@ -152,14 +153,14 @@ export const ReceivableStandardReportPage: React.FC = () => {
       const last = `${prevYear}-${String(prevMonth).padStart(2, '0')}-${String(prevDate.getDate()).padStart(2, '0')}`;
       setStartDate(first);
       setEndDate(last);
-    } else if (type === 'fy2568') {
-      const fy = getFiscalYearRange(2568);
+    } else if (type === 'lastFiscalYear') {
+      const fy = getFiscalYearRange(fiscalYearBE - 1);
       setStartDate(fy.start);
       setEndDate(fy.end);
-    } else if (type === 'fy2569') {
-      const fy = getFiscalYearRange(2569);
+    } else if (type === 'thisFiscalYear') {
+      const fy = getFiscalYearRange(fiscalYearBE);
       setStartDate(fy.start);
-      setEndDate(fy.end);
+      setEndDate(todayStr);
     }
   };
 
@@ -208,7 +209,7 @@ export const ReceivableStandardReportPage: React.FC = () => {
         <div className="ar-panel-head">
           <div>
             <h2>รายงานบัญชีลูกหนี้สิทธิ 8 รูปแบบ</h2>
-            <p>แยกผู้ป่วยนอกและผู้ป่วยใน พิมพ์ A4 หรือส่งออก Excel ได้</p>
+            <p>ค่ารักษาและส่วนที่ต้องเรียกเก็บตามวันที่บริการจาก HOSxP ใช้ดูสถิติ ไม่ใช่ยอดลูกหนี้คงเหลือ ยอดตามบัญชีให้ดูงบทดลองหรือแบบราชการ</p>
           </div>
           <div className="wp-actions">
             <a href="/manual_accounts_receivable.html" target="_blank" rel="noopener noreferrer" className="wp-button">คู่มือ</a>
@@ -271,8 +272,8 @@ export const ReceivableStandardReportPage: React.FC = () => {
           <button type="button" className="wp-button is-small" onClick={() => applyPreset('today')}>วันนี้</button>
           <button type="button" className="wp-button is-small" onClick={() => applyPreset('thisMonth')}>เดือนนี้</button>
           <button type="button" className="wp-button is-small" onClick={() => applyPreset('lastMonth')}>เดือนที่แล้ว</button>
-          <button type="button" className="wp-button is-small" onClick={() => applyPreset('fy2568')}>ปีงบ 68</button>
-          <button type="button" className="wp-button is-small" onClick={() => applyPreset('fy2569')}>ปีงบ 69</button>
+          <button type="button" className="wp-button is-small" onClick={() => applyPreset('lastFiscalYear')}>ปีงบ {fiscalYearBE - 1}</button>
+          <button type="button" className="wp-button is-small" onClick={() => applyPreset('thisFiscalYear')}>ปีงบ {fiscalYearBE} ถึงวันนี้</button>
         </div>
 
         <div className="wp-toolbar">

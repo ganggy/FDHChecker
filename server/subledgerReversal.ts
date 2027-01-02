@@ -149,6 +149,55 @@ export async function reverseAutoMatchOnSubledger(
 }
 
 /**
+ * คืนลูกหนี้ที่โอนย้ายบัญชีในงวดนี้กลับไปบัญชีเดิม ใช้ตอนล้างข้อมูลงวด เพราะรายการคู่ Dr./Cr. จะถูกลบ
+ * ต้องเรียกใน transaction หลังยกเลิกการตัดหนี้ของงวดนี้แล้ว คืนจำนวนรายการที่โอนกลับ
+ */
+export async function reverseReclassOfPeriod(
+  connection: QueryConnection,
+  periodYm: string,
+  reason: string
+): Promise<number> {
+  const [rows] = await connection.query(
+    `SELECT id, visit_key FROM ar_subledger_item
+     WHERE visit_key LIKE 'RECL:%' AND origin_period_ym = ? ORDER BY id DESC FOR UPDATE`,
+    [periodYm]
+  );
+  let reversed = 0;
+  // โอนต่อกันหลายทอดต้องคืนจากทอดสุดท้าย จึงอ่านแถวใหม่ทุกครั้ง
+  for (const { id, visit_key: key } of (rows || []) as any[]) {
+    const sourceId = Number(String(key).split(':')[2]);
+    const [pair] = await connection.query(
+      `SELECT id, initial_debt, settled_amount, adjusted_amount, status FROM ar_subledger_item WHERE id IN (?, ?) FOR UPDATE`,
+      [Number(id), sourceId]
+    );
+    const target = ((pair || []) as any[]).find((row) => Number(row.id) === Number(id));
+    const source = ((pair || []) as any[]).find((row) => Number(row.id) === sourceId);
+    if (!target) continue;
+    if (
+      !source ||
+      String(source.status) !== 'WRITTEN_OFF' ||
+      String(target.status) === 'WRITTEN_OFF' ||
+      Math.abs(roundMoney(target.settled_amount)) > 0.009 ||
+      Math.abs(roundMoney(target.adjusted_amount)) > 0.009
+    ) {
+      throw new Error('ล้างงวดนี้ไม่ได้ มีลูกหนี้ที่โอนย้ายบัญชีในงวดนี้ แล้วถูกตัดหนี้หรือโอนต่อในภายหลัง กรุณายกเลิกรายการนั้นก่อน');
+    }
+    const settled = roundMoney(source.settled_amount);
+    const adjusted = roundMoney(Math.max(0, roundMoney(source.adjusted_amount) - roundMoney(target.initial_debt)));
+    const remaining = roundMoney(Math.max(0, roundMoney(source.initial_debt) - settled - adjusted));
+    await connection.query(
+      `UPDATE ar_subledger_item
+       SET adjusted_amount = ?, remaining_balance = ?, status = ?, notes = LEFT(CONCAT_WS(' | ', notes, ?), 500)
+       WHERE id = ?`,
+      [adjusted, remaining, resolveStatus(remaining, settled, adjusted), `[คืนการโอนย้าย: ${reason}]`, sourceId]
+    );
+    await connection.query(`DELETE FROM ar_subledger_item WHERE id = ?`, [Number(id)]);
+    reversed += 1;
+  }
+  return reversed;
+}
+
+/**
  * เปิดลูกหนี้ที่ถูกปิดด้วยการตัดเหมาของงวดนี้ เมื่อรายการตัดเหมาในงบทดลองถูกลบ
  * ข้อมูลเก่าไม่มี capitation_amount ถือว่ายอดปรับปรุงทั้งหมดมาจากการตัดเหมา
  * (MySQL กำหนดค่าตามลำดับ บรรทัดถัดไปจึงใช้ adjusted_amount และ remaining_balance ค่าใหม่)

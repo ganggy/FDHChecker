@@ -276,7 +276,7 @@ export function matchSubledgerWithPayments(
       source: pair.cand.source,
       source_id: pair.cand.source_id,
       ref_no: pair.cand.ref_no,
-      transfer_date: pair.cand.transfer_date || pair.cand.service_date,
+      transfer_date: pair.cand.transfer_date,
       filename: pair.cand.filename,
       paid_amount: paid,
       settled_to_apply: settledToApply,

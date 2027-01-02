@@ -7,9 +7,19 @@ import {
   getOfficialIpdControlRegister,
   buildOfficialExcelWorkbook,
 } from '../officialReceivableReportService.js';
+import { getLedgerAgingReport, getLedgerIpdRegister, getLedgerOpdRegister } from '../officialLedgerReportService.js';
 import { OFFICIAL_CHART_OF_ACCOUNTS_54 } from '../officialReceivableConstants.js';
 
 export const officialReceivableRouter = Router();
+
+/** ค่าเริ่มต้นคือทะเบียนลูกหนี้ เพื่อให้แบบราชการเท่ากับงบทดลอง source=hosxp ใช้ติดตามเคลมเท่านั้น */
+const usesHosxp = (value: unknown): boolean => String(value || '').toLowerCase() === 'hosxp';
+const agingReport = (source: unknown, month?: number, yearBE?: number) =>
+  usesHosxp(source) ? getOfficialReceivableAgingReport(month, yearBE) : getLedgerAgingReport(month, yearBE);
+const opdRegister = (source: unknown, month?: number, yearBE?: number, accountCode?: string) =>
+  usesHosxp(source) ? getOfficialOpdControlRegister(month, yearBE, accountCode) : getLedgerOpdRegister(month, yearBE, accountCode);
+const ipdRegister = (source: unknown, month?: number, yearBE?: number, accountCode?: string) =>
+  usesHosxp(source) ? getOfficialIpdControlRegister(month, yearBE, accountCode) : getLedgerIpdRegister(month, yearBE, accountCode);
 
 // รายการผังบัญชีมาตรฐาน 54 ผัง
 officialReceivableRouter.get('/accounts', (_req, res) => {
@@ -24,7 +34,7 @@ officialReceivableRouter.get('/aging', async (req, res) => {
   try {
     const month = req.query.month ? Number(req.query.month) : undefined;
     const yearBE = req.query.yearBE ? Number(req.query.yearBE) : undefined;
-    const data = await getOfficialReceivableAgingReport(month, yearBE);
+    const data = await agingReport(req.query.source, month, yearBE);
     return res.json({ success: true, data });
   } catch (error) {
     console.error('Error loading official receivable aging report:', error);
@@ -58,7 +68,7 @@ officialReceivableRouter.get('/opd-control', async (req, res) => {
     const month = req.query.month ? Number(req.query.month) : undefined;
     const yearBE = req.query.yearBE ? Number(req.query.yearBE) : undefined;
     const accountCode = req.query.accountCode ? String(req.query.accountCode) : undefined;
-    const data = await getOfficialOpdControlRegister(month, yearBE, accountCode);
+    const data = await opdRegister(req.query.source, month, yearBE, accountCode);
     return res.json({ success: true, data });
   } catch (error) {
     console.error('Error loading official OPD control register:', error);
@@ -75,7 +85,7 @@ officialReceivableRouter.get('/ipd-control', async (req, res) => {
     const month = req.query.month ? Number(req.query.month) : undefined;
     const yearBE = req.query.yearBE ? Number(req.query.yearBE) : undefined;
     const accountCode = req.query.accountCode ? String(req.query.accountCode) : undefined;
-    const data = await getOfficialIpdControlRegister(month, yearBE, accountCode);
+    const data = await ipdRegister(req.query.source, month, yearBE, accountCode);
     return res.json({ success: true, data });
   } catch (error) {
     console.error('Error loading official IPD control register:', error);
@@ -100,16 +110,16 @@ officialReceivableRouter.get('/forms', async (req, res) => {
     let f4: any = null;
 
     if (formType === '1' || formType === 'all') {
-      f1 = await getOfficialReceivableAgingReport(month, yearBE);
+      f1 = await agingReport(req.query.source, month, yearBE);
     }
     if (formType === '2' || formType === 'all') {
       f2 = await getOfficialClaimControlLedger(month, yearBE, accountCode);
     }
     if (formType === '3' || formType === 'all') {
-      f3 = await getOfficialOpdControlRegister(month, yearBE, accountCode);
+      f3 = await opdRegister(req.query.source, month, yearBE, accountCode);
     }
     if (formType === '4' || formType === 'all') {
-      f4 = await getOfficialIpdControlRegister(month, yearBE, accountCode);
+      f4 = await ipdRegister(req.query.source, month, yearBE, accountCode);
     }
 
     return res.json({
@@ -139,10 +149,10 @@ officialReceivableRouter.get('/export-all-excel', async (req, res) => {
     const accountCode = req.query.accountCode ? String(req.query.accountCode) : undefined;
 
     const [f1, f2, f3, f4] = await Promise.all([
-      getOfficialReceivableAgingReport(month, yearBE),
+      agingReport(req.query.source, month, yearBE),
       getOfficialClaimControlLedger(month, yearBE, accountCode),
-      getOfficialOpdControlRegister(month, yearBE, accountCode),
-      getOfficialIpdControlRegister(month, yearBE, accountCode),
+      opdRegister(req.query.source, month, yearBE, accountCode),
+      ipdRegister(req.query.source, month, yearBE, accountCode),
     ]);
 
     const wb = buildOfficialExcelWorkbook(f1, f2, f3, f4);

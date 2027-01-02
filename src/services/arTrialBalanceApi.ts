@@ -389,6 +389,28 @@ export interface TrialBalanceMeta {
   capitationDefaultAccounts: string[];
 }
 
+export interface ClosingCheckResult {
+  id: string;
+  level: 'OK' | 'INFO' | 'WARN' | 'BLOCK';
+  title: string;
+  detail: string;
+  action: string;
+  amount: number | null;
+  count: number | null;
+  accounts: Array<{ account_code: string; account_name: string; expected: number; actual: number; difference: number }>;
+}
+
+export interface PeriodClosingCheck {
+  period_id: number;
+  period_ym: string;
+  period_label: string;
+  status: TrialBalancePeriodStatus;
+  can_lock: boolean;
+  warning_count: number;
+  checks: ClosingCheckResult[];
+  next_opening_change: { period_ym: string; period_label: string; before: number; after: number } | null;
+}
+
 const API_BASE = '/api/receivables/trial-balance';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -490,9 +512,16 @@ export const arTrialBalanceApi = {
     requestJson<AccountSubledgerDetail>(
       `${API_BASE}/periods/${periodId}/subledger/${encodeURIComponent(accountCode)}`
     ),
-  lockPeriod: (periodId: number) =>
+  getClosingCheck: (periodId: number) =>
+    requestJson<PeriodClosingCheck>(`${API_BASE}/periods/${periodId}/closing-check`),
+  pullOpeningFromPrevious: (periodId: number) =>
+    requestJson<TrialBalancePeriodDetail>(`${API_BASE}/periods/${periodId}/opening-from-previous`, {
+      method: 'POST',
+    }),
+  lockPeriod: (periodId: number, confirmNextOpeningChange: boolean) =>
     requestJson<TrialBalancePeriodDetail>(`${API_BASE}/periods/${periodId}/lock`, {
       method: 'POST',
+      body: JSON.stringify({ confirmNextOpeningChange }),
     }),
   unlockPeriod: (periodId: number, reason: string) =>
     requestJson<TrialBalancePeriodDetail>(`${API_BASE}/periods/${periodId}/unlock`, {
@@ -635,6 +664,10 @@ export const arTrialBalanceApi = {
       updated_count: number;
       skipped_settled_count: number;
       total_posted_debt: number;
+      removed_duplicate_count: number;
+      removed_duplicate_amount: number;
+      unresolved_duplicate_count: number;
+      removed_cancelled_count: number;
       overview: MonthlyPostingOverview;
       trial_balance: TrialBalancePeriodDetail;
     }>(`${API_BASE}/monthly-posting/${encodeURIComponent(periodYm)}/commit`, {

@@ -576,7 +576,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
     }
     if (
       !window.confirm(
-        `ยืนยันบันทึกตัดลูกหนี้ "${selectedFund.shortName}" จำนวน ${activeSummary.count} รายการ ยอดเงินรับจริง ${formatMoney(activeSummary.received)} บาท หรือไม่?`
+        `ออกใบสำคัญตัดลูกหนี้ "${selectedFund.shortName}" ${activeSummary.count} ราย\n\nวันที่รับโอน ${transferDate} (เครดิตจะลงงวดของเดือนนี้)\nรับเงิน ${formatMoney(activeSummary.received)} บาท\n\nงบทดลองจะเปลี่ยนทันที ยกเลิกใบสำคัญได้ที่แท็บประวัติใบสำคัญ`
       )
     ) {
       return;
@@ -1142,7 +1142,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
           <div className="settlement-card">
             <div className="journal-header">
               <span style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b' }}>
-                3. พรีวิวการลงบัญชีแยกประเภท (GL Journal Entry - ผังบัญชีมาตรฐาน 54 บัญชี สธ.)
+                3. พรีวิวการลงบัญชีแยกประเภท (รหัสเงินฝากและส่วนต่างให้งานบัญชียืนยันก่อนลงบัญชี)
               </span>
               {activeJournal.isBalanced ? (
                 <Pill tone="success">เดบิตเท่ากับเครดิต</Pill>
@@ -1155,7 +1155,7 @@ export const NonNhsoSettlementPanel: React.FC<NonNhsoSettlementPanelProps> = ({
                 <tr>
                   <th style={{ width: '12%' }}>ประเภท</th>
                   <th style={{ width: '20%' }}>รหัสบัญชี</th>
-                  <th style={{ width: '48%' }}>ชื่อบัญชีตามผังมาตรฐาน สธ.</th>
+                  <th style={{ width: '48%' }}>ชื่อบัญชี</th>
                   <th style={{ width: '20%', textAlign: 'right' }}>จำนวนเงิน (บาท)</th>
                 </tr>
               </thead>

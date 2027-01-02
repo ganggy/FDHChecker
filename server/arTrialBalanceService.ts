@@ -2,6 +2,8 @@ import { bangkokDate } from '../src/utils/dateUtils.js';
 import { getRepstmConnection } from './db/connection.js';
 import { ensureRepstmTables } from './db/schema.js';
 import { REVERSAL_REF_PREFIX, hasReversalSql, isReversalRef, withLedgerWriteLock } from './arPeriodLock.js';
+import { getPreviousPeriodYm, loadPeriodClosingCheck, type PeriodClosingCheck } from './arClosingCheck.js';
+import { computeLedgerRegisterRow, loadLedgerDebts } from './arLedgerHistory.js';
 import {
   findUsedPayments,
   LEGACY_MATCH_ERROR,
@@ -137,7 +139,7 @@ export interface TrialBalanceTotals {
   debit_adjustment: number;
   total_debit: number;
   credit_settlement: number;
-  credit_auto_match?: number;
+  credit_auto_match: number;
   credit_adjustment: number;
   total_credit: number;
   closing_balance: number;
@@ -411,6 +413,7 @@ const emptyTotals = (): TrialBalanceTotals => ({
   debit_adjustment: 0,
   total_debit: 0,
   credit_settlement: 0,
+  credit_auto_match: 0,
   credit_adjustment: 0,
   total_credit: 0,
   closing_balance: 0,
@@ -424,6 +427,7 @@ const addLineToTotals = (totals: TrialBalanceTotals, line: TrialBalanceLineRecor
   totals.debit_adjustment = roundMoney(totals.debit_adjustment + line.debit_adjustment);
   totals.total_debit = roundMoney(totals.total_debit + line.total_debit);
   totals.credit_settlement = roundMoney(totals.credit_settlement + line.credit_settlement);
+  totals.credit_auto_match = roundMoney(totals.credit_auto_match + (line.credit_auto_match || 0));
   totals.credit_adjustment = roundMoney(totals.credit_adjustment + line.credit_adjustment);
   totals.total_credit = roundMoney(totals.total_credit + line.total_credit);
   totals.closing_balance = roundMoney(totals.closing_balance + line.closing_balance);
@@ -714,12 +718,13 @@ async function buildPeriodDetailFromConnection(
       is_capitation_zero_out: info.isCapitationZeroOut,
       opening_balance: opening,
       debit_posting: debitPosting,
-      debit_adjustment: roundMoney(Math.max(0, debitAdjTotal - mDebit)),
+      debit_adjustment: debitAdjTotal,
       debit_manual: mDebit,
       total_debit: metrics.totalDebit,
       credit_settlement: creditSettlement,
       credit_auto_match: autoCr,
-      credit_adjustment: roundMoney(Math.max(0, creditAdjTotal - mCredit - autoCr - capCredit)),
+      // ใบสำคัญ + ตัดเร็ว + ปรับลด/เหมา ต้องบวกได้เท่ายอดเครดิตรวม
+      credit_adjustment: roundMoney(creditAdjTotal - autoCr),
       credit_manual: mCredit,
       credit_capitation: capCredit,
       total_credit: metrics.totalCredit,
@@ -863,15 +868,19 @@ async function createPeriodWithOpening(connection: any, validYm: string, actor: 
     ...TRIAL_BALANCE_ACCOUNTS.map((a) => a.code),
     ...prevOpeningMap.keys(),
   ]);
+  const itemized = prevOpeningMap.size > 0
+    ? await loadItemizedOpening(connection, { period_ym: bounds.periodYm, start_date: bounds.startDate, end_date: bounds.endDate })
+    : new Map<string, number>();
   for (const code of codes) {
     const info = resolveAccountInfo(code);
     const opening = prevOpeningMap.get(code) || 0;
+    const itemizedOpening = itemized.get(code) || 0;
     await connection.query(
       `INSERT INTO ar_trial_balance_line
-         (period_id, account_code, account_name, opening_balance, closing_balance, unmatched_opening_balance)
-       VALUES (?, ?, ?, ?, ?, ?)
+         (period_id, account_code, account_name, opening_balance, closing_balance, itemized_opening_total, unmatched_opening_balance)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE account_name = VALUES(account_name)`,
-      [periodId, code, info.name, opening, opening, opening]
+      [periodId, code, info.name, opening, opening, itemizedOpening, roundMoney(opening - itemizedOpening)]
     );
   }
 
@@ -1190,7 +1199,10 @@ export async function syncSubledgerSettlements(connection: any, upToDate: string
 
     if (!matched) {
       // Void restoration (Q14=A): if item previously had finance settlement > 0 and all active batches were voided, restore to OPEN!
-      if (roundMoney(row.settled_amount) > 0.009 || roundMoney(row.over_amount) > 0.009) {
+      // ใบสำคัญตัดหนี้สูญหรือตัดส่วนต่างโดยไม่รับเงินมีแต่ writeoff ส่วนยอดที่นำเข้าจาก Excel ไม่มี last_settled_date
+      const voucherWriteoffOnly =
+        oldWriteoff > 0.009 && Boolean(row.last_settled_date) && roundMoney(row.adjusted_amount) >= oldWriteoff - 0.009;
+      if (roundMoney(row.settled_amount) > 0.009 || roundMoney(row.over_amount) > 0.009 || voucherWriteoffOnly) {
         const restoredRemaining = roundMoney(Math.max(0, initialDebt - baseManualAdj));
         const restoredStatus: SubledgerStatus = restoredRemaining <= 0.009 ? 'SETTLED' : 'OPEN';
         await connection.query(
@@ -1462,48 +1474,9 @@ async function recalculateWithConnection(
     }
   }
 
-  // 5) Sync subledger settlements and compute itemized opening totals as of end_date
-  const laterReductions = await syncSubledgerSettlements(connection, period.end_date);
-
-  const [itemizedRows] = await connection.query(
-    `SELECT account_code, SUM(remaining_balance) AS opening_item_total
-     FROM ar_subledger_item
-     WHERE status IN ('OPEN', 'PARTIAL')
-       AND (
-         origin_type IN ('OPENING_IMPORT', 'OPENING_HOSXP')
-         OR origin_period_ym < ?
-       )
-       AND service_date < ?
-     GROUP BY account_code`,
-    [period.period_ym, period.start_date]
-  );
-  const itemizedOpeningMap = new Map<string, number>();
-  for (const r of itemizedRows || []) {
-    const code = normalizeAccountCode(String(r.account_code || ''));
-    itemizedOpeningMap.set(code, roundMoney(r.opening_item_total));
-  }
-  // หนี้ยกมาที่รับเงินหลังสิ้นงวดยังเป็นยอดค้างของงวดนี้ ไม่ใช่ยอดยกมาที่หารายตัวไม่พบ
-  const laterIds = [...laterReductions.keys()];
-  for (let start = 0; start < laterIds.length; start += 1000) {
-    const [laterRows] = await connection.query(
-      `SELECT id, account_code
-       FROM ar_subledger_item
-       WHERE id IN (?)
-         AND (
-           origin_type IN ('OPENING_IMPORT', 'OPENING_HOSXP')
-           OR origin_period_ym < ?
-         )
-         AND service_date < ?`,
-      [laterIds.slice(start, start + 1000), period.period_ym, period.start_date]
-    );
-    for (const r of laterRows || []) {
-      const code = normalizeAccountCode(String(r.account_code || ''));
-      itemizedOpeningMap.set(
-        code,
-        roundMoney((itemizedOpeningMap.get(code) || 0) + (laterReductions.get(Number(r.id)) || 0))
-      );
-    }
-  }
+  // 5) ปรับยอดรายตัวตามใบสำคัญ แล้วหายอดยกมาที่มีรายตัวรองรับ
+  await syncSubledgerSettlements(connection, period.end_date);
+  const itemizedOpeningMap = await loadItemizedOpening(connection, period);
 
   // Upsert all accounts
   const allCodes = new Set<string>([
@@ -1594,16 +1567,120 @@ export async function recalculateTrialBalancePeriod(
   actor: string
 ): Promise<TrialBalancePeriodDetail> {
   await ensureRepstmTables();
-  const connection = await getRepstmConnection();
-  try {
+  return withLedgerWriteLock(async (connection) => {
     const period = await getPeriodByIdOrThrow(connection, periodId);
     return await recalculateWithConnection(connection, period, actor, {
       auditAction: 'RECALCULATE',
       auditReason: 'คำนวณยอด Dr./Cr. และรายตัวค้างรับอัตโนมัติ',
     });
+  });
+}
+
+/**
+ * คำนวณงวดที่เปิดอยู่ใหม่หลังออกหรือยกเลิกเอกสาร เพื่อให้ยอดคุมเปลี่ยนพร้อมรายตัว
+ * ผู้เรียกต้องถือสิทธิ์เขียนทะเบียนอยู่แล้ว งวดที่ล็อกหรือยังไม่เคยเปิดจะไม่ถูกแตะ
+ */
+export async function refreshOpenPeriods(connection: any, documentDates: string[], actor: string): Promise<void> {
+  const months = [...new Set(documentDates.map((date) => String(date || '').slice(0, 7)))]
+    .filter((ym) => /^\d{4}-\d{2}$/.test(ym))
+    .sort();
+  for (const ym of months) {
+    const [rows] = await connection.query(
+      `SELECT id FROM ar_trial_balance_period WHERE period_ym = ? AND status = 'OPEN' LIMIT 1`,
+      [ym]
+    );
+    const id = Number(rows?.[0]?.id || 0);
+    if (!id || !(await periodHasLines(connection, id))) continue;
+    await recalculateWithConnection(connection, await getPeriodByIdOrThrow(connection, id), actor, { skipHosxpPull: true });
+  }
+}
+
+/** ตรวจความพร้อมก่อนปิดงวด ไม่แก้ข้อมูล */
+export async function getPeriodClosingCheck(periodId: number): Promise<PeriodClosingCheck> {
+  await ensureRepstmTables();
+  const connection = await getRepstmConnection();
+  try {
+    const period = await getPeriodByIdOrThrow(connection, periodId);
+    return await loadPeriodClosingCheck(connection, period, getNextPeriodYm(period.period_ym));
   } finally {
     connection.release();
   }
+}
+
+/**
+ * ยอดยกมาที่มีรายตัวรองรับ นับยอด ณ ต้นงวด
+ * เงินที่รับระหว่างงวดจึงไม่ทำให้หนี้ที่มีรายตัวกลายเป็น "ยอดยกมารอแจกแจง"
+ */
+export async function loadItemizedOpening(
+  connection: any,
+  period: Pick<TrialBalancePeriodRecord, 'period_ym' | 'start_date' | 'end_date'>
+): Promise<Map<string, number>> {
+  const totals = new Map<string, number>();
+  for (const debt of await loadLedgerDebts(connection, period.period_ym)) {
+    const opening = computeLedgerRegisterRow(debt, { start: period.start_date, end: period.end_date })?.opening || 0;
+    if (opening) totals.set(debt.account_code, roundMoney((totals.get(debt.account_code) || 0) + opening));
+  }
+  return totals;
+}
+
+/** คัดยอดคงเหลือของงวดต้นทางเป็นยอดยกมาของงวดปลายทาง บัญชีที่งวดต้นทางไม่มียอดจะเป็น 0 */
+async function copyClosingToOpening(connection: any, fromPeriodId: number, toPeriodId: number): Promise<void> {
+  const [lines] = await connection.query(
+    `SELECT account_code, account_name, closing_balance FROM ar_trial_balance_line WHERE period_id = ?`,
+    [fromPeriodId]
+  );
+  await connection.query(`UPDATE ar_trial_balance_line SET opening_balance = 0 WHERE period_id = ?`, [toPeriodId]);
+  for (const l of (lines || []) as any[]) {
+    const closing = roundMoney(l.closing_balance);
+    await connection.query(
+      `INSERT INTO ar_trial_balance_line
+         (period_id, account_code, account_name, opening_balance, closing_balance, unmatched_opening_balance)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         opening_balance = VALUES(opening_balance)`,
+      [toPeriodId, l.account_code, l.account_name, closing, closing, closing]
+    );
+  }
+}
+
+/** ผู้ใช้สั่งให้ยอดยกมาเท่ากับยอดคงเหลือของเดือนก่อนหน้าตามปฏิทิน */
+export async function pullOpeningFromPreviousPeriod(
+  periodId: number,
+  actor: string
+): Promise<TrialBalancePeriodDetail> {
+  await ensureRepstmTables();
+  return withLedgerWriteLock(async (connection) => {
+    const period = await getPeriodByIdOrThrow(connection, periodId);
+    if (period.status === 'LOCKED') {
+      throw new Error('งวดนี้ถูกล็อกส่งบัญชีแล้ว ไม่สามารถแก้ไขยอดยกมาได้');
+    }
+    const [previousRows] = await connection.query<any[]>(
+      `SELECT id, period_label FROM ar_trial_balance_period WHERE period_ym = ? LIMIT 1`,
+      [getPreviousPeriodYm(period.period_ym)]
+    );
+    const previous = previousRows?.[0];
+    if (!previous || !(await periodHasLines(connection, Number(previous.id)))) {
+      throw new Error('ไม่มียอดของเดือนก่อนหน้าให้ดึง กรุณาบันทึกยอดยกมาเอง');
+    }
+    const [beforeRows] = await connection.query<any[]>(
+      `SELECT SUM(opening_balance) AS amount FROM ar_trial_balance_line WHERE period_id = ?`,
+      [period.id]
+    );
+    await connection.beginTransaction();
+    try {
+      await copyClosingToOpening(connection, Number(previous.id), period.id);
+      const detail = await recalculateWithConnection(connection, period, actor, {
+        skipHosxpPull: true,
+        auditAction: 'OPENING_SAVE',
+        auditReason: `ดึงยอดยกมาจาก${String(previous.period_label || 'เดือนก่อนหน้า')} (เดิม ${roundMoney(beforeRows?.[0]?.amount).toFixed(2)} บาท)`,
+      });
+      await connection.commit();
+      return detail;
+    } catch (err) {
+      await connection.rollback();
+      throw err;
+    }
+  });
 }
 
 export async function saveOpeningBalances(
@@ -1615,8 +1692,7 @@ export async function saveOpeningBalances(
   if (!Array.isArray(items) || items.length === 0) {
     throw new Error('ไม่มีรายการยอดยกมาที่ต้องการบันทึก');
   }
-  const connection = await getRepstmConnection();
-  try {
+  return withLedgerWriteLock(async (connection) => {
     const period = await getPeriodByIdOrThrow(connection, periodId);
     if (period.status === 'LOCKED') {
       throw new Error('งวดนี้ถูกล็อกส่งบัญชีแล้ว ไม่สามารถแก้ไขยอดยกมาได้');
@@ -1652,9 +1728,7 @@ export async function saveOpeningBalances(
       auditAction: 'OPENING_SAVE',
       auditReason: `บันทึกยอดยกมาตั้งต้น ${items.length} บัญชี`,
     });
-  } finally {
-    connection.release();
-  }
+  });
 }
 
 export async function importOpeningSubledgerItems(
@@ -2141,13 +2215,15 @@ export async function addManualEntry(
     throw new Error(`เลขอ้างอิงที่ขึ้นต้นด้วย ${REVERSAL_REF_PREFIX} สงวนไว้สำหรับรายการกลับของระบบ`);
   }
 
-  const connection = await getRepstmConnection();
-  try {
+  return withLedgerWriteLock(async (connection) => {
     const period = await getPeriodByIdOrThrow(connection, periodId);
     if (period.status === 'LOCKED') {
       throw new Error('งวดนี้ถูกล็อกส่งบัญชีแล้ว ไม่สามารถเพิ่มรายการปรับปรุงได้');
     }
     const entryDate = normalizeDateStr(payload.entry_date) || period.end_date;
+    if (entryDate < period.start_date || entryDate > period.end_date) {
+      throw new Error(`วันที่ลงรายการต้องอยู่ใน${period.period_label} (${period.start_date} ถึง ${period.end_date})`);
+    }
     await connection.query(
       `INSERT INTO ar_trial_balance_manual_entry
          (period_id, account_code, entry_type, amount, entry_date, ref_no, description, created_by)
@@ -2166,9 +2242,7 @@ export async function addManualEntry(
     return await recalculateWithConnection(connection, period, actor, {
       skipHosxpPull: true,
     });
-  } finally {
-    connection.release();
-  }
+  });
 }
 
 export async function deleteManualEntry(
@@ -2183,7 +2257,7 @@ export async function deleteManualEntry(
       throw new Error('งวดนี้ถูกล็อกส่งบัญชีแล้ว ไม่สามารถลบรายการปรับปรุงได้');
     }
     const [entryRows] = await connection.query<any[]>(
-      `SELECT ref_no, auto_match_batch_id, entry_type, account_code FROM ar_trial_balance_manual_entry WHERE id = ? AND period_id = ? LIMIT 1`,
+      `SELECT ref_no, auto_match_batch_id, entry_type, account_code, description FROM ar_trial_balance_manual_entry WHERE id = ? AND period_id = ? LIMIT 1`,
       [entryId, period.id]
     );
     if (isReversalRef(entryRows?.[0]?.ref_no)) {
@@ -2191,6 +2265,9 @@ export async function deleteManualEntry(
     }
     if (entryRows?.[0]?.auto_match_batch_id) {
       throw new Error('รายการนี้มาจาก Auto-Match กรุณายกเลิกทั้งชุดแทนการลบ เพื่อคืนยอดลูกหนี้และเงินที่ใช้ไป');
+    }
+    if (isReclassEntry(entryRows?.[0])) {
+      throw new Error('รายการนี้เป็นครึ่งหนึ่งของการโอนย้ายบัญชี ลบด้านเดียวจะทำให้ยอดไม่ตรงรายตัว กรุณาโอนลูกหนี้กลับบัญชีเดิมแทน');
     }
     const entry = entryRows?.[0];
     await connection.beginTransaction();
@@ -2253,13 +2330,20 @@ export async function getAccountSubledger(
       `SELECT *
        FROM ar_subledger_item
        WHERE account_code = ?
-         AND status IN ('OPEN', 'PARTIAL')
-         AND service_date <= ?
+         AND origin_period_ym <= ?
        ORDER BY service_date ASC, id ASC`,
-      [accountCode, period.end_date]
+      [accountCode, period.period_ym]
     );
+    // แสดงยอด ณ สิ้นงวดที่ดู หนี้ที่รับเงินในเดือนถัดมายังต้องเห็นในงวดนี้
+    const closingById = new Map<number, number>();
+    for (const debt of await loadLedgerDebts(connection, period.period_ym)) {
+      if (debt.account_code !== accountCode) continue;
+      const row = computeLedgerRegisterRow(debt, { start: period.start_date, end: period.end_date });
+      if (row && Math.abs(row.closing) >= 0.01) closingById.set(debt.id, row.closing);
+    }
 
-    const items: SubledgerItemRecord[] = (rows || []).map((r: any) => ({
+    const laterPaid = (r: any): number => roundMoney((closingById.get(Number(r.id)) || 0) - roundMoney(r.remaining_balance));
+    const items: SubledgerItemRecord[] = (rows || []).filter((r: any) => closingById.has(Number(r.id))).map((r: any) => ({
       id: Number(r.id),
       visit_key: String(r.visit_key || ''),
       account_code: String(r.account_code || accountCode),
@@ -2276,10 +2360,10 @@ export async function getAccountSubledger(
       pttype: r.pttype ? String(r.pttype) : null,
       pttype_name: r.pttype_name ? String(r.pttype_name) : null,
       initial_debt: roundMoney(r.initial_debt),
-      settled_amount: roundMoney(r.settled_amount),
+      settled_amount: roundMoney(Math.max(0, roundMoney(r.settled_amount) - laterPaid(r))),
       adjusted_amount: roundMoney(r.adjusted_amount),
-      remaining_balance: roundMoney(r.remaining_balance),
-      status: String(r.status || 'OPEN') as SubledgerStatus,
+      remaining_balance: closingById.get(Number(r.id)) || 0,
+      status: (closingById.get(Number(r.id)) === roundMoney(r.initial_debt) ? 'OPEN' : 'PARTIAL') as SubledgerStatus,
       last_settled_date: r.last_settled_date ? normalizeDateStr(r.last_settled_date) : null,
       notes: r.notes ? String(r.notes) : null,
       counterparty_name: r.counterparty_name ? String(r.counterparty_name) : null,
@@ -2338,9 +2422,14 @@ export async function getAccountSubledger(
   }
 }
 
+/** รายการคู่ Dr./Cr. ที่เกิดจากการโอนย้ายลูกหนี้ข้ามบัญชี */
+const isReclassEntry = (entry: { ref_no?: unknown; description?: unknown } | undefined): boolean =>
+  String(entry?.ref_no || '') === 'RECLASS' || /^(?:โอนย้าย|รับโอน)ลูกหนี้ \d+ รายการ /.test(String(entry?.description || ''));
+
 export async function lockTrialBalancePeriod(
   periodId: number,
-  actor: string
+  actor: string,
+  options?: { confirmNextOpeningChange?: boolean }
 ): Promise<TrialBalancePeriodDetail> {
   await ensureRepstmTables();
   return withLedgerWriteLock(async (connection) => {
@@ -2365,48 +2454,78 @@ export async function lockTrialBalancePeriod(
     if (Array.isArray(earlierOpen) && earlierOpen.length > 0) {
       throw new Error(`กรุณาปิดงวด${String(earlierOpen[0].period_label || 'ก่อนหน้า')} ก่อน จึงจะปิดงวดนี้ได้`);
     }
+    // ยอดยกต่อไปเดือนถัดไปตามปฏิทินเท่านั้น ถ้าข้ามเดือนยอดจะขาดช่วง
+    const [gapRows] = await connection.query<any[]>(
+      `SELECT p.period_label FROM ar_trial_balance_period p
+       WHERE p.period_ym < ?
+         AND EXISTS (SELECT 1 FROM ar_trial_balance_line l WHERE l.period_id = p.id AND l.closing_balance <> 0)
+         AND NOT EXISTS (SELECT 1 FROM ar_trial_balance_period q WHERE q.period_ym = ?)
+       ORDER BY p.period_ym DESC LIMIT 1`,
+      [period.period_ym, getPreviousPeriodYm(period.period_ym)]
+    );
+    if (Array.isArray(gapRows) && gapRows.length > 0) {
+      throw new Error(
+        `ยังไม่มีงวดของเดือนก่อนหน้า ทั้งที่${String(gapRows[0].period_label || 'งวดเก่า')} มียอดคงเหลือ กรุณาเปิดและปิดงวดที่ข้ามไปก่อน`
+      );
+    }
 
     // คำนวณก่อนล็อก เพื่อให้เอกสารที่เพิ่งบันทึกในงวดนี้อยู่ในยอดที่ล็อก
     await recalculateWithConnection(connection, period, actor, { skipHosxpPull: true });
     period = await getPeriodByIdOrThrow(connection, period.id);
 
-    const nowIso = new Date().toISOString();
-    const nextLog: PeriodAuditEntry[] = [
-      ...period.audit_log,
-      { action: 'LOCK' as const, by: actor || 'system', at: nowIso, reason: 'ปิดงวดส่งงานบัญชี' },
-    ].slice(-100);
-
-    await connection.query(
-      `UPDATE ar_trial_balance_period
-       SET status = 'LOCKED', locked_by = ?, locked_at = NOW(), audit_log_json = ?
-       WHERE id = ?`,
-      [actor || 'system', JSON.stringify(nextLog), period.id]
-    );
-
     // Propagate closing_balance to next month's opening_balance if next month exists and is OPEN
     const nextYm = getNextPeriodYm(period.period_ym);
     const [nextRows] = await connection.query<any[]>(
-      `SELECT id, status FROM ar_trial_balance_period WHERE period_ym = ? LIMIT 1`,
+      `SELECT id, status, period_label FROM ar_trial_balance_period WHERE period_ym = ? LIMIT 1`,
       [nextYm]
     );
-    if (Array.isArray(nextRows) && nextRows.length > 0 && String(nextRows[0].status) === 'OPEN') {
-      const nextPeriodId = Number(nextRows[0].id);
-      const [lines] = await connection.query<any[]>(
-        `SELECT account_code, account_name, closing_balance FROM ar_trial_balance_line WHERE period_id = ?`,
-        [period.id]
+    const nextPeriodId =
+      Array.isArray(nextRows) && nextRows.length > 0 && String(nextRows[0].status) === 'OPEN' ? Number(nextRows[0].id) : 0;
+    if (nextPeriodId && !options?.confirmNextOpeningChange) {
+      // ยอดยกมาเดือนถัดไปอาจเป็นยอดที่ฝ่ายบัญชีกรอกไว้ ห้ามเขียนทับโดยผู้ปิดงวดไม่รู้
+      const sumOpening = async (id: number, column: 'opening_balance' | 'closing_balance') => {
+        const [rows] = await connection.query<any[]>(
+          `SELECT account_code, ${column} AS amount FROM ar_trial_balance_line WHERE period_id = ?`,
+          [id]
+        );
+        return new Map(((rows || []) as any[]).map((r) => [normalizeAccountCode(String(r.account_code)), roundMoney(r.amount)]));
+      };
+      const closing = await sumOpening(period.id, 'closing_balance');
+      const opening = await sumOpening(nextPeriodId, 'opening_balance');
+      const total = (map: Map<string, number>) => roundMoney([...map.values()].reduce((sum, v) => sum + v, 0));
+      const changed = [...new Set([...closing.keys(), ...opening.keys()])].some(
+        (code) => Math.abs((closing.get(code) || 0) - (opening.get(code) || 0)) >= 0.01
       );
-      for (const l of lines || []) {
-        await connection.query(
-          `INSERT INTO ar_trial_balance_line
-             (period_id, account_code, account_name, opening_balance, closing_balance, unmatched_opening_balance)
-           VALUES (?, ?, ?, ?, ?, ?)
-           ON DUPLICATE KEY UPDATE
-             opening_balance = VALUES(opening_balance)`,
-          [nextPeriodId, l.account_code, l.account_name, roundMoney(l.closing_balance), roundMoney(l.closing_balance), roundMoney(l.closing_balance)]
+      if (changed && [...opening.values()].some((v) => v !== 0)) {
+        throw new Error(
+          `การปิดงวดนี้จะเปลี่ยนยอดยกมาของ${String(nextRows[0].period_label || 'เดือนถัดไป')} จาก ${total(opening).toFixed(2)} เป็น ${total(closing).toFixed(2)} บาท กรุณายืนยันการเปลี่ยนยอดก่อน`
         );
       }
-      const nextPeriod = await getPeriodByIdOrThrow(connection, nextPeriodId);
-      await recalculateWithConnection(connection, nextPeriod, actor, { skipHosxpPull: true });
+    }
+
+    const nextLog: PeriodAuditEntry[] = [
+      ...period.audit_log,
+      { action: 'LOCK' as const, by: actor || 'system', at: new Date().toISOString(), reason: 'ปิดงวดส่งงานบัญชี' },
+    ].slice(-100);
+
+    // ล็อกงวดกับยกยอดไปเดือนถัดไปต้องสำเร็จพร้อมกัน
+    await connection.beginTransaction();
+    try {
+      await connection.query(
+        `UPDATE ar_trial_balance_period
+         SET status = 'LOCKED', locked_by = ?, locked_at = NOW(), audit_log_json = ?
+         WHERE id = ?`,
+        [actor || 'system', JSON.stringify(nextLog), period.id]
+      );
+      if (nextPeriodId) {
+        await copyClosingToOpening(connection, period.id, nextPeriodId);
+        const nextPeriod = await getPeriodByIdOrThrow(connection, nextPeriodId);
+        await recalculateWithConnection(connection, nextPeriod, actor, { skipHosxpPull: true });
+      }
+      await connection.commit();
+    } catch (err) {
+      await connection.rollback();
+      throw err;
     }
 
     const updated = await getPeriodByIdOrThrow(connection, period.id);
@@ -2453,9 +2572,8 @@ const toPaymentCandidate = (
       source === 'STM' ? r.service_datetime || r.senddate : r.admdate || r.dchdate || r.senddate
     ),
     paid_amount: (source === 'STM' ? resolveStatementPaidAmount(r) : resolveRepPaidAmount(r)) ?? 0,
-    transfer_date: normalizeDateStr(
-      source === 'STM' ? r.senddate || r.service_datetime : r.senddate || r.dchdate || r.admdate
-    ),
+    // ไฟล์ส่วนใหญ่ไม่มีวันที่โอน ห้ามใช้วันรับบริการแทน เพราะผู้ใช้จะเข้าใจว่าเป็นวันที่รับเงิน
+    transfer_date: normalizeDateStr(r.senddate),
     filename: String(r.filename || ''),
   };
   const identity: PaymentIdentity = {
@@ -2854,6 +2972,9 @@ export async function reclassifySubledgerItems(
     }
 
     const entryDate = normalizeDateStr(payload.entryDate) || period.end_date;
+    if (entryDate < period.start_date || entryDate > period.end_date) {
+      throw new Error(`วันที่โอนย้ายต้องอยู่ใน${period.period_label} (${period.start_date} ถึง ${period.end_date})`);
+    }
     const docNo = normalizeNullableStr(payload.docNo, 64);
     const reason = String(payload.reason || '').trim();
     const amountBySource = new Map<string, { amount: number; count: number }>();
@@ -2872,6 +2993,13 @@ export async function reclassifySubledgerItems(
       }
       const legacyIds = new Set((await loadLegacyMatchedDebts(connection)).map((debt) => Number(debt.id)));
       if (rows.some((r) => legacyIds.has(Number(r.id)))) throw new Error(`มีลูกหนี้ที่${LEGACY_MATCH_ERROR}`);
+      // หนี้ของเดือนหลังยังไม่มีในยอดคุมงวดนี้ โอนแล้วบัญชีต้นทางจะติดลบ
+      const laterCount = rows.filter((r) => normalizeDateStr(r.service_date) > period.end_date).length;
+      if (laterCount > 0) {
+        throw new Error(
+          `มี ${laterCount} รายการที่รับบริการหลังสิ้น${period.period_label} กรุณาโอนในงวดของเดือนที่รับบริการ`
+        );
+      }
 
       for (const r of rows) {
         const srcCode = String(r.account_code);

@@ -649,6 +649,7 @@ test('voidSettlementBatch marks batch as VOIDED and validates reason/state', asy
   let lockedRows: unknown[] = [];
   const reversals: unknown[][] = [];
   const released: unknown[] = [];
+  let movedDebts: unknown[] = [];
 
   const deps = {
     ensureTables: async () => {},
@@ -673,6 +674,10 @@ test('voidSettlementBatch marks batch as VOIDED and validates reason/state', asy
             released.push(values[2]);
             return [{}];
           }
+          if (sql.includes('debtor_code FROM receivable_settlement_item WHERE')) {
+            return [[{ patient_type: 'OPD', vn: 'DEMO-VN-1', an: null, debtor_code: '1102050102.602' }]];
+          }
+          if (sql.includes('FROM ar_subledger_item WHERE')) return [movedDebts];
           if (sql.includes('FROM receivable_settlement_item i')) {
             return [[{ account_code: '1102050102.602', debit: 0, credit: 1000 }]];
           }
@@ -708,6 +713,14 @@ test('voidSettlementBatch marks batch as VOIDED and validates reason/state', asy
   assert.equal(reversals.length, 0);
 
   await assert.rejects(voidSettlementBatch(10, 'ซ้ำ', 'ADMIN', deps), /ถูกยกเลิกไปแล้ว/);
+
+  // หนี้ถูกโอนไปบัญชีอื่นหลังรับเงิน ต้องโอนกลับก่อนจึงยกเลิกใบสำคัญได้
+  movedDebts = [
+    { id: 1, visit_key: 'OPD:DEMO-VN-1', patient_type: 'OPD', vn: 'DEMO-VN-1', an: null, account_code: '1102050102.602', status: 'WRITTEN_OFF' },
+  ];
+  await assert.rejects(voidSettlementBatch(11, 'ยกเลิกหลังโอนหนี้', 'ADMIN', deps), /ยกเลิกใบสำคัญไม่ได้/);
+  assert.equal(batches.get(11)?.status, 'ACTIVE');
+  movedDebts = [];
 
   // Counted in a locked month: the locked total stays and the debt returns in the open month
   lockedRows = [{ period_ym: '2026-12', period_label: 'LOCKED-MONTH', counted: 1 }];

@@ -13,7 +13,8 @@ const STEPS: Array<{ page: AppPage; label: string }> = [
 export const ArHead: React.FC<{ step: 1 | 2 | 3; title: string; subtitle: string; children?: React.ReactNode }> = ({ step, title, subtitle, children }) => (
   <>
     <WorkHead title={title} subtitle={subtitle}>{children}</WorkHead>
-    <nav className="ar-steps no-print" aria-label="ขั้นตอนงานลูกหนี้ค่ารักษา">
+    <div className="ar-steps-row no-print">
+    <nav className="ar-steps" aria-label="ขั้นตอนงานลูกหนี้ค่ารักษา">
       {STEPS.map((item, index) => (
         <button
           key={item.page}
@@ -26,6 +27,8 @@ export const ArHead: React.FC<{ step: 1 | 2 | 3; title: string; subtitle: string
         </button>
       ))}
     </nav>
+    <a className="wp-button is-small" href="/manual_ar_monthly.html" target="_blank" rel="noopener noreferrer">คู่มืองานรายเดือน</a>
+    </div>
   </>
 );
 

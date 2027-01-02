@@ -9,6 +9,7 @@ import {
   type CounterpartyStatementGroup,
   type CounterpartyStatementReport,
   type HosxpHistoryPreviewItem,
+  type PeriodClosingCheck,
   type Official54RollupReport,
   type TrialBalanceManualEntryType,
   type TrialBalanceMeta,
@@ -20,6 +21,8 @@ import { ModalDialog } from '../components/ModalDialog';
 import { Notice, Pill } from '../components/WorkPage';
 import { fetchMe } from '../services/authService';
 import { consumeArTabIntent } from '../utils/navigationState';
+import { readArWorkMonth, saveArWorkMonth } from '../utils/arWorkMonth';
+import { ArClosingCard } from '../components/ArClosingCard';
 import { OfficialReceivablePage } from './OfficialReceivablePage';
 import { ReceivableStandardReportPage } from './ReceivableStandardReportPage';
 import './ArTrialBalancePage.css';
@@ -120,7 +123,8 @@ const parseNum = (v: unknown): number => {
 
 export const ArTrialBalancePage: React.FC = () => {
   const [meta, setMeta] = useState<TrialBalanceMeta | null>(null);
-  const [periodYm, setPeriodYm] = useState<string>(currentMonthYm());
+  const [periodYm, setPeriodYm] = useState<string>(() => readArWorkMonth(currentMonthYm()));
+  useEffect(() => saveArWorkMonth(periodYm), [periodYm]);
   const [detail, setDetail] = useState<TrialBalancePeriodDetail | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('trialBalance');
   const [reportSubTab, setReportSubTab] = useState<ReportSubTab>('rollup54');
@@ -360,9 +364,32 @@ export const ArTrialBalancePage: React.FC = () => {
   }, [activeTab, reportSubTab, periodYm, compareHosxp, loadOfficial54Rollup]);
 
   const isLocked = detail?.period.status === 'LOCKED';
+  const closingVersion = detail
+    ? [detail.period.updated_at, detail.period.status, detail.grand_total.opening_balance, detail.grand_total.total_debit, detail.grand_total.total_credit, detail.manual_entries.length].join('|')
+    : '';
+
+  const handlePullOpening = async () => {
+    if (!detail) return;
+    if (!window.confirm(`แทนที่ยอดยกมาทุกบัญชีของงวด${detail.period.period_label} ด้วยยอดคงเหลือของเดือนก่อน?\n\nยอดยกมาเดิม ${formatMoney(detail.grand_total.opening_balance)} บาท จะถูกเปลี่ยน รวมถึงยอดที่กรอกเอง`)) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const updated = await arTrialBalanceApi.pullOpeningFromPrevious(detail.period.id);
+      setDetail(updated);
+      syncDraftFromDetail(updated);
+      setNotice(`ดึงยอดยกมาจากเดือนก่อนแล้ว ${formatMoney(updated.grand_total.opening_balance)} บาท`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'ดึงยอดยกมาจากเดือนก่อนไม่สำเร็จ');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleRecalculate = async () => {
     if (!detail) return;
+    // ไม่มีรายการตั้งหนี้ เซิร์ฟเวอร์จะดึงจาก HOSxP มาตั้งให้ จึงต้องให้ผู้ใช้รู้ก่อน
+    if (Math.abs(detail.grand_total.debit_posting) < 0.01 && !window.confirm(`งวด${detail.period.period_label} ยังไม่ได้ตั้งลูกหนี้\n\nถ้าคำนวณตอนนี้ ระบบจะดึงยอดจาก HOSxP มาตั้งลูกหนี้ให้ทั้งเดือน ต้องการทำต่อหรือไม่?`)) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -380,6 +407,18 @@ export const ArTrialBalancePage: React.FC = () => {
 
   const handleCapitationClear = async () => {
     if (!detail) return;
+    const targets = detail.lines.filter((line) => line.is_capitation_zero_out && line.closing_balance > 0.009);
+    if (targets.length === 0) {
+      setNotice('บัญชีเหมาจ่ายของงวดนี้ไม่มียอดคงเหลือให้ตัด');
+      return;
+    }
+    if (!window.confirm([
+      `ตัดยอดคงเหลือบัญชีเหมาจ่ายของงวด${detail.period.period_label} ให้เป็นศูนย์?`,
+      '',
+      ...targets.map((line) => `${line.account_code} ${formatMoney(line.closing_balance)} บาท`),
+      '',
+      'เครดิตลูกหนี้ตามยอดข้างต้นและปิดรายตัวของบัญชีเหล่านี้ ใช้เมื่อฝ่ายบัญชียืนยันว่าเป็นหนี้ที่รวมอยู่ในเงินเหมาจ่ายแล้ว',
+    ].join('\n'))) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -397,14 +436,38 @@ export const ArTrialBalancePage: React.FC = () => {
 
   const handleLock = async () => {
     if (!detail) return;
-    if (!window.confirm(`ยืนยันปิดงวดส่งบัญชี ${detail.period.period_label}?\nหลังปิดงวดจะล็อกตัวเลขและยกยอดคงเหลือไปเป็นยอดยกมาของเดือนถัดไป`)) {
+    setError('');
+    setNotice('');
+    setBusy(true);
+    let check: PeriodClosingCheck;
+    try {
+      check = await arTrialBalanceApi.getClosingCheck(detail.period.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'ตรวจความพร้อมก่อนปิดงวดไม่สำเร็จ');
+      return;
+    } finally {
+      setBusy(false);
+    }
+    const blocked = check.checks.find((item) => item.level === 'BLOCK');
+    if (blocked) {
+      setError(`ปิดงวดไม่ได้: ${blocked.title} ${blocked.detail}`);
+      return;
+    }
+    const nextChange = check.next_opening_change;
+    if (!window.confirm([
+      `ปิดงวด${detail.period.period_label} ยอดคงเหลือ ${formatMoney(detail.grand_total.closing_balance)} บาท?`,
+      '',
+      'หลังปิดจะตั้งหนี้ ตัดหนี้ หรือปรับปรุงในเดือนนี้ไม่ได้ และยอดคงเหลือจะยกไปเดือนถัดไป',
+      ...(check.warning_count ? ['', `ผลตรวจยังเตือน ${check.warning_count} เรื่อง:`, ...check.checks.filter((item) => item.level === 'WARN').map((item) => `- ${item.title}`)] : []),
+      ...(nextChange ? ['', `ยอดยกมาของงวด${nextChange.period_label} จะเปลี่ยนจาก ${formatMoney(nextChange.before)} เป็น ${formatMoney(nextChange.after)} บาท`] : []),
+    ].join('\n'))) {
       return;
     }
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      const updated = await arTrialBalanceApi.lockPeriod(detail.period.id);
+      const updated = await arTrialBalanceApi.lockPeriod(detail.period.id, Boolean(nextChange));
       setDetail(updated);
       syncDraftFromDetail(updated);
       setNotice('ปิดงวดและล็อกยอดส่งงานบัญชีเรียบร้อยแล้ว');
@@ -744,6 +807,21 @@ export const ArTrialBalancePage: React.FC = () => {
       setError('กรุณาเลือกรายการที่ต้องการยืนยันตัดรับชำระอย่างน้อย 1 รายการ');
       return;
     }
+    const totals = chosen.reduce(
+      (sum, p) => ({ settled: sum.settled + p.settled_to_apply, over: sum.over + p.over_amount, under: sum.under + p.under_amount }),
+      { settled: 0, over: 0, under: 0 }
+    );
+    const repCount = chosen.filter((p) => p.source === 'REP').length;
+    if (!window.confirm([
+      `ตัดลูกหนี้ ${chosen.length.toLocaleString('th-TH')} ราย ในงวด${detail.period.period_label}?`,
+      '',
+      `รับชำระ ${formatMoney(totals.settled)} บาท`,
+      autoMatchCloseUnder ? `ตัดส่วนต่ำทิ้ง ${formatMoney(totals.under)} บาท` : `คงส่วนต่ำเป็นหนี้ค้างต่อ ${formatMoney(totals.under)} บาท`,
+      `รับเกินหนี้ ${formatMoney(totals.over)} บาท (บันทึกไว้ในรายตัว ไม่ลดลูกหนี้)`,
+      ...(repCount ? ['', `มี ${repCount.toLocaleString('th-TH')} รายที่อ้างจาก REP ซึ่งเป็นผลตอบรับเคลม ไม่ใช่หลักฐานเงินเข้าธนาคาร`] : []),
+      '',
+      'วิธีนี้ไม่ออกใบสำคัญ ยกเลิกได้ทั้งชุดที่ประวัติด้านล่าง',
+    ].join('\n'))) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -1130,7 +1208,7 @@ export const ArTrialBalancePage: React.FC = () => {
         account_code: manualAccount,
         entry_type: manualType,
         amount: amt,
-        entry_date: manualDate || detail.period.end_date,
+        entry_date: manualDate >= detail.period.start_date && manualDate <= detail.period.end_date ? manualDate : detail.period.end_date,
         ref_no: manualRefNo || undefined,
         description: manualDesc || undefined,
       });
@@ -1412,7 +1490,10 @@ export const ArTrialBalancePage: React.FC = () => {
             aria-label="งวดบัญชี"
             value={periodYm}
             onChange={(e) => {
-              if (e.target.value) setPeriodYm(e.target.value);
+              if (!e.target.value) return;
+              setNotice('');
+              setError('');
+              setPeriodYm(e.target.value);
             }}
           />
           {detail && (
@@ -1429,7 +1510,7 @@ export const ArTrialBalancePage: React.FC = () => {
               className="wp-button"
               disabled={busy || loading || isLocked}
               onClick={handleCapitationClear}
-              title="ตัดยอดงบทดลองและปิดสถานะรายตัว (.103 / .201 / .209) ของงวดนี้เป็น SETTLED"
+              title="เครดิตลูกหนี้ของบัญชีเหมาจ่าย (.103 / .201 / .209) ให้เหลือศูนย์ และปิดรายตัวของบัญชีเหล่านั้น"
             >
               ตัดเหมาสิ้นเดือน
             </button>
@@ -1464,7 +1545,7 @@ export const ArTrialBalancePage: React.FC = () => {
             value={formatMoney(detail.grand_total.closing_balance)}
             note={detail.unmatched_account_count > 0
               ? `มี ${detail.unmatched_account_count} บัญชีที่ยอดยกมายังไม่แจกแจง (${formatMoney(detail.grand_total.unmatched_opening_balance)})`
-              : 'แจกแจงรายตัวครบตรงงบทดลอง'}
+              : 'ยอดยกมามีรายตัวครบทุกบัญชี'}
           />
         </Metrics>
       )}
@@ -1484,6 +1565,15 @@ export const ArTrialBalancePage: React.FC = () => {
       />
 
       {loading && <div className="wp-panel wp-empty" role="status">กำลังโหลดงบทดลองลูกหนี้…</div>}
+
+      {!loading && detail && activeTab === 'trialBalance' && (
+        <ArClosingCard
+          periodId={detail.period.id}
+          version={closingVersion}
+          disabled={busy}
+          onPullOpening={handlePullOpening}
+        />
+      )}
 
       {!loading && detail && activeTab === 'trialBalance' && (
         <div className="artb-card">
@@ -1639,7 +1729,7 @@ export const ArTrialBalancePage: React.FC = () => {
 
           {!subledgerLoading && subledger && (
             <>
-              <div className={`artb-alert ${subledger.is_reconciled ? 'artb-alert--ok' : 'artb-alert--warn'}`} role="status">
+              <div className={`artb-alert ${subledger.is_reconciled && Math.abs(subledger.unmatched_opening_balance) < 0.01 ? 'artb-alert--ok' : 'artb-alert--warn'}`} role="status">
                 <span>
                   บัญชี <strong>{subledger.line.account_code}</strong> ({subledger.line.account_name}) | ยอดคุมงบทดลองยกไป:{' '}
                   <strong>{formatMoney(subledger.line.closing_balance)}</strong> บาท
@@ -1648,7 +1738,9 @@ export const ArTrialBalancePage: React.FC = () => {
                   รายตัวที่จับคู่ได้: <strong>{formatMoney(subledger.itemized_total_remaining)}</strong> | ยกมารอแจกแจง:{' '}
                   <strong>{formatMoney(subledger.unmatched_opening_balance)}</strong> | รวมทั้งสิ้น:{' '}
                   <strong>{formatMoney(subledger.reconciled_total)}</strong>{' '}
-                  {subledger.is_reconciled ? 'ตรงยอดคุม' : 'มีผลต่างรอคำนวณ/จับคู่'}
+                  {Math.abs(subledger.unmatched_opening_balance) >= 0.01
+                    ? 'ยอดคุมกับรายตัวยังไม่ตรง ส่วนต่างแสดงเป็นยอดยกมารอแจกแจง'
+                    : subledger.is_reconciled ? 'ตรงยอดคุม' : 'ยอดคุมกับรายตัวยังไม่ตรง'}
                 </span>
               </div>
 
@@ -2228,7 +2320,7 @@ export const ArTrialBalancePage: React.FC = () => {
       {!loading && detail && activeTab === 'autoMatch' && (
         <div className="artb-card">
           <div className="artb-card-header">
-            <h2>จับคู่ตัดหนี้อัตโนมัติ (Auto-Match REP / STM)</h2>
+            <h2>จับคู่ตัดหนี้อัตโนมัติ (ไม่ออกใบสำคัญ)</h2>
             <button
               type="button"
               className={`wp-button ${autoMatchResult ? '' : 'is-primary'}`}
@@ -2239,7 +2331,7 @@ export const ArTrialBalancePage: React.FC = () => {
             </button>
           </div>
           <p style={{ margin: '0 0 12px', fontSize: 13, color: '#475569' }}>
-            เทียบรายการลูกหนี้รายตัวที่ค้างรับ (`OPEN/PARTIAL`) กับข้อมูลโอนเงิน STM และ REP ในระบบด้วยลำดับความแม่นยำ: AN ตรงกัน → REP+HN → HN+วันที่รับบริการ → CID+วันที่รับบริการ
+            เทียบรายการลูกหนี้รายตัวที่ค้างรับ กับไฟล์ STM และ REP ตามลำดับ: AN ตรงกัน → เลข REP และ HN → HN และวันที่ → เลขบัตรและวันที่ ใช้เมื่อไม่ต้องการใบสำคัญรายชุด ถ้าต้องการใบสำคัญและวันที่เงินเข้าธนาคาร ให้ตัดที่ขั้นตอน 2 แทน เงินแถวเดียวกันใช้ตัดซ้ำสองทางไม่ได้
           </p>
 
           <div className="artb-form-grid" style={{ marginBottom: 14 }}>
@@ -2364,7 +2456,7 @@ export const ArTrialBalancePage: React.FC = () => {
                           checked={autoMatchCloseUnder}
                           onChange={(e) => setAutoMatchCloseUnder(e.target.checked)}
                         />
-                        ตัดปิดยอดส่วนต่ำเป็นรายการปรับปรุงพร้อมกันเลย
+                        ตัดส่วนต่ำทิ้งด้วย (ไม่เลือก = คงเป็นหนี้ค้าง)
                       </label>
                     </div>
                     <button
@@ -2425,7 +2517,7 @@ export const ArTrialBalancePage: React.FC = () => {
                             <td>
                               <strong>{p.source}</strong> {p.ref_no}
                               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                                โอน {formatThaiDate(p.transfer_date)}
+                                {p.transfer_date ? `โอน ${formatThaiDate(p.transfer_date)}` : 'ไฟล์ไม่ระบุวันโอน จะลงวันสิ้นเดือน'}
                               </div>
                             </td>
                             <td style={{ textAlign: 'center' }}>
@@ -2711,7 +2803,7 @@ export const ArTrialBalancePage: React.FC = () => {
             </div>
           )}
 
-          {reportSubTab === 'official4' && <OfficialReceivablePage />}
+          {reportSubTab === 'official4' && <OfficialReceivablePage key={periodYm} initialPeriodYm={periodYm} />}
 
           {reportSubTab === 'standard6' && <ReceivableStandardReportPage />}
 
@@ -2963,6 +3055,10 @@ export const ArTrialBalancePage: React.FC = () => {
                 ตัดเหมาอัตโนมัติ (.103 / .201 / .209)
               </button>
             </div>
+            <p style={{ margin: '0 0 12px', fontSize: 13, color: '#475569' }}>
+              รายการที่กรอกตรงนี้เปลี่ยนเฉพาะยอดในงบทดลอง ไม่เปลี่ยนหนี้รายตัว ใช้กับยอดรวมที่ไม่มีรายชื่อผู้ป่วยเท่านั้น
+              ถ้าทราบผู้ป่วย ให้ตัดหนี้ที่ขั้นตอน 2 หรือโอนย้ายบัญชีที่แท็บรายตัวคงเหลือ
+            </p>
             <form onSubmit={handleAddManualEntry}>
               <div className="artb-form-grid">
                 <div className="artb-field">

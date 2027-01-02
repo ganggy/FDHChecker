@@ -4,7 +4,7 @@ import { ensureRepstmTables } from './db/schema.js';
 import { RECEIVABLE_RIGHT_MAPPINGS } from './receivableMapping.js';
 import { getHospitalInfo, resolveDebtorForPttype } from './receivableReportService.js';
 import { assertDateNotInLockedPeriod, withLedgerWriteLock } from './arPeriodLock.js';
-import { postLockedPeriodReversal, resolveAccountInfo, type LockedPeriodReversal } from './arTrialBalanceService.js';
+import { postLockedPeriodReversal, refreshOpenPeriods, resolveAccountInfo, type LockedPeriodReversal } from './arTrialBalanceService.js';
 import {
   applyIssuedMemosToSnapshot,
   applyMemoToSubledger,
@@ -1057,6 +1057,7 @@ export async function createAdjustmentMemo(
         JSON.stringify(storedItems),
         memoId,
       ]);
+      await refreshOpenPeriods(connection, [valid.memo_date], actor);
       await connection.commit();
 
       const [rows] = await connection.query<any[]>(
@@ -1148,6 +1149,7 @@ export async function cancelAdjustmentMemo(
          WHERE id = ?`,
         [String(actor || 'system').slice(0, 64), cleanReason, memoId]
       );
+      await refreshOpenPeriods(connection, [memo.memo_date, reversal?.reversal_period_ym || ''], actor);
       await connection.commit();
       return { memo_no: memo.memo_no, reversal };
     } catch (err) {

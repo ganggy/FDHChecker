@@ -278,6 +278,43 @@
     color: #000000 !important;
   }
 
+  /* แบบฟอร์มพิมพ์เฉพาะตัวแบบ ไม่เอาหัวหน้าเว็บ การ์ดสรุป และปุ่มลอย */
+  body:has(.official-rec-page) .local-ai,
+  .ar-page:has(.official-rec-page) > .ar-metrics,
+  .ar-page:has(.official-rec-page) > .wp-head {
+    display: none !important;
+  }
+
+  /* ยอดรวมทั้งสิ้นอยู่ท้ายตารางครั้งเดียว ไม่ซ้ำทุกหน้า */
+  .official-rec-table tfoot {
+    display: table-row-group;
+  }
+
+  .official-rec-table tr {
+    break-inside: avoid;
+  }
+
+  /* แบบที่ 2-4 มีคอลัมน์มาก ย่อให้ครบในความกว้าง A4 แนวนอน */
+  .official-rec-table[style] {
+    min-width: 0 !important;
+    width: 100% !important;
+    font-size: 5pt !important;
+  }
+
+  .official-rec-table[style] th,
+  .official-rec-table[style] td,
+  .official-rec-table[style] td * {
+    padding: 1px !important;
+    font-size: 5pt !important;
+    letter-spacing: 0;
+    white-space: normal !important;
+    overflow-wrap: break-word;
+  }
+
+  .official-rec-table[style] td.font-mono {
+    white-space: nowrap !important;
+  }
+
   .official-rec-signatures {
     page-break-inside: avoid;
     margin-top: 1.5rem !important;

@@ -25,7 +25,8 @@ import {
 } from './arTrialBalanceService.js';
 import { normalizeHnKey, normalizeIdentifier } from './arSubledgerAutoMatch.js';
 import { REVERSAL_REF_PREFIX, withLedgerWriteLock } from './arPeriodLock.js';
-import { reopenCapitationItems, reverseAutoMatchOnSubledger } from './subledgerReversal.js';
+import { planMonthlyPosting, type PostedLedgerRow } from './monthlyPostingPlan.js';
+import { reopenCapitationItems, reverseAutoMatchOnSubledger, reverseReclassOfPeriod } from './subledgerReversal.js';
 import { LEGACY_MATCH_ERROR, loadLegacyMatchedDebts, releasePaymentUsage } from './paymentUsage.js';
 import {
   applyIssuedMemosToSnapshot,
@@ -403,8 +404,13 @@ export async function commitMonthlyReceivablePosting(
 ): Promise<{
   posted_count: number;
   updated_count: number;
+  /** HOSxP เปลี่ยน แต่รายการตัดหนี้ ปรับยอด หรือตัดเหมาไปแล้ว จึงคงยอดเดิม */
   skipped_settled_count: number;
   total_posted_debt: number;
+  removed_duplicate_count: number;
+  removed_duplicate_amount: number;
+  unresolved_duplicate_count: number;
+  removed_cancelled_count: number;
   overview: MonthlyPostingOverview;
   trial_balance: TrialBalancePeriodDetail;
 }> {
@@ -415,97 +421,73 @@ export async function commitMonthlyReceivablePosting(
     payload.mode === 'SELECTED_RIGHT' && payload.pttype && payload.pttype !== 'ALL'
       ? String(payload.pttype).trim()
       : undefined;
+  const lockedMessage =
+    'งวดเดือนนี้ถูกล็อกปิดงบส่งบัญชีแล้ว ไม่สามารถตั้งหนี้หรือแก้ทับย้อนหลังได้ กรุณาใช้แท็บ "ตรวจแก้สิทธิย้อนหลัง & ออกหนังสือปรับปรุง" แทน';
 
-  const repConn = await getAnyConnection();
+  const headConn = await getAnyConnection();
+  let period: Awaited<ReturnType<typeof ensurePeriodRow>>;
   try {
-    const period = await ensurePeriodRow(repConn, ym, actor);
-    if (String(period.status) === 'LOCKED') {
-      throw new Error(
-        'งวดเดือนนี้ถูกล็อกปิดงบส่งบัญชีแล้ว ไม่สามารถตั้งหนี้หรือแก้ทับย้อนหลังได้ กรุณาใช้แท็บ "ตรวจแก้สิทธิย้อนหลัง & ออกหนังสือปรับปรุง" แทน'
-      );
-    }
+    period = await ensurePeriodRow(headConn, ym, actor);
+  } finally {
+    headConn.release();
+  }
+  if (String(period.status) === 'LOCKED') throw new Error(lockedMessage);
 
-    const hosxpItems = await fetchCurrentHosxpReceivableItems(
-      period.start_date,
-      period.end_date,
-      scope,
-      pttypeFilter
-    );
+  const hosxpItems = await fetchCurrentHosxpReceivableItems(period.start_date, period.end_date, scope, pttypeFilter);
 
-    const selectedKeySet =
-      payload.mode === 'SELECTED_VISITS' && Array.isArray(payload.visitKeys)
-        ? new Set(payload.visitKeys.map((k) => String(k).trim()).filter(Boolean))
-        : null;
+  const selectedKeySet =
+    payload.mode === 'SELECTED_VISITS' && Array.isArray(payload.visitKeys)
+      ? new Set(payload.visitKeys.map((k) => String(k).trim()).filter(Boolean))
+      : null;
+
+  const result = await withLedgerWriteLock(async (repConn: any) => {
+    // อ่านสถานะซ้ำหลังได้สิทธิ์เขียน เผื่อมีผู้ล็อกงวดระหว่างดึง HOSxP
+    const current = await ensurePeriodRow(repConn, ym, actor);
+    if (String(current.status) === 'LOCKED') throw new Error(lockedMessage);
 
     const [existingRows] = await repConn.query(
-      `SELECT id, visit_key, account_code, initial_debt, settled_amount, adjusted_amount, status
+      `SELECT id, visit_key, account_code, patient_type, initial_debt, settled_amount, adjusted_amount, status
        FROM ar_subledger_item
        WHERE origin_type = 'MONTHLY_POSTING'
-         AND origin_period_ym = ?`,
+         AND origin_period_ym = ?
+       ORDER BY id ASC`,
       [ym]
     );
-    const existingByVisit = new Map<
-      string,
-      { id: number; account_code: string; initial_debt: number; settled_amount: number; adjusted_amount: number }
-    >();
-    const transferredVisits = new Set<string>();
-    for (const r of existingRows || []) {
-      if (isTransferredOut(r)) {
-        transferredVisits.add(String(r.visit_key));
-        continue;
-      }
-      existingByVisit.set(String(r.visit_key), {
-        id: Number(r.id),
-        account_code: String(r.account_code || ''),
-        initial_debt: roundMoney(r.initial_debt),
-        settled_amount: roundMoney(r.settled_amount),
-        adjusted_amount: roundMoney(r.adjusted_amount),
-      });
+    const existing: PostedLedgerRow[] = ((existingRows || []) as any[]).map((r) => ({
+      id: Number(r.id),
+      visit_key: String(r.visit_key),
+      account_code: String(r.account_code || ''),
+      patient_type: String(r.patient_type || 'OPD') === 'IPD' ? 'IPD' : 'OPD',
+      initial_debt: roundMoney(r.initial_debt),
+      settled_amount: roundMoney(r.settled_amount),
+      adjusted_amount: roundMoney(r.adjusted_amount),
+      transferred: isTransferredOut(r),
+    }));
+    // HOSxP ตอบกลับว่างเปล่ามักเกิดจากการเชื่อมต่อหรือเลือกงวดผิด ไม่ใช่ทุก visit ถูกยกเลิก
+    if (payload.mode === 'SYNC_UPDATES' && hosxpItems.length === 0 && existing.length > 0) {
+      throw new Error('HOSxP ไม่ส่งข้อมูลของเดือนนี้มาเลย ระบบจึงไม่ลบลูกหนี้ที่ตั้งไว้ กรุณาตรวจการเชื่อมต่อแล้วลองใหม่');
     }
 
-    const legacyIds = new Set((await loadLegacyMatchedDebts(repConn)).map((debt) => Number(debt.id)));
-    const issuedMemos = await loadIssuedMemoItems(repConn);
+    const plan = planMonthlyPosting({
+      existing,
+      items: hosxpItems,
+      legacyIds: new Set((await loadLegacyMatchedDebts(repConn)).map((debt) => Number(debt.id))),
+      memoVisits: await loadIssuedMemoItems(repConn),
+      selectedVisits: selectedKeySet,
+      removeMissingScope: payload.mode === 'SYNC_UPDATES' ? scope : null,
+    });
 
     let postedCount = 0;
-    let updatedCount = 0;
-    let skippedSettledCount = 0;
+    let updatedCount = plan.removed_cancelled_count;
     let totalPostedDebt = 0;
 
     await repConn.beginTransaction();
     try {
-      for (const it of hosxpItems) {
-        if (it.net_debt <= 0.005) continue;
-        if (selectedKeySet && !selectedKeySet.has(it.visit_key)) continue;
-        // หนี้นี้โอนย้ายไปบัญชีอื่นแล้ว ตั้งซ้ำจะกลายเป็นหนี้สองก้อน
-        if (transferredVisits.has(it.visit_key)) continue;
-        // ยอดที่เปลี่ยนลงด้วยหนังสือปรับสิทธิแล้ว ปรับที่งวดเดิมอีกจะนับสองครั้ง
-        if (issuedMemos.has(it.visit_key)) continue;
-
-        const targetCode = normalizeAccountCode(it.debtor_code);
-        if (!targetCode) continue;
-        const existing = existingByVisit.get(it.visit_key);
-
-        if (existing) {
-          const isSame =
-            existing.account_code === targetCode &&
-            Math.abs(existing.initial_debt - it.net_debt) < 0.01;
-          if (isSame) continue;
-
-          // Protect already-settled items from silent overwrite, including first-version auto-matches still credited
-          if (existing.settled_amount > 0.009 || legacyIds.has(existing.id)) {
-            skippedSettledCount += 1;
-            continue;
-          }
-
-          if (existing.account_code !== targetCode) {
-            // Right changed while period is still OPEN -> remove old unsettled posting row and insert under new account
-            await repConn.query(`DELETE FROM ar_subledger_item WHERE id = ?`, [existing.id]);
-          }
-        } else if (payload.mode === 'SYNC_UPDATES') {
-          // SYNC_UPDATES also picks up late-added visits in the open month so total matches HOSxP
-        }
-
-        const newRemaining = roundMoney(Math.max(0, it.net_debt - (existing?.adjusted_amount || 0)));
+      for (let start = 0; start < plan.delete_ids.length; start += 500) {
+        await repConn.query(`DELETE FROM ar_subledger_item WHERE id IN (?)`, [plan.delete_ids.slice(start, start + 500)]);
+      }
+      for (const { item: it, target_code: targetCode, existing: previous } of plan.upserts) {
+        const newRemaining = roundMoney(it.net_debt);
         await repConn.query(
           `INSERT INTO ar_subledger_item
              (visit_key, account_code, account_name, origin_type, origin_period_ym,
@@ -541,46 +523,30 @@ export async function commitMonthlyReceivablePosting(
           ]
         );
 
-        if (existing) updatedCount += 1;
+        if (previous) updatedCount += 1;
         else postedCount += 1;
         totalPostedDebt = roundMoney(totalPostedDebt + it.net_debt);
       }
-
-      // If syncing open month, also remove unsettled MONTHLY_POSTING items whose HOSxP visit was cancelled/zeroed out
-      if (payload.mode === 'SYNC_UPDATES' && !selectedKeySet) {
-        const currentVisitSet = new Set(hosxpItems.filter((x) => x.net_debt > 0.005).map((x) => x.visit_key));
-        for (const [vKey, ex] of existingByVisit.entries()) {
-          if (pttypeFilter) {
-            // When filtered by pttype, don't delete other pttypes
-            continue;
-          }
-          if (issuedMemos.has(vKey)) continue;
-          if (!currentVisitSet.has(vKey) && ex.settled_amount <= 0.009 && !legacyIds.has(ex.id)) {
-            await repConn.query(`DELETE FROM ar_subledger_item WHERE id = ?`, [ex.id]);
-            updatedCount += 1;
-          }
-        }
-      }
-
       await repConn.commit();
     } catch (err) {
       await repConn.rollback();
       throw err;
     }
-
-    const tbDetail = await recalculateTrialBalancePeriod(Number(period.id), actor);
-    const overview = await getMonthlyPostingOverview(ym, scope, actor);
     return {
       posted_count: postedCount,
       updated_count: updatedCount,
-      skipped_settled_count: skippedSettledCount,
+      skipped_settled_count: plan.skipped_touched_count,
       total_posted_debt: totalPostedDebt,
-      overview,
-      trial_balance: tbDetail,
+      removed_duplicate_count: plan.removed_duplicate_count,
+      removed_duplicate_amount: plan.removed_duplicate_amount,
+      unresolved_duplicate_count: plan.unresolved_duplicate_count,
+      removed_cancelled_count: plan.removed_cancelled_count,
     };
-  } finally {
-    repConn.release();
-  }
+  });
+
+  const trialBalance = await recalculateTrialBalancePeriod(Number(period.id), actor);
+  const overview = await getMonthlyPostingOverview(ym, scope, actor);
+  return { ...result, overview, trial_balance: trialBalance };
 }
 
 /**
@@ -837,8 +803,7 @@ export async function resetTrialBalancePeriodData(
     throw new Error('กรุณาระบุเหตุผลในการล้างข้อมูลรายงวดอย่างน้อย 3 ตัวอักษร');
   }
 
-  const conn = await getAnyConnection();
-  try {
+  const deleted = await withLedgerWriteLock(async (conn: any) => {
     const [pRows] = await conn.query(
       `SELECT id, period_ym, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date, status, audit_log_json
        FROM ar_trial_balance_period WHERE id = ? LIMIT 1`,
@@ -884,6 +849,7 @@ export async function resetTrialBalancePeriodData(
       for (const row of (Array.isArray(capitationRows) ? capitationRows : []) as any[]) {
         await reopenCapitationItems(conn, String(row.account_code), String(p.end_date));
       }
+      await reverseReclassOfPeriod(conn, String(p.period_ym), cleanReason);
       const [mRes] = await conn.query(
         // คงรายการกลับของเอกสารในงวดที่ล็อกแล้วไว้ มิฉะนั้นยอดที่ยกเลิกจะหายจากทุกงวด
         `DELETE FROM ar_trial_balance_manual_entry
@@ -943,15 +909,10 @@ export async function resetTrialBalancePeriodData(
       throw err;
     }
 
-    const detail = await recalculateTrialBalancePeriod(periodId, actor);
-    return {
-      deleted_subledger_items: deletedSubledger,
-      deleted_manual_entries: deletedManual,
-      detail,
-    };
-  } finally {
-    conn.release();
-  }
+    return { deleted_subledger_items: deletedSubledger, deleted_manual_entries: deletedManual };
+  });
+  const detail = await recalculateTrialBalancePeriod(periodId, actor);
+  return { ...deleted, detail };
 }
 
 export interface Official54RolledUpRow {

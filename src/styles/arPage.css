@@ -8,7 +8,7 @@
 .ar-steps [aria-current]:hover span { text-decoration: none; }
 .ar-steps [aria-current] b { border-color: var(--primary); background: var(--primary); color: #fff; }
 
-.ar-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--border-control); }
+.ar-tabs { display: flex; gap: 4px; overflow: auto hidden; border-bottom: 1px solid var(--border-control); }
 .ar-tabs button { flex: none; min-height: 42px; margin-bottom: -1px; padding: 8px 16px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--text-secondary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .ar-tabs button:hover { color: var(--primary-dark); }
 .ar-tabs button:focus-visible { outline-offset: -3px !important; }
@@ -69,3 +69,17 @@
 .ar-stack { display: grid; gap: 5px; }
 .wp-button.is-quiet-danger { border-color: #fca5a5; color: #b91c1c; }
 .wp-button.is-quiet-danger:hover:not(:disabled) { background: var(--danger-light); }
+
+.ar-closing-list { margin: 0; padding: 0 16px 6px; list-style: none; }
+.ar-closing-list > li { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 11px 0; border-top: 1px solid var(--border); }
+.ar-closing-list > li > .wp-pill { justify-self: start; }
+.ar-closing-list strong { color: var(--text-primary); font-size: 14px; }
+.ar-closing-list p { margin: 2px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.55; }
+.ar-closing-list p.is-action { color: var(--text-primary); }
+.ar-closing details > summary { width: fit-content; padding: 4px 0; color: var(--primary-dark); font-size: 13px; font-weight: 600; cursor: pointer; }
+.ar-closing-passed { padding-bottom: 6px; }
+.ar-closing-passed > summary { margin: 0 16px; }
+.ar-steps-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
+@media (max-width: 760px) {
+  .ar-closing-list > li { grid-template-columns: minmax(0, 1fr); }
+}

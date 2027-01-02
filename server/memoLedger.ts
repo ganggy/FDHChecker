@@ -443,7 +443,8 @@ export async function revertMemoOnSubledger(
  */
 export async function assertDebtsNotMoved(
   connection: QueryConnection,
-  items: Array<{ patient_type?: unknown; vn?: unknown; an?: unknown; debtor_code?: unknown }>
+  items: Array<{ patient_type?: unknown; vn?: unknown; an?: unknown; debtor_code?: unknown }>,
+  action: 'SETTLE' | 'VOID' = 'SETTLE'
 ): Promise<void> {
   const refs = items.flatMap((item) => {
     const ref = {
@@ -466,9 +467,92 @@ export async function assertDebtsNotMoved(
       `${refLabel(ref)}: หนี้ออกจากบัญชี ${ref.code} แล้ว${current ? ` ปัจจุบันอยู่บัญชี ${normalizeAccountCode(text(current.account_code))}` : ''}`
     );
   }
+  if (problems.length > 0 && action === 'VOID') {
+    throw new Error(
+      `ยกเลิกใบสำคัญไม่ได้ ${joinProblems(problems)} กรุณาโอนหนี้กลับหรือยกเลิกหนังสือที่ย้ายหนี้ก่อน มิฉะนั้นยอดคุมจะไม่มีรายตัวรองรับ`
+    );
+  }
   if (problems.length > 0) {
     throw new Error(
       `ออกใบสำคัญไม่ได้ ${joinProblems(problems)} กรุณานำรายการนี้ออก แล้วตัดด้วย Auto-Match ในงบทดลอง หรือโอนหนี้กลับก่อน`
+    );
+  }
+}
+
+/**
+ * ใบสำคัญที่คิดยอดจาก HOSxP ต้องตรงกับหนี้ที่ตั้งไว้ในทะเบียน ทั้งบัญชีและยอดค้าง
+ * มิฉะนั้นยอดคุมจะถูกเครดิตผิดบัญชีหรือผิดจำนวน โดยรายตัวไม่เปลี่ยนตาม
+ * หนี้เก่าที่ไม่มีรายตัวเลย (ยกมาเป็นยอดรวม) ยังตัดได้ ถ้าเดือนนั้นไม่เคยตั้งหนี้ในระบบ
+ */
+export async function assertVouchersMatchLedger(
+  connection: QueryConnection,
+  items: Array<{
+    patient_type?: unknown;
+    vn?: unknown;
+    an?: unknown;
+    debtor_code?: unknown;
+    service_date?: unknown;
+    claimable_amount: number;
+  }>
+): Promise<void> {
+  const refs = items.flatMap((item) => {
+    const ref = {
+      patient_type: String(item.patient_type || '').toUpperCase() === 'IPD' ? ('IPD' as const) : ('OPD' as const),
+      vn: text(item.vn) || null,
+      an: text(item.an) || null,
+    };
+    const visitKey = visitRefKey(ref);
+    return visitKey
+      ? [{
+          ...ref,
+          visit_key: visitKey,
+          code: normalizeAccountCode(text(item.debtor_code)),
+          month: text(item.service_date).slice(0, 7),
+          claimable: roundMoney(item.claimable_amount),
+        }]
+      : [];
+  });
+  if (refs.length === 0) return;
+  const rows = await loadVisitLedgerRows(connection, refs);
+  const missingMonths = [
+    ...new Set(refs.filter((ref) => (rows.get(ref.visit_key) || []).length === 0 && ref.month).map((ref) => ref.month)),
+  ];
+  const postedMonths = new Set<string>();
+  if (missingMonths.length > 0) {
+    const [posted] = await connection.query(
+      `SELECT DISTINCT origin_period_ym FROM ar_subledger_item
+       WHERE origin_type = 'MONTHLY_POSTING' AND origin_period_ym IN (${missingMonths.map(() => '?').join(',')})`,
+      missingMonths
+    );
+    for (const row of (posted || []) as any[]) postedMonths.add(text(row.origin_period_ym));
+  }
+
+  const problems: string[] = [];
+  const money = (value: number) => value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  for (const ref of refs) {
+    const visitRows = rows.get(ref.visit_key) || [];
+    if (visitRows.length === 0) {
+      if (postedMonths.has(ref.month)) problems.push(`${refLabel(ref)}: ยังไม่ได้ตั้งหนี้ในทะเบียน`);
+      continue;
+    }
+    const live = visitRows.filter((row) => row.status !== 'WRITTEN_OFF');
+    const inAccount = live.filter((row) => normalizeAccountCode(text(row.account_code)) === ref.code);
+    if (inAccount.length === 0) {
+      if (live.length > 0) {
+        problems.push(
+          `${refLabel(ref)}: ทะเบียนตั้งไว้บัญชี ${normalizeAccountCode(text(live[0].account_code))} แต่สิทธิปัจจุบันเป็น ${ref.code}`
+        );
+      }
+      continue;
+    }
+    const remaining = roundMoney(inAccount.reduce((total, row) => total + roundMoney(row.remaining_balance), 0));
+    if (Math.abs(remaining - ref.claimable) > 0.01) {
+      problems.push(`${refLabel(ref)}: ทะเบียนค้าง ${money(remaining)} แต่ใบสำคัญคิด ${money(ref.claimable)}`);
+    }
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      `ออกใบสำคัญไม่ได้ ${joinProblems(problems)} กรุณาไปหน้า 1 ตั้งหนี้หรือซิงค์ให้ตรง HOSxP (งวดยังเปิด) หรือออกหนังสือปรับปรุง (งวดปิดแล้ว) ก่อน`
     );
   }
 }

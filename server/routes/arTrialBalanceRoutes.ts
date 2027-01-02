@@ -18,6 +18,8 @@ import {
   previewSubledgerAutoMatch,
   previewUnsettledHosxpHistory,
   recalculateTrialBalancePeriod,
+  getPeriodClosingCheck,
+  pullOpeningFromPreviousPeriod,
   reclassifySubledgerItems,
   saveOpeningBalances,
   unlockTrialBalancePeriod,
@@ -288,12 +290,41 @@ arTrialBalanceRouter.get('/periods/:id/subledger/:accountCode', async (req, res)
   }
 });
 
+// ตรวจความพร้อมก่อนปิดงวด (อ่านอย่างเดียว)
+arTrialBalanceRouter.get('/periods/:id/closing-check', async (req, res) => {
+  try {
+    const data = await getPeriodClosingCheck(parsePositiveId(req.params.id));
+    return res.json({ success: true, data });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ตรวจความพร้อมก่อนปิดงวดไม่สำเร็จ',
+    });
+  }
+});
+
+arTrialBalanceRouter.post('/periods/:id/opening-from-previous', async (req, res) => {
+  try {
+    const actor = getActor(req);
+    if (!actor) return res.status(401).json({ success: false, error: 'กรุณาเข้าสู่ระบบ' });
+    const data = await pullOpeningFromPreviousPeriod(parsePositiveId(req.params.id), actor);
+    return res.json({ success: true, data });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'ดึงยอดยกมาจากเดือนก่อนไม่สำเร็จ',
+    });
+  }
+});
+
 arTrialBalanceRouter.post('/periods/:id/lock', async (req, res) => {
   try {
     const actor = getActor(req);
     if (!actor) return res.status(401).json({ success: false, error: 'กรุณาเข้าสู่ระบบ' });
     const id = parsePositiveId(req.params.id);
-    const data = await lockTrialBalancePeriod(id, actor);
+    const data = await lockTrialBalancePeriod(id, actor, {
+      confirmNextOpeningChange: req.body?.confirmNextOpeningChange === true,
+    });
     return res.json({ success: true, data });
   } catch (error) {
     return res.status(400).json({

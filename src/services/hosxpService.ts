@@ -1855,6 +1855,10 @@ export interface SettlementCandidateItem {
   already_settled?: boolean;
   settled_no?: string | null;
   notes?: string;
+  /** ยอดเรียกเก็บตามไฟล์ Statement ใช้อ้างอิงเท่านั้น */
+  billed_amount?: number;
+  /** เหตุผลที่ยังตัดไม่ได้ ว่าง = ผูกกับหนี้ในทะเบียนแล้ว */
+  ledger_note?: string | null;
 }
 
 export interface SettlementJournalEntry {
@@ -1873,6 +1877,7 @@ export interface SettlementCandidateResult {
   total_diff: number;
   total_disallowance: number;
   total_overpay: number;
+  linked_cases?: number;
   items: SettlementCandidateItem[];
   journal_entries: SettlementJournalEntry[];
   is_balanced: boolean;

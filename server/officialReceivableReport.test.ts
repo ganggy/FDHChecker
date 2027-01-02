@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
 import {
   calculateFiscalPeriod,
+  periodLocalBounds,
   resolveDebtorCode,
   buildOfficialExcelWorkbook,
   type AgingForm1Result,
@@ -198,4 +199,14 @@ test('buildOfficialExcelWorkbook generates 4 correctly formatted sheets', () => 
   const sheet1Data = XLSX.utils.sheet_to_json<string[]>(wb.Sheets['สรุปลูกหนี้คงเหลือ แยกตามอายุ'], { header: 1 });
   assert.ok(sheet1Data[0][0].includes('รายงานลูกหนี้ค่ารักษาพยาบาลคงเหลือ'));
   assert.equal(sheet1Data.length, 59); // 4 header rows + 54 account rows + 1 total row = 59 rows
+});
+
+test('ขอบเดือนของแบบราชการนับเคสวันที่ 1 และวันสุดท้ายของเดือน', () => {
+  const { start, end } = periodLocalBounds(calculateFiscalPeriod(10, 2570));
+  const inMonth = (date: Date) => date >= start && date <= end;
+  // mysql2 คืนคอลัมน์ DATE เป็นเที่ยงคืนเวลาท้องถิ่น
+  assert.equal(inMonth(new Date(2026, 9, 1)), true);
+  assert.equal(inMonth(new Date(2026, 9, 31)), true);
+  assert.equal(inMonth(new Date(2026, 8, 30)), false);
+  assert.equal(inMonth(new Date(2026, 10, 1)), false);
 });

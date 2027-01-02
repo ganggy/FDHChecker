@@ -10,6 +10,7 @@ import {
   openAttachmentWithAuth,
   voidSettlementBatch,
   type SettlementStatementSummary,
+  type SettlementCandidateItem,
   type SettlementCandidateResult,
   type SettlementBatchHistory,
   type SettlementVoucherDetail,
@@ -63,6 +64,10 @@ const formatMoney = (val: unknown) => {
     : '0.00';
 };
 
+/** ตัดได้เฉพาะแถวที่ยังไม่เคยตัดและผูกกับหนี้ค้างในทะเบียนแล้ว */
+const canSettle = (item: SettlementCandidateItem): boolean =>
+  !item.already_settled && !item.ledger_note && item.claimable_amount > 0;
+
 export const ReceivableSettlementPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'settle' | 'non_nhso' | 'rvp_registry' | 'smt' | 'history'>('settle');
   const [selectedAgingFundKey, setSelectedAgingFundKey] = useState<string>('ACT_RVP');
@@ -102,7 +107,7 @@ export const ReceivableSettlementPage: React.FC = () => {
   const [statements, setStatements] = useState<SettlementStatementSummary[]>([]);
   const [selectedStatementNo, setSelectedStatementNo] = useState<string>('');
   const [customStatementNo, setCustomStatementNo] = useState<string>('');
-  const [transferDate, setTransferDate] = useState<string>(todayIso());
+  const [transferDate, setTransferDate] = useState<string>('');
   const [bankAccount, setBankAccount] = useState<string>('ธนาคารกรุงไทย (บัญชีเงินบำรุงโรงพยาบาล)');
   const [notes, setNotes] = useState<string>('');
 
@@ -258,23 +263,13 @@ export const ReceivableSettlementPage: React.FC = () => {
       const initialReasons: Record<number, string> = {};
 
       result.items.forEach((item) => {
-        initialSelected[item.id] = !item.already_settled
+        initialSelected[item.id] = canSettle(item)
           && item.settle_action !== 'hold_appeal'
           && (item.match_level === undefined || item.match_level === 'exact' || item.match_level === 'strong');
         initialActions[item.id] = item.settle_action;
 
-        // Auto suggest variance reason
-        if (item.diff_amount !== 0) {
-          if (item.errorcode) {
-            initialReasons[item.id] = 'DENY';
-          } else if (item.patient_type === 'IPD' && item.diff_amount < 0) {
-            initialReasons[item.id] = 'DRG';
-          } else if (item.diff_amount < 0) {
-            initialReasons[item.id] = 'RATE';
-          } else {
-            initialReasons[item.id] = 'OTHER';
-          }
-        }
+        // เติมให้เฉพาะเมื่อไฟล์มีรหัสปฏิเสธ นอกนั้นผู้ใช้ต้องเลือกเอง เพราะสาเหตุจะบันทึกลงใบสำคัญ
+        if (item.diff_amount !== 0 && item.errorcode) initialReasons[item.id] = 'DENY';
       });
       setSelectedIds(initialSelected);
       setItemActions(initialActions);
@@ -355,7 +350,7 @@ export const ReceivableSettlementPage: React.FC = () => {
   const handleToggleSelectAll = (checked: boolean) => {
     const updated = { ...selectedIds };
     filteredItems.forEach((item) => {
-      if (!item.already_settled) {
+      if (canSettle(item)) {
         updated[item.id] = checked;
       }
     });
@@ -367,7 +362,7 @@ export const ReceivableSettlementPage: React.FC = () => {
     if (!candidates) return;
     const updated = { ...selectedIds };
     candidates.items.forEach((item) => {
-      if (!item.already_settled && item.settle_action !== 'hold_appeal' && (item.match_level === 'exact' || item.match_level === 'strong')) {
+      if (canSettle(item) && item.settle_action !== 'hold_appeal' && (item.match_level === 'exact' || item.match_level === 'strong')) {
         updated[item.id] = true;
       } else {
         updated[item.id] = false;
@@ -380,7 +375,7 @@ export const ReceivableSettlementPage: React.FC = () => {
     if (!candidates) return;
     const updated = { ...selectedIds };
     candidates.items.forEach((item) => {
-      if (!item.already_settled && item.settle_action !== 'hold_appeal' && item.match_level === 'exact') {
+      if (canSettle(item) && item.settle_action !== 'hold_appeal' && item.match_level === 'exact') {
         updated[item.id] = true;
       } else {
         updated[item.id] = false;
@@ -400,7 +395,9 @@ export const ReceivableSettlementPage: React.FC = () => {
 
   // Recalculate totals based on currently SELECTED items
   const activeSummary = useMemo(() => {
-    if (!candidates) return { claimable: 0, received: 0, diff: 0, disallowance: 0, overpay: 0, count: 0 };
+    if (!candidates) return { claimable: 0, received: 0, diff: 0, disallowance: 0, overpay: 0, outstanding: 0, closed: 0, count: 0 };
+    let outstanding = 0;
+    let closed = 0;
     let claimable = 0;
     let received = 0;
     let diff = 0;
@@ -415,6 +412,11 @@ export const ReceivableSettlementPage: React.FC = () => {
         received += item.paid_amount;
         const d = item.diff_amount;
         diff += d;
+        if ((itemActions[item.id] || item.settle_action) === 'partial') {
+          outstanding += Math.max(0, -d);
+          return;
+        }
+        closed += 1;
         if (d < 0) disallowance += Math.abs(d);
         else if (d > 0) overpay += d;
       }
@@ -426,9 +428,11 @@ export const ReceivableSettlementPage: React.FC = () => {
       diff: Number(diff.toFixed(2)),
       disallowance: Number(disallowance.toFixed(2)),
       overpay: Number(overpay.toFixed(2)),
+      outstanding: Number(outstanding.toFixed(2)),
+      closed,
       count,
     };
-  }, [candidates, selectedIds]);
+  }, [candidates, selectedIds, itemActions]);
 
   // Dynamic Journal Preview (credits mapped to each debtor account per MOPH standards)
   const activeJournal = useMemo(() => {
@@ -443,8 +447,9 @@ export const ReceivableSettlementPage: React.FC = () => {
     if (candidates) {
       candidates.items.forEach((item) => {
         if (selectedIds[item.id]) {
-          const code = item.debtor_code || '1102050101.201';
-          byDebtor.set(code, (byDebtor.get(code) || 0) + item.claimable_amount);
+          const code = item.debtor_code || '';
+          const isPartial = (itemActions[item.id] || item.settle_action) === 'partial';
+          byDebtor.set(code, (byDebtor.get(code) || 0) + (isPartial ? item.paid_amount : item.claimable_amount));
         }
       });
     }
@@ -471,7 +476,7 @@ export const ReceivableSettlementPage: React.FC = () => {
     const isBalanced = Math.abs(totalDebit - totalCredit) < 0.05;
 
     return { debit, credit, totalDebit, totalCredit, isBalanced };
-  }, [activeSummary, candidates, selectedIds]);
+  }, [activeSummary, candidates, selectedIds, itemActions]);
 
   // Execute Settlement
   const handleExecuteSettlement = async () => {
@@ -481,7 +486,20 @@ export const ReceivableSettlementPage: React.FC = () => {
     }
 
     const targetStatement = customStatementNo.trim() || selectedStatementNo.trim();
-    if (!window.confirm(`ยืนยันการบันทึกตัดรับรู้ลูกหนี้จำนวน ${activeSummary.count} รายการ ยอดเงินรับจริง ${formatMoney(activeSummary.received)} บาท หรือไม่?`)) {
+    if (!transferDate) {
+      setErrorMsg('กรุณาระบุวันที่เงินโอนเข้าธนาคาร');
+      return;
+    }
+    if (!window.confirm([
+      `ออกใบสำคัญตัดลูกหนี้ ${activeSummary.count} ราย วันที่รับโอน ${transferDate}`,
+      '',
+      `รับเงินเข้าธนาคาร ${formatMoney(activeSummary.received)} บาท`,
+      `ตัดส่วนต่ำทิ้งถาวร ${formatMoney(activeSummary.disallowance)} บาท`,
+      `รับเกินเป็นรายได้ ${formatMoney(activeSummary.overpay)} บาท`,
+      `คงเป็นหนี้ค้างต่อ ${formatMoney(activeSummary.outstanding)} บาท`,
+      '',
+      'งบทดลองของเดือนที่รับโอนจะเปลี่ยนทันที ยกเลิกใบสำคัญได้ที่แท็บประวัติใบสำคัญ',
+    ].join('\n'))) {
       return;
     }
 
@@ -531,6 +549,8 @@ export const ReceivableSettlementPage: React.FC = () => {
           : `บันทึกตัดรับรู้ลูกหนี้เรียบร้อยแล้ว เลขที่ใบสำคัญ: ${res.settlement_no}`
       );
       if (res.warning) setErrorMsg(res.warning);
+      // รายการที่โหลดไว้เป็นยอดก่อนตัด จึงต้องโหลดใหม่ก่อนตัดเพิ่ม
+      setCandidates(null);
 
       // Open voucher preview modal directly
       if (res.batch_id) {
@@ -542,6 +562,11 @@ export const ReceivableSettlementPage: React.FC = () => {
       setSubmitting(false);
     }
   };
+
+  const voucherOutstanding = Number((voucherData?.items || [])
+    .filter((item) => item.settle_action === 'partial')
+    .reduce((sum, item) => sum + Math.max(0, Number(item.claimable_amount) - Number(item.paid_amount)), 0)
+    .toFixed(2));
 
   // View & Print Voucher
   const handleViewVoucher = async (batchId: number) => {
@@ -575,7 +600,8 @@ export const ReceivableSettlementPage: React.FC = () => {
         สิทธิ: item.maininscl || '',
         รหัสลูกหนี้: item.debtor_code,
         รหัสรายได้: item.revenue_code,
-        ยอดตั้งหนี้: item.claimable_amount,
+        หนี้คงค้างในทะเบียน: item.claimable_amount,
+        ยอดเรียกเก็บในไฟล์: item.billed_amount ?? '',
         ยอดเงินชดเชย: item.paid_amount,
         ผลต่าง: item.diff_amount,
         สาเหตุผลต่าง: itemReasons[item.id] ? VARIANCE_REASONS[itemReasons[item.id]]?.label : '',
@@ -626,7 +652,7 @@ export const ReceivableSettlementPage: React.FC = () => {
       <ArHead
         step={2}
         title="รับชำระและตัดลูกหนี้"
-        subtitle="ออกใบสำคัญรับเงินโอนและตัดสมุดคุมรายตัวชุดเดียวกับงบทดลอง ยกเลิกเพื่อคืนยอดได้"
+        subtitle="ใช้เมื่อเงินเข้าบัญชีแล้ว ระบบจะออกใบสำคัญ ลดหนี้รายตัว และลดยอดในงบทดลองของเดือนที่รับโอน"
       >
         <button type="button" className="wp-button" onClick={() => navigateToArPage('arTrialBalance', 'reports', 'aging')}>ดูอายุหนี้</button>
       </ArHead>
@@ -649,7 +675,7 @@ export const ReceivableSettlementPage: React.FC = () => {
       {activeTab === 'settle' ? (
         <>
           <section className="wp-panel">
-            <div className="ar-panel-head"><h2>เลือก Statement และข้อมูลการรับเงิน</h2></div>
+            <div className="ar-panel-head"><div><h2>เลือก Statement และข้อมูลการรับเงิน</h2><p>วันที่โอนเป็นตัวกำหนดว่าเครดิตจะลงงวดเดือนใด ใช้วันที่ในรายการเดินบัญชีธนาคาร</p></div></div>
             <div className="ar-fields">
               <Field label="แหล่งเงิน / กองทุน">
                 <select value={payerType} onChange={(e) => setPayerType(e.target.value)}>
@@ -701,17 +727,18 @@ export const ReceivableSettlementPage: React.FC = () => {
           {candidates && (
             <>
               <Metrics>
-                <Metric label="ยอดตั้งลูกหนี้เดิม" value={formatMoney(activeSummary.claimable)} unit="บาท" note={`${activeSummary.count} รายการที่เลือก`} />
-                <Metric label="ยอดเงินรับโอนจริง" value={formatMoney(activeSummary.received)} unit="บาท" note="โอนเข้าธนาคาร" />
-                <Metric label="ยอดตัดจ่าย (ต่ำกว่าเกณฑ์)" value={formatMoney(activeSummary.disallowance)} unit="บาท" tone={activeSummary.disallowance > 0 ? 'danger' : 'neutral'} note="ผลต่างที่ถูกตัดจ่าย" />
-                <Metric label="ยอดชดเชยเกิน (สูงกว่าเกณฑ์)" value={formatMoney(activeSummary.overpay)} unit="บาท" note="รายได้เงินเพิ่มพิเศษ / On-top" />
+                <Metric label="หนี้คงค้างของรายที่เลือก" value={formatMoney(activeSummary.claimable)} unit="บาท" note={`${activeSummary.count} รายที่เลือก · ผูกกับทะเบียนได้ ${candidates.linked_cases ?? 0} จาก ${candidates.items.length} แถว`} />
+                <Metric label="เงินชดเชยของรายที่เลือก" value={formatMoney(activeSummary.received)} unit="บาท" note="ต้องเท่ากับเงินที่เข้าธนาคารจริง" />
+                <Metric label="ส่วนต่ำที่จะตัดทิ้ง" value={formatMoney(activeSummary.disallowance)} unit="บาท" tone={activeSummary.disallowance > 0 ? 'danger' : 'neutral'} note={`คงเป็นหนี้ค้างต่อ ${formatMoney(activeSummary.outstanding)} บาท`} />
+                <Metric label="ส่วนที่รับเกินหนี้" value={formatMoney(activeSummary.overpay)} unit="บาท" note="ลงเป็นรายได้ ไม่ทำให้ลูกหนี้ติดลบ" />
               </Metrics>
 
               <section className="wp-panel">
                 <div className="ar-panel-head">
                   <div>
                     <h2>พรีวิวการลงบัญชีแยกประเภท</h2>
-                    <p>เกณฑ์คงค้าง สธ. คำนวณจากรายการที่เลือก</p>
+                    <p>คำนวณจากรายการที่เลือก รายที่รับบางส่วนจะเครดิตลูกหนี้เท่าเงินที่รับเท่านั้น</p>
+                    <p>รหัสบัญชีเงินฝากและบัญชีส่วนต่างเป็นค่าตั้งต้นของโปรแกรม ให้งานบัญชียืนยันกับผังบัญชีปีปัจจุบันก่อนนำไปลงบัญชี</p>
                   </div>
                   <div className="wp-actions">
                     <Pill tone={activeJournal.isBalanced ? 'success' : 'danger'}>
@@ -732,7 +759,7 @@ export const ReceivableSettlementPage: React.FC = () => {
                 </div>
                 <div className="wp-table-wrap">
                   <table className="wp-table">
-                    <thead><tr><th>ประเภท</th><th>รหัสบัญชี</th><th>ชื่อบัญชีตามผังมาตรฐาน สธ.</th><th className="is-right">จำนวนเงิน (บาท)</th></tr></thead>
+                    <thead><tr><th>ประเภท</th><th>รหัสบัญชี</th><th>ชื่อบัญชี</th><th className="is-right">จำนวนเงิน (บาท)</th></tr></thead>
                     <tbody>
                       {activeJournal.debit.map((d, i) => (
                         <tr key={`dr-${i}`}>
@@ -763,9 +790,9 @@ export const ReceivableSettlementPage: React.FC = () => {
                     onChange={setStatusFilter}
                     items={[
                       { key: 'ALL', label: 'ทั้งหมด', count: matchStats.total, note: `${formatMoney(candidates.total_received)} บ.` },
-                      { key: 'EXACT', label: 'ตรงกัน', count: matchStats.exact.count, note: `${formatMoney(matchStats.exact.amount)} บ. · VN/AN ตรง` },
+                      { key: 'EXACT', label: 'ตรงกัน', count: matchStats.exact.count, note: `${formatMoney(matchStats.exact.amount)} บ. · พบหนี้ในทะเบียน` },
                       { key: 'STRONG', label: 'เชื่อถือได้', count: matchStats.strong.count, note: `${formatMoney(matchStats.strong.amount)} บ. · HN/CID+วัน` },
-                      { key: 'WEAK_NONE', label: 'ยังไม่พบคู่', count: matchStats.weak.count, tone: 'warning', note: `${formatMoney(matchStats.weak.amount)} บ. · ควรตรวจก่อน` },
+                      { key: 'WEAK_NONE', label: 'ยังตัดไม่ได้', count: matchStats.weak.count, tone: 'warning', note: `${formatMoney(matchStats.weak.amount)} บ. · ควรตรวจก่อน` },
                       { key: 'ERROR', label: 'ติด C-Code', count: matchStats.error.count, tone: 'danger', note: 'ควรพักรออุทธรณ์ 60 วัน' },
                       { key: 'SETTLED', label: 'ตัดบัญชีแล้ว', count: matchStats.settled.count, note: `${formatMoney(matchStats.settled.amount)} บ. · กันตัดซ้ำ` },
                     ]}
@@ -784,7 +811,7 @@ export const ReceivableSettlementPage: React.FC = () => {
                     <option value="ALL">ทุกรายการ ({candidates.items.length})</option>
                     <option value="EXACT">จับคู่ตรงกัน (Exact)</option>
                     <option value="STRONG">จับคู่เชื่อถือได้ (Strong)</option>
-                    <option value="WEAK_NONE">ยังไม่พบคู่ (Weak/None)</option>
+                    <option value="WEAK_NONE">ยังตัดไม่ได้หรือต้องตรวจ</option>
                     <option value="MATCHED">ยอดตรงกันพอดี</option>
                     <option value="DIFF">มียอดผลต่าง (ขาด/เกิน)</option>
                     <option value="ERROR">ติด C-Code / Error</option>
@@ -816,9 +843,9 @@ export const ReceivableSettlementPage: React.FC = () => {
                             type="checkbox"
                             aria-label="เลือกทุกรายการที่แสดงและยังไม่ตัดบัญชี"
                             checked={
-                              filteredItems.filter((i) => !i.already_settled).length > 0 &&
+                              filteredItems.some(canSettle) &&
                               filteredItems
-                                .filter((i) => !i.already_settled)
+                                .filter(canSettle)
                                 .every((item) => selectedIds[item.id])
                             }
                             onChange={(e) => handleToggleSelectAll(e.target.checked)}
@@ -829,7 +856,7 @@ export const ReceivableSettlementPage: React.FC = () => {
                         <th>VN / AN</th>
                         <th>วันที่บริการ</th>
                         <th>สิทธิ / บัญชี</th>
-                        <th className="is-right">ยอดตั้งหนี้</th>
+                        <th className="is-right">หนี้คงค้าง</th>
                         <th className="is-right">เงินชดเชย</th>
                         <th className="is-right">ผลต่าง</th>
                         <th>การตัดหนี้</th>
@@ -839,6 +866,7 @@ export const ReceivableSettlementPage: React.FC = () => {
                       {filteredItems.map((item) => {
                         const isSelected = Boolean(selectedIds[item.id]);
                         const isSettled = Boolean(item.already_settled);
+                        const isBlocked = !canSettle(item);
 
                         const who = `HN ${item.hn || '-'} ${item.vn || item.an || ''}`.trim();
 
@@ -848,21 +876,23 @@ export const ReceivableSettlementPage: React.FC = () => {
                               <input
                                 type="checkbox"
                                 aria-label={`เลือก ${who}`}
-                                disabled={isSettled}
+                                disabled={isBlocked}
                                 checked={isSelected}
                                 onChange={(e) => setSelectedIds({ ...selectedIds, [item.id]: e.target.checked })}
-                                title={isSettled ? `ตัดบัญชีแล้วในใบสำคัญ ${item.settled_no || ''}` : ''}
+                                title={isSettled ? `ตัดบัญชีแล้วในใบสำคัญ ${item.settled_no || ''}` : item.ledger_note || ''}
                               />
                             </td>
                             <td data-label="การจับคู่" className="is-status">
                               {isSettled ? (
                                 <><Pill>ตัดบัญชีแล้ว</Pill><small>{item.settled_no || 'STL'}</small></>
+                              ) : isBlocked ? (
+                                <><Pill tone="warning">ยังตัดไม่ได้</Pill><small>{item.ledger_note || 'ไม่พบหนี้ค้างในทะเบียน'}</small></>
                               ) : item.match_level === 'exact' ? (
-                                <><Pill tone="success">ตรงกัน</Pill><small>VN/AN วันที่ และสิทธิ</small></>
+                                <><Pill tone="success">ตรงกัน</Pill><small>AN หรือ VN ตรงกับทะเบียน</small></>
                               ) : item.match_level === 'strong' ? (
-                                <><Pill tone="info">เชื่อถือได้</Pill><small>HN/CID และวันที่</small></>
+                                <><Pill tone="info">เชื่อถือได้</Pill><small>HN และวันที่ตรงกับทะเบียน</small></>
                               ) : (
-                                <><Pill tone="warning">ยังไม่พบคู่</Pill><small>ไม่พบการรับบริการที่ตรงใน HIS</small></>
+                                <><Pill tone="warning">ควรตรวจก่อน</Pill><small>HN ตรง แต่วันที่ไม่ตรงกัน</small></>
                               )}
                               {item.errorcode && <small className="is-danger" title={item.verifycode || ''}>Error {item.errorcode}</small>}
                             </td>
@@ -873,30 +903,35 @@ export const ReceivableSettlementPage: React.FC = () => {
                             <td data-label="VN / AN"><span className="wp-code">{item.vn || item.an || '-'}</span><small>{item.patient_type}</small></td>
                             <td data-label="วันที่บริการ" className="is-nowrap">{item.service_date || '-'}</td>
                             <td data-label="สิทธิ / บัญชี"><span>{item.maininscl || '-'}</span><small>{item.debtor_code}</small></td>
-                            <td data-label="ยอดตั้งหนี้" className="is-right">{formatMoney(item.claimable_amount)}</td>
+                            <td data-label="หนี้คงค้าง" className="is-right">{isBlocked ? '-' : formatMoney(item.claimable_amount)}{item.billed_amount !== undefined && <small>ในไฟล์ {formatMoney(item.billed_amount)}</small>}</td>
                             <td data-label="เงินชดเชย" className="is-right"><strong>{formatMoney(item.paid_amount)}</strong></td>
                             <td data-label="ผลต่าง" className="is-right">
-                              <span className={item.diff_amount < 0 ? 'wp-no' : undefined}>{item.diff_amount > 0 ? '+' : ''}{formatMoney(item.diff_amount)}</span>
+                              {isBlocked ? '-' : <span className={item.diff_amount < 0 ? 'wp-no' : undefined}>{item.diff_amount > 0 ? '+' : ''}{formatMoney(item.diff_amount)}</span>}
                             </td>
                             <td data-label="การตัดหนี้">
                               <div className="ar-stack">
                                 <select
                                   aria-label={`วิธีตัดหนี้ของ ${who}`}
                                   value={itemActions[item.id] || item.settle_action}
-                                  onChange={(e) => setItemActions({ ...itemActions, [item.id]: e.target.value })}
-                                  disabled={isSettled}
+                                  onChange={(e) => {
+                                    setItemActions({ ...itemActions, [item.id]: e.target.value });
+                                    if (e.target.value === 'hold_appeal') setSelectedIds({ ...selectedIds, [item.id]: false });
+                                  }}
+                                  disabled={isBlocked}
                                 >
-                                  <option value="full">ตัดรับชำระครบ</option>
-                                  <option value="writeoff_diff">ตัดผลต่าง/หนี้สูญ</option>
-                                  <option value="hold_appeal">พักรออุทธรณ์</option>
+                                  {item.diff_amount >= 0 && <option value="full">รับครบ ปิดหนี้</option>}
+                                  {item.diff_amount < 0 && <option value="partial">รับบางส่วน คงหนี้ที่เหลือ</option>}
+                                  {item.diff_amount < 0 && <option value="writeoff_diff">ปิดหนี้ ตัดส่วนต่ำทิ้ง</option>}
+                                  <option value="hold_appeal">ยังไม่ตัด รออุทธรณ์</option>
                                 </select>
-                                {item.diff_amount !== 0 && (
+                                {!isBlocked && item.diff_amount !== 0 && (
                                   <select
                                     aria-label={`สาเหตุผลต่างของ ${who}`}
-                                    value={itemReasons[item.id] || (item.errorcode ? 'DENY' : 'RATE')}
+                                    value={itemReasons[item.id] || ''}
                                     onChange={(e) => setItemReasons({ ...itemReasons, [item.id]: e.target.value })}
                                     disabled={isSettled}
                                   >
+                                    <option value="">สาเหตุผลต่าง (ไม่ระบุ)</option>
                                     {Object.entries(VARIANCE_REASONS).map(([key, info]) => (
                                       <option key={key} value={key} title={info.desc}>{info.label}</option>
                                     ))}
@@ -915,8 +950,8 @@ export const ReceivableSettlementPage: React.FC = () => {
 
               <div className="wp-submit no-print">
                 <strong>
-                  เลือกไว้ {activeSummary.count.toLocaleString('th-TH')} รายการ · รับจริง {formatMoney(activeSummary.received)} บาท
-                  <small>บันทึกแล้วจะออกใบสำคัญและตัดยอดในสมุดคุมรายตัว</small>
+                  เลือกไว้ {activeSummary.count.toLocaleString('th-TH')} ราย · รับเงิน {formatMoney(activeSummary.received)} บาท
+                  <small>ปิดหนี้ {activeSummary.closed.toLocaleString('th-TH')} ราย · รับบางส่วน {(activeSummary.count - activeSummary.closed).toLocaleString('th-TH')} ราย · กดแล้วจะออกใบสำคัญและลดยอดในงบทดลอง</small>
                 </strong>
                 <button type="button" className="wp-button is-primary" onClick={handleExecuteSettlement} disabled={submitting || activeSummary.count === 0}>
                   {submitting ? 'กำลังบันทึก…' : 'บันทึกตัดลูกหนี้'}
@@ -1070,7 +1105,7 @@ export const ReceivableSettlementPage: React.FC = () => {
                     <div className="voucher-hospital-title">{voucherData.hospital.hospital_name}</div>
                     <div className="voucher-doc-title">ใบสำคัญสรุปการรับเงินและตัดรับรู้ลูกหนี้ค่ารักษาพยาบาล</div>
                     <div style={{ fontSize: '0.85rem', color: '#475569' }}>
-                      ตามมาตรฐานระบบบัญชีเกณฑ์คงค้างภาครัฐ กระทรวงสาธารณสุข
+                      เอกสารประกอบการบันทึกบัญชีลูกหนี้รายตัว (ให้งานบัญชีตรวจรหัสบัญชีก่อนลงบัญชีแยกประเภท)
                     </div>
                   </div>
 
@@ -1128,6 +1163,13 @@ export const ReceivableSettlementPage: React.FC = () => {
                         <td style={{ textAlign: 'right', color: '#b91c1c' }}>{formatMoney(voucherData.batch.total_disallowance)}</td>
                         <td>ตัดเป็นค่ารักษาต่ำกว่าเกณฑ์/ส่วนลดจ่าย</td>
                       </tr>
+                      {voucherOutstanding > 0 && (
+                        <tr>
+                          <td>ยอดที่ยังคงเป็นลูกหนี้ (รับบางส่วน)</td>
+                          <td style={{ textAlign: 'right' }}>{formatMoney(voucherOutstanding)}</td>
+                          <td>ยังไม่ตัด คงค้างในทะเบียน</td>
+                        </tr>
+                      )}
                       {Number(voucherData.batch.total_overpay) > 0 && (
                         <tr>
                           <td>ยอดเงินชดเชยสูงกว่าเกณฑ์ (Over-recovery / On-top)</td>

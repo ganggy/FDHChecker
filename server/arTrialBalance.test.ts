@@ -148,10 +148,11 @@ test('buildTrialBalanceGroupedSummary produces accurate group subtotals and gran
       debit_adjustment: 0,
       debit_manual: 0,
       total_debit: 1000,
-      credit_settlement: 800,
-      credit_adjustment: 0,
+      credit_settlement: 500,
+      credit_auto_match: 200,
+      credit_adjustment: 100,
       credit_manual: 0,
-      credit_capitation: 0,
+      credit_capitation: 100,
       total_credit: 800,
       closing_balance: 2200,
       itemized_opening_total: 2000,
@@ -167,6 +168,8 @@ test('buildTrialBalanceGroupedSummary produces accurate group subtotals and gran
   assert.equal(summary.groups[0].subtotal.closing_balance, 2420);
   assert.equal(summary.grandTotal.unmatched_opening_balance, 50);
   assert.equal(summary.unmatchedAccountCount, 1);
+  const total = summary.grandTotal;
+  assert.equal(total.credit_settlement + total.credit_auto_match + total.credit_adjustment, total.total_credit);
 });
 
 test('parseOpeningControlImportRows and parseOpeningSubledgerImportRows map Thai headers and skip group rows', () => {
@@ -416,6 +419,8 @@ test('ensurePeriodRow carries the prior closing balance into new and header-only
         }
         if (sql.includes('WHERE period_ym = ?')) return [periods.filter((p) => p.period_ym === values[0])];
         if (sql.includes('WHERE id = ?')) return [[byId(values[0])]];
+        // ทะเบียนรายตัวและเอกสารประกอบ ว่างในเทสต์นี้
+        if (/ar_subledger_item|receivable_|ar_trial_balance_manual_entry/.test(sql)) return [[]];
         throw new Error('unexpected fixture query');
       },
     };

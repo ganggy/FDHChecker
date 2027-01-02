@@ -58,6 +58,12 @@ export const calculateFiscalPeriod = (monthInput: unknown, yearBeInput: unknown)
   };
 };
 
+/** ฐานข้อมูลคืนวันที่เป็นเที่ยงคืนเวลาท้องถิ่น ขอบเดือนจึงต้องเป็นเวลาท้องถิ่นด้วย ไม่เช่นนั้นเคสวันที่ 1 จะหลุด */
+export const periodLocalBounds = (period: Pick<FiscalPeriodInfo, 'startDate' | 'endDate'>) => ({
+  start: new Date(`${period.startDate}T00:00:00`),
+  end: new Date(`${period.endDate}T23:59:59`),
+});
+
 export const resolveDebtorCode = (pttype: string, isIpd = false): string => {
   const code = String(pttype || '').trim();
   const mapping = RECEIVABLE_RIGHT_MAPPINGS.find(m => m.hosxp_code === code);
@@ -345,9 +351,23 @@ export interface AgingForm1Item {
   days91To180?: number;
   days181To365?: number;
   gt365Days?: number;
+  /** ยอดในงบทดลองที่ไม่มีรายตัว จึงไม่ทราบอายุ (เฉพาะแหล่งทะเบียนลูกหนี้) */
+  unagedAmount?: number;
 }
 
-export interface AgingForm1Result {
+/** LEDGER = ทะเบียนลูกหนี้ชุดเดียวกับงบทดลอง, HOSXP = ประมาณการจาก HOSxP และไฟล์เคลม */
+export interface OfficialReportSource {
+  source?: 'LEDGER' | 'HOSXP';
+  tie_out?: {
+    period_status: 'OPEN' | 'LOCKED' | null;
+    control_closing: number;
+    itemized_closing: number;
+    difference: number;
+    note: string;
+  };
+}
+
+export interface AgingForm1Result extends OfficialReportSource {
   period: FiscalPeriodInfo;
   hospitalName: string;
   items: AgingForm1Item[];
@@ -361,6 +381,7 @@ export interface AgingForm1Result {
     days91To180?: number;
     days181To365?: number;
     gt365Days?: number;
+    unagedAmount?: number;
   };
 }
 
@@ -702,8 +723,7 @@ export const getOfficialClaimControlLedger = async (
     const { fdhMap, repMap, stmMap } = await fetchReconciliationMaps(connection, repConn, allVns, allAns);
 
     const cutoffDateObj = new Date(period.cutoffDate);
-    const monthStartObj = new Date(period.startDate);
-    const monthEndObj = new Date(period.endDate);
+    const { start: monthStartObj, end: monthEndObj } = periodLocalBounds(period);
 
     const monthRows: ClaimControlForm2Row[] = [];
     const monthTotals = {
@@ -878,7 +898,7 @@ export interface OpdControlForm3Row {
   outstandingReason: string;   // สาเหตุค้างชำระ
 }
 
-export interface OpdControlForm3Result {
+export interface OpdControlForm3Result extends OfficialReportSource {
   period: FiscalPeriodInfo;
   hospitalName: string;
   accountFilter: string;
@@ -935,8 +955,7 @@ export const getOfficialOpdControlRegister = async (
 
     const { fdhMap, repMap, stmMap } = await fetchReconciliationMaps(connection, repConn, vns, []);
 
-    const monthStartObj = new Date(period.startDate);
-    const monthEndObj = new Date(period.endDate);
+    const { start: monthStartObj, end: monthEndObj } = periodLocalBounds(period);
 
     const rows: OpdControlForm3Row[] = [];
     const keys = [
@@ -1099,7 +1118,7 @@ export interface IpdControlForm4Row {
   outstandingReason: string;   // สาเหตุค้างชำระ
 }
 
-export interface IpdControlForm4Result {
+export interface IpdControlForm4Result extends OfficialReportSource {
   period: FiscalPeriodInfo;
   hospitalName: string;
   accountFilter: string;
@@ -1159,8 +1178,7 @@ export const getOfficialIpdControlRegister = async (
 
     const { fdhMap, repMap, stmMap } = await fetchReconciliationMaps(connection, repConn, vns, ans);
 
-    const monthStartObj = new Date(period.startDate);
-    const monthEndObj = new Date(period.endDate);
+    const { start: monthStartObj, end: monthEndObj } = periodLocalBounds(period);
 
     const rows: IpdControlForm4Row[] = [];
     const keys = [
@@ -1303,7 +1321,7 @@ export const buildOfficialExcelWorkbook = (
   // Sheet 1: สรุปลูกหนี้คงเหลือ แยกตามอายุ
   // -------------------------------------------------------------
   const ws1Data: unknown[][] = [
-    [`รายงานลูกหนี้ค่ารักษาพยาบาลคงเหลือ (แยกตามอายุ)  ประจำเดือน ${f1.period.monthName} ${f1.period.yearBE}    (จากทะเบียนคุมของงานประกัน)`],
+    [`รายงานลูกหนี้ค่ารักษาพยาบาลคงเหลือ (แยกตามอายุ)  ประจำเดือน ${f1.period.monthName} ${f1.period.yearCE + 543}    (${f1.source === 'LEDGER' ? 'จากทะเบียนลูกหนี้และงบทดลอง' : 'ประมาณการจากทะเบียนคุมของงานประกัน'})`],
     [`โรงพยาบาล ${f1.hospitalName}`],
     ['รหัสผังบัญชี', 'ลำดับ', 'ชื่อผังบัญชี', 'คงเหลือลูกหนี้', null, 'จำแนกตามอายุ (ระบุมูลค่า)'],
     [null, null, null, 'จำนวนราย', 'มูลค่าลูกหนี้', 'ไม่เกิน 30 วัน (บาท)', 'เกิน 30 วัน (บาท)'],
@@ -1330,6 +1348,9 @@ export const buildOfficialExcelWorkbook = (
     f1.totals.le30Days,
     f1.totals.gt30Days,
   ]);
+  if (f1.totals.unagedAmount) {
+    ws1Data.push([null, null, 'ในยอดรวมมีส่วนที่ไม่มีรายตัว จึงไม่ทราบอายุ', null, f1.totals.unagedAmount, null, null]);
+  }
 
   const ws1 = XLSX.utils.aoa_to_sheet(ws1Data);
   XLSX.utils.book_append_sheet(wb, ws1, 'สรุปลูกหนี้คงเหลือ แยกตามอายุ');
@@ -1377,7 +1398,7 @@ export const buildOfficialExcelWorkbook = (
   // -------------------------------------------------------------
   const ws3Data: unknown[][] = [
     [`ทะเบียนคุมลูกหนี้ค่ารักษาพยาบาล ${f3.accountName}  ประจำปีงบประมาณ ${f3.period.yearBE}`],
-    [`ประจำเดือน ${f3.period.monthName}`],
+    [`ประจำเดือน ${f3.period.monthName} ${f3.period.yearCE + 543}`],
     [],
     [
       'รายละเอียดลูกหนี้ค่ารักษาตาม hosXP', null, null, null, null, null,
@@ -1440,7 +1461,7 @@ export const buildOfficialExcelWorkbook = (
   // -------------------------------------------------------------
   const ws4Data: unknown[][] = [
     [`ทะเบียนคุมลูกหนี้ค่ารักษาพยาบาล ${f4.accountName}  ประจำปีงบประมาณ ${f4.period.yearBE}`],
-    [`ประจำเดือน ${f4.period.monthName}`],
+    [`ประจำเดือน ${f4.period.monthName} ${f4.period.yearCE + 543}`],
     [],
     [
       'รายละเอียดลูกหนี้ค่ารักษาตาม hosXP', null, null, null, null, null, null,

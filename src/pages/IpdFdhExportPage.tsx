@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { postFdhSubmission } from '../services/fdhSubmission';
 import * as XLSX from 'xlsx';
+import { IpdWalkinNotice } from '../components/IpdWalkinNotice';
 import { CountTabs, DateRangePicker, Field, Filters, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
 import { usePager } from '../hooks/usePager';
 import { formatThaiShortDate } from '../utils/thaiDate';
@@ -383,6 +384,7 @@ export const IpdFdhExportPage: React.FC = () => {
           actions={<button type="button" className="wp-button is-small" onClick={() => { setTargetAns([]); setSelectedAns([]); setConfirmResend(false); void loadRows(); }}>ยกเลิกขอบเขตและดูทั้งหมด</button>}
         />
       )}
+      {loadedRange && <IpdWalkinNotice startDate={loadedRange.startDate} endDate={loadedRange.endDate} reloadKey={rows} onDeleted={() => void loadRows()} />}
       {listLimit > 0 && !error && (
         <Notice
           tone="warning"

@@ -240,6 +240,7 @@ import { isMissingFdhStatus } from '../src/utils/fdhClaimProgress.js';
 import { hasPalliativeAuthenReady } from '../src/utils/billingUtils.js';
 import { buildOpdPreAuditResult } from './opdPreAuditRules.js';
 import { evaluateIpdPreAuditRow, getDischargedIpdPreAudits } from './ipdPreAuditService.js';
+import { deleteIpdWalkinItems, findIpdWalkinItems, MAX_IPD_WALKIN_DELETE } from './ipdWalkinClean.js';
 import { assessIpdLos, DEFAULT_IPD_LOS_RULES, normalizeIpdLosRules, validateIpdLosRules } from './ipdLosRules.js';
 import { collaborationRouter } from './routes/collaborationRoutes.js';
 import { inspectHospitalReadiness } from './hospitalDiagnostics.js';
@@ -2555,26 +2556,47 @@ app.get('/api/hosxp/ipd/pre-audit', async (req, res) => {
   }
 });
 
-// API สำหรับลบรายการค่าบริการ WALKIN ออกจากผู้ป่วยใน (opitemrece) ทันที
-app.post('/api/hosxp/ipd/clean-walkin', async (req, res) => {
+const getConfiguredWalkinIcode = async () => {
+  const settings = await getAppSetting<Record<string, unknown>>('site_settings');
+  return String(settings?.uc_walkin_icode || '').trim();
+};
+
+// รายการ WALKIN ที่ค้างอยู่ของผู้ป่วยใน แสดงให้ผู้ใช้ตัดสินใจก่อนลบ
+app.get('/api/hosxp/ipd/walkin-items', async (req, res) => {
+  const startDate = String(req.query.startDate || '');
+  const endDate = String(req.query.endDate || '');
+  if (!startDate || !endDate) return res.status(400).json({ success: false, error: 'กรุณาระบุช่วงวันที่' });
   try {
-    const { deleteIpdWalkinFees } = await import('./ipdWalkinClean.js');
     const connection = await getUTFConnection();
     try {
-      const result = await deleteIpdWalkinFees(connection, {
-        ans: Array.isArray(req.body?.ans) ? req.body.ans : undefined,
-        vns: Array.isArray(req.body?.vns) ? req.body.vns : undefined,
-        startDate: req.body?.startDate ? String(req.body.startDate) : undefined,
-        endDate: req.body?.endDate ? String(req.body.endDate) : undefined,
-        actor: String((req as any).authUser?.username || 'clean_walkin_endpoint'),
-      });
-      return res.json({ success: true, data: result });
+      return res.json({ success: true, data: await findIpdWalkinItems(connection, await getConfiguredWalkinIcode(), startDate, endDate) });
     } finally {
       connection.release();
     }
   } catch (error) {
-    console.error('Error cleaning IPD walkin fees:', error);
-    return res.status(500).json({ success: false, error: (error as Error).message });
+    console.error('Error reading IPD walkin items:', error instanceof Error ? error.message : error);
+    return res.status(500).json({ success: false, error: 'อ่านรายการ WALKIN ของผู้ป่วยในไม่สำเร็จ' });
+  }
+});
+
+// ลบเฉพาะรายการที่ผู้ใช้ยืนยัน
+app.post('/api/hosxp/ipd/clean-walkin', async (req: AuthenticatedRequest, res) => {
+  const hosGuids: unknown = req.body?.hosGuids;
+  if (!Array.isArray(hosGuids) || hosGuids.length === 0 || hosGuids.length > MAX_IPD_WALKIN_DELETE
+    || hosGuids.some((guid) => typeof guid !== 'string' || !guid.trim())) {
+    return res.status(400).json({ success: false, error: `ต้องระบุรายการที่จะลบ 1-${MAX_IPD_WALKIN_DELETE} รายการ` });
+  }
+  try {
+    const connection = await getUTFConnection();
+    try {
+      const actor = String(req.authUser?.username || 'unknown');
+      return res.json({ success: true, data: await deleteIpdWalkinItems(connection, await getConfiguredWalkinIcode(), hosGuids, actor) });
+    } finally {
+      connection.release();
+    }
+  } catch (error) {
+    console.error('Error deleting IPD walkin items:', error instanceof Error ? error.message : error);
+    return res.status(500).json({ success: false, error: 'ลบรายการ WALKIN ไม่สำเร็จ ข้อมูลใน HOSxP ไม่เปลี่ยน' });
   }
 });
 

@@ -18,7 +18,6 @@ import { normalizeImportCellValue, formatTrackingDateTime, latestTrackingDateTim
 import { resolveStatementVisitKeys } from '../repstmVisitKeys.js';
 import { RECEIVABLE_RIGHT_MAPPINGS, type ReceivableRightMapping } from '../receivableMapping.js';
 import { mergeFdhClaimDetails } from '../fdhClaimDetailMerge.js';
-import { deleteIpdWalkinFees } from '../ipdWalkinClean.js';
 import { evaluateInstrumentVisit2569 } from '../instrumentRules.js';
 import { evaluateImmediateChangeRightWindow } from '../changeRightCompletion.js';
 import { loadPriorUnitDecisions } from '../changeRightPriorUnit.js';
@@ -3778,11 +3777,6 @@ export const getEligibleIPD = async (
   const connection = await getUTFConnection();
   try {
     await ensureFdhClaimStatusSchema(connection);
-    try {
-      await deleteIpdWalkinFees(connection, { startDate, endDate });
-    } catch (cleanErr) {
-      console.warn('⚠️ Auto-clean IPD walkin fees warning:', cleanErr);
-    }
     await ensureRepstmTables();
     const [auditTableRows] = await connection.query("SHOW TABLES LIKE 'z_fdh_audit_log'");
     const hasAuditTable = Array.isArray(auditTableRows) && auditTableRows.length > 0;

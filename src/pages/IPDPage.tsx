@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { formatLocalDateInput } from '../utils/dateUtils';
+import { IpdWalkinNotice } from '../components/IpdWalkinNotice';
 import { DateRangePicker, Field, Filters, Notice, Pager, Pill, WorkHead } from '../components/WorkPage';
 import { ModalDialog } from '../components/ModalDialog';
 import { usePager } from '../hooks/usePager';
@@ -728,6 +729,7 @@ export const IPDPage: React.FC = () => {
                 <Notice tone={authenSyncNotice?.type === 'warning' ? 'warning' : 'info'} title={authenSyncing ? 'กำลังตรวจสอบและนำเข้า Authen Code สำหรับผู้ป่วยในที่จะส่ง FDH จาก NHSO API...' : authenSyncNotice?.text} />
             )}
             {error && <Notice tone="danger" title="ดึงข้อมูลไม่สำเร็จ" detail={error} />}
+            <IpdWalkinNotice startDate={startDate} endDate={endDate} reloadKey={data} onDeleted={() => void fetchIPDData()} />
             {listLimit > 0 && !error && <Notice tone="warning" title={`แสดงได้ ${listLimit.toLocaleString()} รายที่รับเข้าล่าสุด`} detail="ผู้ป่วยในของช่วงวันที่นี้อาจมีมากกว่าที่เห็น ให้ย่อช่วงวันที่ลงเพื่อดูให้ครบ" />}
 
             <div className="wp-panel">

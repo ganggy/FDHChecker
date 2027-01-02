@@ -69,6 +69,7 @@ const apiPageRules: ApiPageRule[] = [
   { pattern: /^\/pcu-herbal\/(config|test-single)(\/|$)/, adminOnly: true },
   { pattern: /^\/pcu-herbal(\/|$)/, pages: ['pcuHerbal', 'pcuPayout', 'pcuCaseCost'] },
   { pattern: /^\/hosxp\/audit(\/|$)/, pages: ['ipd'] },
+  { pattern: /^\/hosxp\/ipd\/clean-walkin$/, pages: ['ipd'] },
   { pattern: /^\/hosxp\/ipd(\/|$)/, pages: ['ipd', 'ipdClaimMonitor'] },
   { pattern: /^\/hosxp(\/|$)/, pages: ['staff', 'fdh', 'specific', 'fundFdh', 'fund43', 'fundKtb', 'fundOther', 'monitor', 'fsMonitor', 'ipd', 'ipdClaimMonitor', 'ucOutsideCup', 'repSheetZeroAudit', 'stmZeroAudit', 'reconciliation', 'preValidator', 'workQueue', 'rejectTracking'] },
   { pattern: /^\/icd9(\/|$)/, pages: ['icd9Lookup', 'staff', 'fdh', 'specific', 'fundFdh', 'fund43', 'fundKtb', 'fundOther', 'monitor', 'fsMonitor', 'ipd', 'ipdClaimMonitor', 'ucOutsideCup', 'settings', 'hospitalReports'] },

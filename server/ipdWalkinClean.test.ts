@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isWalkinAdpItem, filterIpdWalkinFromAdp } from './ipdWalkinClean.js';
+import { deleteIpdWalkinItems, excludeIcodesSql, filterIpdWalkinFromAdp, findIpdWalkinItems, isWalkinAdpItem } from './ipdWalkinClean.js';
 
 test('isWalkinAdpItem correctly identifies WALKIN items', () => {
   assert.equal(isWalkinAdpItem('WALKIN'), true);
@@ -35,4 +35,58 @@ test('filterIpdWalkinFromAdp removes WALKIN from IPD export', () => {
   assert.equal(genericFiltered.some(r => r.AN === '6700001' && r._ICODE === '3002598'), false);
   // OPD row without AN preserved
   assert.equal(genericFiltered.some(r => r.AN === '' && r.CODE === 'WALKIN'), true);
+});
+
+const walkinItem = (guid: string) => ({ hos_guid: guid, an: '690000001', vn: '', hn: '900001', icode: '3009999', item_name: 'WALKIN', rxdate: '2026-12-01', qty: 1, unitprice: 0, sum_price: 0 });
+
+const fakeConnection = (items: unknown[], failOn?: RegExp) => {
+  const log: string[] = [];
+  const connection = {
+    query: async (sql: string) => {
+      const text = sql.trim();
+      log.push(text.split(/\s+/).slice(0, 3).join(' '));
+      if (failOn?.test(text)) throw new Error('synthetic failure');
+      if (/^SELECT icode/.test(text)) return [[{ icode: '3009999' }], []];
+      if (/^SELECT opi/.test(text)) return [items, []];
+      if (/^DELETE/.test(text)) return [{ affectedRows: items.length }, []];
+      return [[], []];
+    },
+    beginTransaction: async () => { log.push('BEGIN'); },
+    commit: async () => { log.push('COMMIT'); },
+    rollback: async () => { log.push('ROLLBACK'); },
+  };
+  return { connection: connection as never, log };
+};
+
+test('finding IPD WALKIN items only reads', async () => {
+  const { connection, log } = fakeConnection([walkinItem('g1')]);
+  const items = await findIpdWalkinItems(connection, '', '2026-12-01', '2026-12-31');
+  assert.equal(items.length, 1);
+  assert.ok(log.every((entry) => entry.startsWith('SELECT')));
+});
+
+test('confirmed delete archives first and needs an explicit list', async () => {
+  const { connection, log } = fakeConnection([walkinItem('g1')]);
+  assert.deepEqual(await deleteIpdWalkinItems(connection, '', ['g1', ' '], 'tester'), { deletedCount: 1 });
+  assert.ok(log.findIndex((entry) => entry.startsWith('INSERT')) < log.findIndex((entry) => entry.startsWith('DELETE')));
+  assert.equal(log.at(-1), 'COMMIT');
+  await assert.rejects(deleteIpdWalkinItems(connection, '', [], 'tester'));
+});
+
+test('nothing is deleted when the archive copy cannot be written', async () => {
+  const { connection, log } = fakeConnection([walkinItem('g1')], /^INSERT/);
+  await assert.rejects(deleteIpdWalkinItems(connection, '', ['g1'], 'tester'));
+  assert.ok(!log.some((entry) => entry.startsWith('DELETE')));
+  assert.equal(log.at(-1), 'ROLLBACK');
+});
+
+test('items that are no longer inpatient WALKIN are left alone', async () => {
+  const { connection, log } = fakeConnection([]);
+  assert.deepEqual(await deleteIpdWalkinItems(connection, '', ['g1'], 'tester'), { deletedCount: 0 });
+  assert.ok(log.every((entry) => entry.startsWith('SELECT')));
+});
+
+test('IPD export join condition skips WALKIN codes and ignores unsafe ones', () => {
+  assert.equal(excludeIcodesSql('o', ['3009999', "x' OR 1=1"]), " AND COALESCE(o.icode, '') NOT IN ('3009999')");
+  assert.equal(excludeIcodesSql('o', []), '');
 });

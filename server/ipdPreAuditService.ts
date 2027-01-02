@@ -64,7 +64,7 @@ export const evaluateIpdPreAuditRow = (row: Record<string, unknown>): IpdPreAudi
   includeDocumentAudit: true,
 });
 
-/** อ่านอย่างเดียว ต่างจาก getEligibleIPD ที่ลบรายการ WALKIN ของผู้ป่วยในไปด้วย */
+/** อ่านอย่างเดียว ใช้กับผู้ป่วยในที่จำหน่ายแล้วทุกราย ไม่จำกัดจำนวน */
 export const getDischargedIpdPreAudits = async (
   connection: Pick<HospitalConnection, 'query'>,
   startDate: string,

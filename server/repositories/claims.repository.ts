@@ -46,7 +46,7 @@ import { fetchWithTimeout } from '../httpClient.js';
 import { getApVaccineRule, validateApVaccineEligibility } from '../mophVaccineRules.js';
 import { buildFdhTrackRequestPayload, consolidateFdhOopRows, type FdhExportProfile, type ParsedFdhTrackResult } from '../fdhExport.js';
 import { createFdhTrackClient } from '../fdhTrackClient.js';
-import { deleteIpdWalkinFees, isWalkinAdpItem } from '../ipdWalkinClean.js';
+import { excludeIcodesSql, isWalkinAdpItem, listWalkinIcodes } from '../ipdWalkinClean.js';
 import { readVisitItems, readVisitClinical } from '../visitDetails.js';
 import { attachFundEligibility } from '../fundEligibility.js';
 import businessRules from '../config/business_rules.json';
@@ -3654,13 +3654,8 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
       // safe fallback
     }
 
-    if (isIpdExport) {
-      try {
-        await deleteIpdWalkinFees(connection, { vns });
-      } catch (cleanErr) {
-        console.warn('⚠️ Auto-clean IPD walkin fees warning:', cleanErr);
-      }
-    }
+    // แฟ้มผู้ป่วยในต้องไม่มี WALKIN จึงตัดออกตอนอ่าน ไม่ลบข้อมูลใน HOSxP
+    const ipdWalkinIcodes = isIpdExport ? await listWalkinIcodes(connection, walkinIcode) : [];
 
     // Helper to wrap queries for debugging
     const runQuery = async (name: string, query: string, params: any[]) => {
@@ -4048,7 +4043,7 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
         '' AS INVOICE_LT
       FROM ovst o
       LEFT JOIN ipt i ON i.vn = o.vn
-      LEFT JOIN opitemrece oo ON ${isIpdExport ? 'oo.an = i.an' : 'oo.vn = o.vn'}
+      LEFT JOIN opitemrece oo ON ${isIpdExport ? `oo.an = i.an${excludeIcodesSql('oo', ipdWalkinIcodes)}` : 'oo.vn = o.vn'}
       LEFT JOIN patient pt ON o.hn = pt.hn
       WHERE o.vn IN (?)
       GROUP BY o.vn, o.hn, o.an, i.an, o.vstdate, i.dchdate, o.pttype, pt.cid
@@ -4066,7 +4061,7 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
         ov.vn as SEQ
       FROM ovst ov
       LEFT JOIN ipt i ON i.vn = ov.vn
-      JOIN opitemrece o ON ${isIpdExport ? 'o.an = i.an' : 'o.vn = ov.vn'}
+      JOIN opitemrece o ON ${isIpdExport ? `o.an = i.an${excludeIcodesSql('o', ipdWalkinIcodes)}` : 'o.vn = ov.vn'}
       JOIN patient pt ON ov.hn = pt.hn
       LEFT JOIN income inc ON inc.income = o.income
       LEFT JOIN drg_chrgitem drg ON drg.drg_chrgitem_id = inc.drg_chrgitem_id
@@ -4196,7 +4191,7 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
           o.icode AS ICODE
         FROM ovst ov
         LEFT JOIN ipt i ON i.vn = ov.vn
-        JOIN opitemrece o ON ${isIpdExport ? 'o.an = i.an' : 'o.vn = ov.vn'}
+        JOIN opitemrece o ON ${isIpdExport ? `o.an = i.an${excludeIcodesSql('o', ipdWalkinIcodes)}` : 'o.vn = ov.vn'}
         LEFT JOIN income inc ON inc.income = o.income
         LEFT JOIN s_drugitems sd ON o.icode = sd.icode
         LEFT JOIN nondrugitems n ON o.icode = n.icode
@@ -4333,7 +4328,7 @@ export const getExportData = async (vns: string[], options: FdhExportOptions = {
           COALESCE(o.doctor, '') AS PROVIDER
         FROM ovst ov
         LEFT JOIN ipt i ON i.vn = ov.vn
-        JOIN opitemrece o ON ${isIpdExport ? 'o.an = i.an' : 'o.vn = ov.vn'}
+        JOIN opitemrece o ON ${isIpdExport ? `o.an = i.an${excludeIcodesSql('o', ipdWalkinIcodes)}` : 'o.vn = ov.vn'}
         JOIN drugitems d ON o.icode = d.icode
         LEFT JOIN s_drugitems s ON o.icode = s.icode
         LEFT JOIN drugusage du ON du.drugusage = o.drugusage

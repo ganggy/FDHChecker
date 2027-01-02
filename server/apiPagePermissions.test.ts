@@ -18,6 +18,8 @@ test('HTTP permissions separate reading from imports and match settlement menu',
     const cases = [
       ['/repstm/import', 'POST', 'reconciliation', 403],
       ['/repstm/import', 'POST', 'repstm', 200],
+      ['/hosxp/ipd/clean-walkin', 'POST', 'ipdClaimMonitor', 403],
+      ['/hosxp/ipd/clean-walkin', 'POST', 'ipd', 200],
       ['/repstm/manage/batches', 'GET', 'reconciliation', 200],
       ['/receivables/settlement/execute', 'POST', 'receivable', 403],
       ['/receivables/settlement/execute', 'POST', 'receivableSettlement', 200],

@@ -3,6 +3,7 @@ import { FUND_DEFINITIONS } from '../config/fundDefinitions';
 import { buildFundOperationalGuide } from '../config/fundOperationalGuideCatalog';
 import { formatPalliativeIcd10, PALLIATIVE_DIAGNOSIS_CODE_COUNT, PALLIATIVE_DIAGNOSIS_GROUPS } from '../config/palliativeDiagnosisCatalog';
 import { LlmWikiPanel } from '../components/LlmWikiPanel';
+import { copyText } from '../utils/copyText';
 
 interface FundGuide {
     id: string;
@@ -485,13 +486,12 @@ export const GuidePage: React.FC = () => {
     const [activeSection, setActiveSection] = useState<'guides' | 'wiki'>('guides');
 
     const copyReferencePath = async (guideId: string, path: string) => {
-        try {
-            await navigator.clipboard.writeText(path);
-            setCopiedPathGuideId(guideId);
-            window.setTimeout(() => setCopiedPathGuideId((current) => current === guideId ? null : current), 1500);
-        } catch {
-            setCopiedPathGuideId(null);
+        if (!await copyText(path)) {
+            alert('คัดลอกไม่สำเร็จ กรุณาเลือกข้อความแล้วกด Ctrl+C');
+            return;
         }
+        setCopiedPathGuideId(guideId);
+        window.setTimeout(() => setCopiedPathGuideId((current) => current === guideId ? null : current), 1500);
     };
 
     const normalizedSearchTerm = searchTerm.trim().replaceAll('.', '').toLowerCase();

@@ -239,7 +239,7 @@ import {
 import { isMissingFdhStatus } from '../src/utils/fdhClaimProgress.js';
 import { hasPalliativeAuthenReady } from '../src/utils/billingUtils.js';
 import { buildOpdPreAuditResult } from './opdPreAuditRules.js';
-import { evaluateIpdPreAudit } from './ipdPreAuditRules.js';
+import { evaluateIpdPreAuditRow, getDischargedIpdPreAudits } from './ipdPreAuditService.js';
 import { assessIpdLos, DEFAULT_IPD_LOS_RULES, normalizeIpdLosRules, validateIpdLosRules } from './ipdLosRules.js';
 import { collaborationRouter } from './routes/collaborationRoutes.js';
 import { inspectHospitalReadiness } from './hospitalDiagnostics.js';
@@ -2512,26 +2512,7 @@ app.get('/api/hosxp/ipd-list', async (req, res) => {
     ]);
     const losRules = storedLosRules == null ? DEFAULT_IPD_LOS_RULES : normalizeIpdLosRules(storedLosRules);
     const enrichedData = data.map((row: Record<string, unknown>) => {
-      const diagnoses = String(row.diagnosis_codes || '').split(',').map((code) => code.trim()).filter(Boolean);
-      const procedures = String(row.or_codes || '').split(',').map((code) => code.trim()).filter(Boolean);
-      const admissionAt = row.admDate ? `${row.admDate} ${row.regTime || '00:00:00'}` : '';
-      const dischargeAt = row.dchdate ? `${row.dchdate} ${row.dchTime || '00:00:00'}` : '';
-      const preAudit = evaluateIpdPreAudit({
-        diagnoses,
-        procedures,
-        principalDiagnosis: row.pdx,
-        sex: row.sex,
-        ageDays: row.ageDays,
-        wardName: row.ward,
-        hasTamiflu: row.hasTamiflu,
-        hasInfluenzaTest: row.hasInfluenzaTest,
-        hasCtScan: row.hasCtScan,
-        hasReferral: row.hasReferral,
-        admissionAt,
-        dischargeAt,
-        previousDischargeAt: row.previousDischargeAt,
-        includeDocumentAudit: true,
-      });
+      const preAudit = evaluateIpdPreAuditRow(row);
       const exportIssues: string[] = [];
       if (isWaitingOfcApprove(row)) exportIssues.push('รอ Approve code OFC — นำเข้าและบันทึกรหัสก่อนส่งออก');
       if (!row.dchdate) exportIssues.push('ยังไม่จำหน่าย');
@@ -2548,10 +2529,29 @@ app.get('/api/hosxp/ipd-list', async (req, res) => {
         export_issues: exportIssues,
       };
     });
-    res.json({ success: true, data: enrichedData });
+    const limit = businessRules.query_limits.ipd_limit;
+    res.json({ success: true, data: enrichedData, limit, truncated: enrichedData.length >= limit });
   } catch (error) {
     console.error('Error fetching IPD list:', error);
     res.status(500).json({ success: false, error: 'Internal Server Error' });
+  }
+});
+
+// ผล Pre-audit ของผู้ป่วยในที่จำหน่ายแล้ว สำหรับหน้ามอนิเตอร์เคลม IPD
+app.get('/api/hosxp/ipd/pre-audit', async (req, res) => {
+  const startDate = String(req.query.startDate || '');
+  const endDate = String(req.query.endDate || '');
+  if (!startDate || !endDate) return res.status(400).json({ success: false, error: 'กรุณาระบุช่วงวันที่จำหน่าย' });
+  try {
+    const connection = await getUTFConnection();
+    try {
+      return res.json({ success: true, data: await getDischargedIpdPreAudits(connection, startDate, endDate) });
+    } finally {
+      connection.release();
+    }
+  } catch (error) {
+    console.error('Error fetching IPD pre-audit:', error instanceof Error ? error.message : error);
+    return res.status(500).json({ success: false, error: 'ตรวจ Pre-audit ไม่สำเร็จ' });
   }
 });
 
@@ -5911,6 +5911,7 @@ app.get('/api/rep-daily-summary', async (req, res) => {
       startDate: req.query.startDate ? String(req.query.startDate) : undefined,
       endDate: req.query.endDate ? String(req.query.endDate) : undefined,
       patientType: req.query.patientType ? String(req.query.patientType) : undefined,
+      claimStatus: req.query.claimStatus ? String(req.query.claimStatus) : undefined,
     });
     res.json({ success: true, ...result });
   } catch (error) {

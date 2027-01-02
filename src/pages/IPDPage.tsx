@@ -420,6 +420,7 @@ const ChartDetailModal: React.FC<{ an: string; preAudit?: IpdPreAuditResult | nu
 
 export const IPDPage: React.FC = () => {
     const [data, setData] = useState<any[]>([]);
+    const [listLimit, setListLimit] = useState(0);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -472,6 +473,7 @@ export const IPDPage: React.FC = () => {
             const result = await fetchJsonOrThrow(`/api/hosxp/ipd-list?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}&statusFilter=${encodeURIComponent(statusFilter)}`);
             if (result.success) {
                 setData(result.data);
+                setListLimit(result.truncated ? Number(result.limit) : 0);
             } else {
                 setError(result.error || 'Failed to fetch IPD data');
             }
@@ -726,6 +728,7 @@ export const IPDPage: React.FC = () => {
                 <Notice tone={authenSyncNotice?.type === 'warning' ? 'warning' : 'info'} title={authenSyncing ? 'กำลังตรวจสอบและนำเข้า Authen Code สำหรับผู้ป่วยในที่จะส่ง FDH จาก NHSO API...' : authenSyncNotice?.text} />
             )}
             {error && <Notice tone="danger" title="ดึงข้อมูลไม่สำเร็จ" detail={error} />}
+            {listLimit > 0 && !error && <Notice tone="warning" title={`แสดงได้ ${listLimit.toLocaleString()} รายที่รับเข้าล่าสุด`} detail="ผู้ป่วยในของช่วงวันที่นี้อาจมีมากกว่าที่เห็น ให้ย่อช่วงวันที่ลงเพื่อดูให้ครบ" />}
 
             <div className="wp-panel">
                 <div className="wp-tabs">

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { copyText } from '../utils/copyText';
 import '../styles/Settings.css';
 
 export type MasterCatalogType = 'drugs' | 'nondrugs' | 'pttypes';
@@ -695,9 +696,9 @@ export const HospitalMasterDataEditor: React.FC = () => {
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
               <button
                 type="button"
-                onClick={() => {
-                  void navigator.clipboard.writeText(generatedSql);
-                  alert('คัดลอก SQL Script ลง Clipboard แล้ว!');
+                onClick={async () => {
+                  const copied = await copyText(generatedSql);
+                  alert(copied ? 'คัดลอก SQL Script แล้ว' : 'คัดลอกไม่สำเร็จ กรุณาเลือกข้อความในช่องแล้วกด Ctrl+C');
                 }}
                 className="settings-action-btn"
                 style={{ background: '#3b82f6', color: '#fff', borderColor: '#2563eb', fontWeight: 700 }}

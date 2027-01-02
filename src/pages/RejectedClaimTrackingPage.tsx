@@ -146,7 +146,7 @@ export default function RejectedClaimTrackingPage() {
           </div>
           <div className="workflow-hero__meta">
             <span className="workflow-badge workflow-badge--accent">จัดการ reject รายเคส</span>
-            <span className="workflow-badge">{items.length} รายการในผลค้นหา</span>
+            <span className="workflow-badge">{items.length} รายการในผลค้นหา{items.length >= 500 && ' (แสดงสูงสุด 500 รายการ กรองเพิ่มเพื่อดูที่เหลือ)'}</span>
           </div>
         </div>
       </div>

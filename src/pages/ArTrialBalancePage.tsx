@@ -1160,7 +1160,7 @@ export const ArTrialBalancePage: React.FC = () => {
       });
       setHosxpPreview(list);
       setHosxpSelectedKeys(new Set(list.map((it) => `${it.visit_key}|${it.account_code}`)));
-      setNotice(`พบ Visit ค้างรับย้อนหลังใน HOSxP ที่ยังไม่ถูกตัดลูกหนี้จำนวน ${list.length} รายการ`);
+      setNotice(`พบ Visit ค้างรับย้อนหลังใน HOSxP ที่ยังไม่ถูกตัดลูกหนี้จำนวน ${list.length} รายการ${list.length >= 500 ? ' (ดึงได้ครั้งละ 500 รายการ นำเข้าชุดนี้แล้วดึงซ้ำ หรือย่อช่วงวันที่เพื่อดูที่เหลือ)' : ''}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'ดึงข้อมูลย้อนหลังจาก HOSxP ไม่สำเร็จ');
     } finally {

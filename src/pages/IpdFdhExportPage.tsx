@@ -103,6 +103,7 @@ export const IpdFdhExportPage: React.FC = () => {
   const [incoming] = useState(() => consumeDashboardNavigation('ipdExport'));
   const [targetAns, setTargetAns] = useState(incoming?.ipdExport?.targetAns || []);
   const [rows, setRows] = useState<IpdExportRow[]>([]);
+  const [listLimit, setListLimit] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [startDate, setStartDate] = useState(incoming?.startDate || firstDayOfCurrentMonth());
@@ -162,6 +163,7 @@ export const IpdFdhExportPage: React.FC = () => {
       const payload = await response.json();
       if (!response.ok || !payload.success) throw new Error(payload.error || 'โหลดรายการ IPD ไม่สำเร็จ');
       setRows(Array.isArray(payload.data) ? payload.data : []);
+      setListLimit(payload.truncated ? Number(payload.limit) : 0);
       setLoadedRange({ startDate: activeStart, endDate: activeEnd });
     } catch (loadError) {
       setRows([]);
@@ -379,6 +381,13 @@ export const IpdFdhExportPage: React.FC = () => {
           title={`คัดเฉพาะ ${targetAns.length} AN ${incoming?.contextLabel ? `จาก STM 0: ${incoming.contextLabel}` : 'จากไฟล์ Excel / นำเข้า'}`}
           detail="แสดงเฉพาะผู้ป่วยในที่ตรงกับรายชื่อ AN ที่นำเข้าหรือส่งต่อมา"
           actions={<button type="button" className="wp-button is-small" onClick={() => { setTargetAns([]); setSelectedAns([]); setConfirmResend(false); void loadRows(); }}>ยกเลิกขอบเขตและดูทั้งหมด</button>}
+        />
+      )}
+      {listLimit > 0 && !error && (
+        <Notice
+          tone="warning"
+          title={`ดึงได้ ${listLimit.toLocaleString()} รายที่รับเข้าล่าสุด`}
+          detail="ช่วงวันที่นี้อาจมี AN ที่ยังไม่แสดง ให้ย่อช่วงวันที่ลงเพื่อส่งออกให้ครบ"
         />
       )}
       {waitingApproveRows.length > 0 && (

@@ -1,6 +1,7 @@
 import { bangkokDate, bangkokMonthRange } from '../utils/dateUtils';
 import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
+import { copyText } from '../utils/copyText';
 import { navigateFromDashboard } from '../utils/navigationState';
 
 export type DentalCategory =
@@ -288,9 +289,12 @@ export function DentalAuditPage() {
     });
   };
 
-  const handleCopyVns = (vns: string[]) => {
+  const handleCopyVns = async (vns: string[]) => {
     if (vns.length === 0) return;
-    void navigator.clipboard.writeText(vns.join(', '));
+    if (!await copyText(vns.join(', '))) {
+      alert('คัดลอก VN ไม่สำเร็จ กรุณาใช้ปุ่มส่งออก Excel แทน');
+      return;
+    }
     alert(`คัดลอก ${vns.length} VN เรียบร้อยแล้ว (สามารถนำไปวางค้นหาในหน้าส่งออก FDH ได้ทันที)`);
   };
 

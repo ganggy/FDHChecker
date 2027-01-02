@@ -24,6 +24,7 @@ import { evaluateImmediateChangeRightWindow } from '../changeRightCompletion.js'
 import { loadPriorUnitDecisions } from '../changeRightPriorUnit.js';
 import { getHospitalProfile } from '../hospitalNetwork.js';
 import { attachLatestFdhClaimDetails } from './claims.repository.js';
+import { IPD_PRE_AUDIT_EVIDENCE_SQL } from '../ipdPreAuditService.js';
 import {
   ANC_DENTAL_CLEAN_ICD9,
   ANC_DENTAL_CLEAN_PROCEDURE_CODES,
@@ -3840,48 +3841,7 @@ export const getEligibleIPD = async (
         (SELECT rw FROM an_stat WHERE an = ipt.an LIMIT 1) as rw,
         
         -- Diagnosis and Procedures
-        (SELECT icd10 FROM iptdiag WHERE an = ipt.an AND diagtype = '1' LIMIT 1) as pdx,
-        (SELECT GROUP_CONCAT(DISTINCT icd10 ORDER BY diagtype, icd10 SEPARATOR ',') FROM iptdiag WHERE an = ipt.an) as diagnosis_codes,
-        (SELECT GROUP_CONCAT(icd9) FROM iptoprt WHERE an = ipt.an) as or_codes,
-        EXISTS(
-          SELECT 1
-          FROM opitemrece oi
-          JOIN s_drugitems sd ON sd.icode = oi.icode
-          WHERE oi.an = ipt.an
-            AND UPPER(COALESCE(sd.name, '')) REGEXP 'TAMIFLU|OSELTAMIVIR'
-        ) as hasTamiflu,
-        EXISTS(
-          SELECT 1
-          FROM lab_head lh
-          JOIN lab_order lo ON lo.lab_order_number = lh.lab_order_number
-          JOIN lab_items li ON li.lab_items_code = lo.lab_items_code
-          WHERE lh.vn IN (ipt.an, ipt.vn)
-            AND UPPER(COALESCE(li.lab_items_name, '')) REGEXP 'INFLUENZA|FLU A|FLU B'
-            AND COALESCE(lo.lab_order_result, '') <> ''
-        ) as hasInfluenzaTest,
-        EXISTS(
-          SELECT 1
-          FROM opitemrece oi
-          JOIN nondrugitems nd ON nd.icode = oi.icode
-          WHERE oi.an = ipt.an
-            AND (
-              UPPER(COALESCE(nd.name, '')) REGEXP '(^|[^A-Z])CT([^A-Z]|$)|COMPUTED TOMOGRAPHY'
-              OR COALESCE(nd.name, '') LIKE '%เอกซเรย์คอมพิวเตอร์%'
-            )
-        ) as hasCtScan,
-        (
-          EXISTS(SELECT 1 FROM referin ri WHERE ri.vn = ipt.vn)
-          OR EXISTS(SELECT 1 FROM referout ro WHERE ro.vn = ipt.vn)
-        ) as hasReferral,
-        (SELECT CONCAT(DATE_FORMAT(prev.dchdate, '%Y-%m-%d'), ' ', TIME_FORMAT(prev.dchtime, '%H:%i:%s'))
-          FROM ipt prev
-          WHERE prev.hn = ipt.hn
-            AND prev.an <> ipt.an
-            AND prev.dchdate IS NOT NULL
-            AND TIMESTAMP(prev.dchdate, COALESCE(prev.dchtime, '00:00:00')) <= TIMESTAMP(ipt.regdate, COALESCE(ipt.regtime, '00:00:00'))
-          ORDER BY prev.dchdate DESC, prev.dchtime DESC
-          LIMIT 1
-        ) as previousDischargeAt,
+        ${IPD_PRE_AUDIT_EVIDENCE_SQL},
         
         -- Total Price
         COALESCE((SELECT SUM(sum_price) FROM opitemrece WHERE an = ipt.an), 0) as totalPrice,

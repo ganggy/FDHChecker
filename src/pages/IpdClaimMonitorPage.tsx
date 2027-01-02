@@ -126,6 +126,18 @@ const meaningfulCode = (value: unknown) => {
   return !['', '-', '--', '0', 'N/A', 'NA', 'NONE', 'NULL'].includes(normalized);
 };
 
+// ถ้าอ่านไม่ได้ต้องบอกว่ายังไม่ได้ตรวจ ห้ามแสดงเป็นผ่าน
+const loadPreAudits = async (params: URLSearchParams) => {
+  try {
+    const response = await fetch(`/api/hosxp/ipd/pre-audit?${params}`);
+    const json = await response.json();
+    if (!response.ok || !json.success || !Array.isArray(json.data)) return null;
+    return new Map((json.data as Array<{ an: string; pre_audit: IpdOverviewRow['pre_audit'] }>).map((item) => [String(item.an).trim(), item.pre_audit]));
+  } catch {
+    return null;
+  }
+};
+
 const visitKey = (row: { an?: string; vn?: string }) => {
   const an = String(row.an || '').trim();
   if (an) return `AN:${an}`;
@@ -137,6 +149,13 @@ const formatDateTime = (value?: string | null) => {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return String(value).replace('T', ' ').slice(0, 16);
   return parsed.toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
+};
+
+const preAuditDisplay = (row: IpdOverviewRow) => {
+  if (!row.pre_audit) return { tone: 'muted', label: 'ยังไม่ได้ตรวจ' };
+  if (row.pre_audit.status === 'risk') return { tone: 'danger', label: 'พบความเสี่ยง' };
+  if (row.pre_audit.status === 'review') return { tone: 'warning', label: 'ทบทวนเวชระเบียน' };
+  return { tone: 'success', label: 'ผ่านกฎอัตโนมัติ' };
 };
 
 const resolveStage = (row: IpdOverviewRow & ReconciliationRow): Pick<MonitorRow, 'stageKey' | 'stageLabel' | 'stageNote'> => {
@@ -271,6 +290,7 @@ export const IpdClaimMonitorPage = () => {
   const [importHealth, setImportHealth] = useState<ImportHealth[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [preAuditFailed, setPreAuditFailed] = useState(false);
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<StageKey | 'all'>('all');
   const [rightFilter, setRightFilter] = useState('all');
@@ -291,11 +311,12 @@ export const IpdClaimMonitorPage = () => {
         endDate,
         patientType: 'IPD',
         page: '1',
-        pageSize: '500',
+        pageSize: 'all',
       });
-      const [overviewResponse, reconciliationResponse] = await Promise.all([
+      const [overviewResponse, reconciliationResponse, preAudits] = await Promise.all([
         fetch(`/api/insurance/overview?${overviewParams}`),
         fetch(`/api/receivables/reconciliation?${reconciliationParams}`),
+        loadPreAudits(overviewParams),
       ]);
       const [overviewJson, reconciliationJson] = await Promise.all([
         overviewResponse.json(),
@@ -308,10 +329,11 @@ export const IpdClaimMonitorPage = () => {
       (reconciliationJson.data || []).forEach((item: ReconciliationRow) => reconciliationMap.set(visitKey(item), item));
       const merged = (overviewJson.data?.ipdLagRows || []).map((item: IpdOverviewRow) => {
         const reconciliation = reconciliationMap.get(visitKey(item)) || {};
-        const combined = { ...item, ...reconciliation };
+        const combined = { ...item, ...reconciliation, pre_audit: preAudits?.get(String(item.an || '').trim()) };
         return { ...combined, ...resolveStage(combined) } as MonitorRow;
       });
       setRows(merged);
+      setPreAuditFailed(!preAudits);
       setImportHealth(overviewJson.data?.repAnalytics?.import_health || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'โหลดข้อมูล Monitor ไม่สำเร็จ');
@@ -336,7 +358,7 @@ export const IpdClaimMonitorPage = () => {
     const term = search.trim().toLowerCase();
     return rows.filter((row) => {
       if (rightFilter !== 'all' && String(row.hipdata_code || 'ไม่ระบุ') !== rightFilter) return false;
-      if (auditFilter !== 'all' && (row.pre_audit?.status || 'clear') !== auditFilter) return false;
+      if (auditFilter !== 'all' && row.pre_audit?.status !== auditFilter) return false;
       if (!term) return true;
       return [row.an, row.vn, row.hn, row.patient_name, row.ward, row.pttype_name, row.hipdata_code, row.rep_no, row.stm_statement_no, row.inv_statement_no]
         .some((value) => String(value || '').toLowerCase().includes(term));
@@ -416,7 +438,7 @@ export const IpdClaimMonitorPage = () => {
       ยอดจ่าย_STM: row.stm_paid_amount || 0,
       สถานะปัจจุบัน: row.stageLabel,
       หมายเหตุ: row.stageNote,
-      ผล_Pre_Audit: row.pre_audit?.status === 'risk' ? 'พบความเสี่ยง' : row.pre_audit?.status === 'review' ? 'ทบทวนเวชระเบียน' : 'ผ่านกฎอัตโนมัติ',
+      ผล_Pre_Audit: preAuditDisplay(row).label,
       รหัส_Pre_Audit: row.pre_audit?.findings.map((finding) => finding.code).join(', ') || '',
       รายละเอียด_Pre_Audit: row.pre_audit?.findings.map((finding) => finding.message).join(' | ') || '',
     }));
@@ -468,6 +490,7 @@ export const IpdClaimMonitorPage = () => {
       </div>
 
       {error && <div className="alert alert-danger">⚠️ {error}</div>}
+      {preAuditFailed && !error && <div className="alert alert-warning">ตรวจ Pre-audit ไม่สำเร็จ ผลในคอลัมน์ IPD Pre-audit จึงยังใช้ไม่ได้ ข้อมูล FDH REP และ STM ใช้ได้ตามปกติ กด โหลดข้อมูล เพื่อลองใหม่</div>}
 
       <details className="card ipd-audit-guide">
         <summary>📋 หลักฐาน IPD ที่ต้องพร้อมตามแนวทางตรวจร่วม 3 กองทุน ปี 2569</summary>
@@ -779,8 +802,8 @@ export const IpdClaimMonitorPage = () => {
                   <td><span>{row.dchdate || '-'}</span><small>Admit {row.admdate || '-'}</small></td>
                   <td className="ipd-monitor-money">{money(row.expected_receivable)}</td>
                   <td>
-                    <span className={`insurance-status insurance-status--${row.pre_audit?.status === 'risk' ? 'danger' : row.pre_audit?.status === 'review' ? 'warning' : 'success'}`}>
-                      {row.pre_audit?.status === 'risk' ? 'พบความเสี่ยง' : row.pre_audit?.status === 'review' ? 'ทบทวน Chart' : 'ผ่านอัตโนมัติ'}
+                    <span className={`insurance-status insurance-status--${preAuditDisplay(row).tone}`}>
+                      {preAuditDisplay(row).label}
                     </span>
                     {row.pre_audit && row.pre_audit.findingCount > 0 && <details className="ipd-preaudit-details"><summary>{row.pre_audit.findings.map((finding) => finding.code).join(', ')}</summary>{row.pre_audit.findings.map((finding, findingIndex) => <div key={`${finding.code}-${findingIndex}`} className={`ipd-preaudit-finding ipd-preaudit-finding--${finding.severity}`}><strong>{finding.code} · {finding.title}</strong><span>{finding.message}</span>{finding.evidence.length > 0 && <small>รหัสที่พบ: {finding.evidence.join(', ')}</small>}</div>)}</details>}
                   </td>

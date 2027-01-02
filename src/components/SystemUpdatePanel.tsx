@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { copyText } from '../utils/copyText';
 import { fetchSystemUpdateStatus, resetSystemUpdateLock, startDirectSystemUpdate } from '../services/systemUpdateStatus';
 
 type UpdateJob = {
@@ -286,12 +287,13 @@ export const SystemUpdatePanel = () => {
     ? 'git -c http.sslVerify=false fetch origin main && git stash && git checkout main && git -c http.sslVerify=false pull origin main && npm run build'
     : 'git -c http.sslVerify=false fetch origin main && git stash && git checkout main && git -c http.sslVerify=false pull origin main && npm run build && pm2 reload all';
 
-  const handleCopyCliCommand = () => {
-    if (navigator?.clipboard) {
-      navigator.clipboard.writeText(fallbackCliCommand);
-      setCopiedCmd(true);
-      window.setTimeout(() => setCopiedCmd(false), 3000);
+  const handleCopyCliCommand = async () => {
+    if (!await copyText(fallbackCliCommand)) {
+      alert('คัดลอกไม่สำเร็จ กรุณาเลือกข้อความคำสั่งแล้วกด Ctrl+C');
+      return;
     }
+    setCopiedCmd(true);
+    window.setTimeout(() => setCopiedCmd(false), 3000);
   };
 
   const job = info?.job;

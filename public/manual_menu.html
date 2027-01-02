@@ -409,9 +409,15 @@ th{background:#e8f2f6;color:#123556;text-align:left}td,th{border:1px solid #cad8
 <td><strong>ดึงข้อมูลใหม่</strong> และ <strong>ตรวจ Authen ใหม่</strong></td>
 <td>ดึง Authen Code จาก สปสช. แล้วบันทึกลง HOSxP</td>
 </tr>
+<tr>
+<td>เปิดหน้า เปลี่ยนช่วงวันที่ หรือเปลี่ยนสถานะผู้ป่วย</td>
+<td>ลบรายการค่าบริการ WALKIN ของผู้ป่วยในช่วงวันที่นั้นออกจาก HOSxP ทันที ไม่มีกล่องยืนยัน</td>
+</tr>
 </tbody>
 </table></div>
+<p>รายการ WALKIN ใช้กับผู้ป่วยนอกเท่านั้น ระบบเก็บสำเนารายการที่ลบไว้ในตาราง <code>z_fdh_ipd_walkin_delete_audit</code> ถ้าต้องการรายการคืน ให้แจ้งผู้ดูแลระบบ</p>
 <h3>ระวัง</h3>
+<p>หน้านี้แสดงได้ครั้งละ 500 รายที่รับเข้าล่าสุด ถ้ามีคำเตือนสีเหลือง ให้ย่อช่วงวันที่ลง</p>
 <p>ผ่านกฎอัตโนมัติไม่ได้แปลว่าชาร์ตสมบูรณ์ ลายเซ็น เนื้อหาบันทึก และเอกสารแนบต้องให้คนตรวจ</p></article>
 <article id="ipdExport"><div class="head"><h2>ส่งออก IPD</h2><a class="open" href="/#/ipdExport">เปิดหน้านี้</a></div><p>ใช้สร้างและส่งชุด 16 แฟ้มผู้ป่วยในที่จำหน่ายแล้ว หนึ่งรายการคือหนึ่ง AN</p>
 <h3>ก่อนเริ่ม</h3>
@@ -440,10 +446,11 @@ th{background:#e8f2f6;color:#123556;text-align:left}td,th{border:1px solid #cad8
 </tr>
 <tr>
 <td><strong>ดึงข้อมูล</strong> และ <strong>ตรวจ Authen ใหม่</strong></td>
-<td>ดึง Authen Code จาก สปสช. แล้วบันทึกลง HOSxP</td>
+<td>ดึง Authen Code จาก สปสช. แล้วบันทึกลง HOSxP และลบรายการค่าบริการ WALKIN ของผู้ป่วยในช่วงวันที่นั้น เหมือนหน้ารายการ IPD</td>
 </tr>
 </tbody>
 </table></div>
+<p>ดึงได้ครั้งละ 500 รายที่รับเข้าล่าสุด ถ้ามีคำเตือนสีเหลือง ให้ย่อช่วงวันที่ลง ไม่เช่นนั้นบาง AN จะไม่ถูกส่ง</p>
 <h3>เหตุที่ยังไม่พร้อมส่ง</h3>
 <ul>
 <li>ไม่พบ Principal diagnosis</li>
@@ -460,9 +467,11 @@ th{background:#e8f2f6;color:#123556;text-align:left}td,th{border:1px solid #cad8
 <li>ใส่วันที่จำหน่ายเริ่มต้นและถึงวันที่ แล้วกด <strong>โหลดข้อมูล</strong></li>
 <li>เลือก <strong>สถานะปัจจุบัน</strong> ที่ต้องการตาม</li>
 <li>เลือกดูตามหอผู้ป่วย หรือกด <strong>แสดงทุกหอพร้อมกัน</strong></li>
+<li>ดูคอลัมน์ <strong>IPD Pre-audit</strong> ถ้าพบความเสี่ยง กดรหัสเพื่ออ่านเหตุผล แล้วไปตรวจชาร์ตที่หน้ารายการ IPD</li>
 <li>กด <strong>ดู REP/STM</strong> เพื่อดูผลทุกครั้งที่เคยส่งของ AN นั้น</li>
 <li>กด <strong>ส่งออก Excel</strong> เพื่อแจกงานให้แต่ละหอ</li>
 </ol>
+<p>ถ้าคอลัมน์ IPD Pre-audit ขึ้นว่า <strong>ยังไม่ได้ตรวจ</strong> แปลว่าระบบอ่านข้อมูลไม่สำเร็จ ไม่ได้แปลว่าผ่าน ให้กด <strong>โหลดข้อมูล</strong> ใหม่</p>
 <h3>สถานะและงานถัดไป</h3>
 <div class="table"><table>
 <thead>
@@ -1148,7 +1157,7 @@ th{background:#e8f2f6;color:#123556;text-align:left}td,th{border:1px solid #cad8
 </ul></article>
 <article id="repDailySummary"><div class="head"><h2>สรุป REP รายวัน</h2><a class="open" href="/#/repDailySummary">เปิดหน้านี้</a></div><p>ใช้ดูว่าแต่ละวันที่รับบริการมี REP และ STM กลับมาครบแค่ไหน หน้านี้อ่านอย่างเดียว</p>
 <ol>
-<li>เลือกช่วงวันที่ <strong>ประเภทผู้ป่วย</strong> และ <strong>สถานะ REP</strong> แล้วกด <strong>โหลดข้อมูล</strong></li>
+<li>เลือกช่วงวันที่ <strong>ประเภทผู้ป่วย</strong> และ <strong>สถานะ REP</strong> แล้วกด <strong>โหลดข้อมูล</strong> ตัวเลขทั้งหน้าจะนับเฉพาะ Visit ตามตัวกรอง</li>
 <li>ดูคอลัมน์ <strong>ยังไม่พบ REP</strong> หาวันที่สูงผิดปกติ</li>
 <li>กดวันที่เพื่อดูราย Visit แล้วกด VN/AN เพื่อดูวินิจฉัย หัตถการ แล็บ และค่าใช้จ่าย</li>
 <li>กด <strong>ส่งออก Excel</strong> เพื่อแจกงาน</li>

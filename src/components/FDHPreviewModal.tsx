@@ -1,5 +1,6 @@
 import { bangkokDate } from '../utils/dateUtils';
 import React, { useState } from 'react';
+import { copyText } from '../utils/copyText';
 
 interface FDHPreviewModalProps {
     isOpen: boolean;
@@ -88,9 +89,12 @@ export const FDHPreviewModal: React.FC<FDHPreviewModalProps> = ({
         }
     };
 
-    const handleCopyJson = () => {
+    const handleCopyJson = async () => {
         if (!fdsV3Data?.payload) return;
-        void navigator.clipboard.writeText(JSON.stringify(fdsV3Data.payload, null, 2));
+        if (!await copyText(JSON.stringify(fdsV3Data.payload, null, 2))) {
+            alert('คัดลอกไม่สำเร็จ กรุณาใช้ปุ่มดาวน์โหลดไฟล์ JSON แทน');
+            return;
+        }
         setCopySuccess(true);
         setTimeout(() => setCopySuccess(false), 2000);
     };

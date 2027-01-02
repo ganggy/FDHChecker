@@ -4,7 +4,7 @@ import { readVisitItems, readVisitClinical } from '../visitDetails.js';
 import { statementEncounterIdentity, findStatementEncounter, matchesHospitalIdentity, type HisEncounter } from '../stmEncounterIdentity.js';
 import { pickImportColumn } from '../utils/importColumnLookup.js';
 import { loadFdhExportLog, mergeFdhExportStatus, type FdhSendStatus } from '../fdhExportLog.js';
-import { classifyZeroAction, computeZeroLifecycle, isExplicitZero, isFdhStatusPassed, originalPaidAmount, parseOriginalRow, resolveUniqueRepVisit, type StmZeroRow } from '../../src/utils/stmZeroAudit.js';
+import { classifyZeroAction, computeZeroLifecycle, isExplicitZero, isFdhStatusPassed, latestSheetZeroRows, originalPaidAmount, thaiFiscalYear, parseOriginalRow, resolveUniqueRepVisit, type StmZeroRow } from '../../src/utils/stmZeroAudit.js';
 
 const active = `NOT EXISTS (SELECT 1 FROM repstm_import_batch replacement WHERE replacement.replaces_batch_id = b.id)`;
 const sheetZero = `LOWER(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(b.sheet_name, ''), ' ', ''), '_', ''), '-', ''), '.', '')) IN ('sheet0', 'datasheet0', '0')`;
@@ -34,12 +34,12 @@ export async function readZeroAuditSourceRows(connection: Pick<PoolConnection, '
       ${archiveSelection.sql} ORDER BY r.id DESC`, [startDate, endDate, ...archiveSelection.args]);
     return [...normalized.map(r => ({ ...r, audit_id: `stm-${r.id}` })), ...archive.map(r => ({ ...r, audit_id: `raw-${r.id}` }))] as Array<Record<string, unknown> & { audit_id: string }>;
 }
-export async function readStmZeroRows(startDate: string, endDate: string, source: ZeroAuditSource = 'stm', selectedIds?: string[]): Promise<StmZeroRow[]> {
+export async function readStmZeroRows(startDate: string, endDate: string, source: ZeroAuditSource = 'stm', selectedIds?: string[], fiscalYear?: number): Promise<StmZeroRow[]> {
   const connection = await getRepstmConnection();
   try {
     const sourceRows = await readZeroAuditSourceRows(connection, startDate, endDate, source, selectedIds);
     const identities = new Map(sourceRows.map(r => [r.audit_id, statementEncounterIdentity(r)]));
-    const rows = sourceRows
+    const parsedRows = sourceRows
       .map(r => {
         const raw = parseOriginalRow(r.raw_data);
         const identity = identities.get(r.audit_id)!;
@@ -57,6 +57,9 @@ export async function readStmZeroRows(startDate: string, endDate: string, source
           fdh_sent_today: false, last_fdh_sent_at: null as string | null, fdh_status_message: null as string | null, fdh_transaction_uid: null as string | null,
         };
       }).filter(r => source === 'rep-sheet-zero' || r.paid_amount == null || isExplicitZero(r.paid_amount));
+    // กรองปีงบและตัดแถวซ้ำก่อนเทียบ HIS จะได้ไม่ค้นรายการที่ไม่แสดง
+    const inYear = fiscalYear ? parsedRows.filter(r => thaiFiscalYear(r.service_date) === fiscalYear) : parsedRows;
+    const rows = source === 'rep-sheet-zero' ? latestSheetZeroRows(inYear) : inYear.map(r => ({ ...r, older_ids: [] as string[] }));
     const hospital = await getUTFConnection();
     try {
       const recoveryCache = new Map<string, HisEncounter | null>();
@@ -273,12 +276,14 @@ export async function readStmZeroRows(startDate: string, endDate: string, source
       // best-effort
     }
 
-    return rows.map(r => {
+    return rows.map(({ older_ids: olderIds, ...r }) => {
       const isPassed = isFdhStatusPassed(r.fdh_status_message);
-      const res = resolutionMap.get(r.id);
+      // ตัดยอดไว้กับแถวของ REP รอบก่อนแล้ว ไม่ต้องตัดซ้ำเมื่อรายการเดิมกลับมาในไฟล์ใหม่
+      const res = [r.id, ...olderIds].map(id => resolutionMap.get(id)).find(Boolean);
       const isResolved = Boolean(res);
       const updatedRow: StmZeroRow = {
         ...r,
+        older_copies: olderIds.length,
         fdh_passed: isPassed,
         is_resolved: isResolved,
         resolution_status: res?.status || null,
@@ -376,8 +381,8 @@ export async function unresolveRepSheetZeroItems(auditIds: string[]): Promise<{ 
   }
 }
 
-export async function autoSyncResolveRepSheetZero(startDate: string, endDate: string): Promise<{ resolvedCount: number }> {
-  const rows = await readStmZeroRows(startDate, endDate, 'rep-sheet-zero');
+export async function autoSyncResolveRepSheetZero(startDate: string, endDate: string, fiscalYear?: number): Promise<{ resolvedCount: number }> {
+  const rows = await readStmZeroRows(startDate, endDate, 'rep-sheet-zero', undefined, fiscalYear);
   const eligible = rows.filter(r => !r.is_resolved && (r.has_payment || r.fdh_passed));
   if (!eligible.length) return { resolvedCount: 0 };
   const res = await resolveRepSheetZeroItems({

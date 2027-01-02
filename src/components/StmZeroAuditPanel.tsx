@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { formatLocalDateInput } from '../utils/dateUtils';
 import { navigateFromDashboard } from '../utils/navigationState';
-import { ZERO_ACTION_LABELS, type StmZeroRow } from '../utils/stmZeroAudit';
+import { sheetZeroItem, thaiFiscalYear, zeroPaymentOf, ZERO_ACTION_LABELS, type StmZeroRow, type ZeroLifecycleStatus, type ZeroPayment } from '../utils/stmZeroAudit';
 import { Metric, Metrics } from './ArPage';
 import { RsDialog, SourceTable } from './RepStmParts';
 import { CountTabs, Field, Filters, Notice, Pill, WorkHead } from './WorkPage';
@@ -12,7 +12,10 @@ import { repSheetZeroReasons } from '../utils/repSheetZeroAudit';
 type Summary = { total: number; confirmedZero: number; unknownPayment: number; matched: number; unmatched: number;
   paidElsewhere: number; prepareCandidates: number; requestedAmount: number; groups: Array<{ action: string; label: string; count: number }>;
   fdh?: { unsent: number; sentToday: number; sentAny: number; total: number };
-  lifecycle?: { actionRequired: number; pending: number; resolved: number; total: number } };
+  olderCopies?: number;
+  payment?: { zero: number; paid: number; unknown: number; total: number };
+  lifecycle?: { actionRequired: number; duplicate: number; pending: number; resolved: number; total: number } };
+type Loaded = { start: string; end: string; fiscalYear: string; action: string; match: string; search: string; fdhStatus: string; lifecycle: 'all' | ZeroLifecycleStatus; payment: 'all' | ZeroPayment };
 type Snapshot = { data: StmZeroRow[]; total: number; summary: Summary; snapshot: string };
 const money = (n: number | null) => n == null ? 'ไม่ระบุ' : n.toLocaleString('th-TH', { minimumFractionDigits: 2 });
 const writeWorkbook = (name: string, sheets: Array<[string, Record<string, unknown>[]]>) => {
@@ -20,6 +23,18 @@ const writeWorkbook = (name: string, sheets: Array<[string, Record<string, unkno
   for (const [label, rows] of sheets) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), label);
   XLSX.writeFile(wb, `${name}.xlsx`);
 };
+
+/** ตัวกรองชุดเดียวกันทั้งตาราง ไฟล์ Excel เลือกทุกหน้า และแก้แบบกลุ่ม */
+const filterParams = (f: Loaded): Record<string, string> => ({
+  startDate: f.start, endDate: f.end, fiscalYear: f.fiscalYear, action: f.action, match: f.match, search: f.search,
+  fdhStatus: f.fdhStatus, lifecycle: f.lifecycle, payment: f.payment,
+});
+const PAYMENT_LABELS: Record<'all' | ZeroPayment, string> = { zero: 'จ่าย 0 จริง', paid: 'มียอดจ่ายแล้ว', unknown: 'ไม่ทราบยอดจ่าย', all: 'ทั้งหมด' };
+const LIFECYCLE_LABELS: Record<'all' | ZeroLifecycleStatus, string> = {
+  all: 'ทั้งหมด', action_required: 'รอจัดการ', duplicate: 'ส่งซ้ำ ไม่ถูกรับ', pending: 'ส่งแล้ว รอผล', resolved: 'ตัดยอด / ผ่านแล้ว',
+};
+const periodText = (f: Loaded) => f.fiscalYear ? `วันรับบริการในปีงบ ${f.fiscalYear}` : `นำเข้า ${f.start} ถึง ${f.end}`;
+const periodFile = (f: Loaded) => f.fiscalYear ? `ปีงบ${f.fiscalYear}` : `${f.start}_${f.end}`;
 
 export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-zero' }) {
   const isRep = mode === 'rep-sheet-zero';
@@ -40,10 +55,13 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
   const [start, setStart] = useState(() => `${formatLocalDateInput().slice(0, 7)}-01`);
   const [end, setEnd] = useState(formatLocalDateInput);
   const [action, setAction] = useState(''); const [match, setMatch] = useState(''); const [search, setSearch] = useState('');
-  const [fdhStatus, setFdhStatus] = useState<string>(isRep ? 'unsent' : 'all');
-  const [lifecycleTab, setLifecycleTab] = useState<'all' | 'action_required' | 'pending' | 'resolved'>('all');
+  const [fdhStatus, setFdhStatus] = useState<string>('all');
+  const [lifecycleTab, setLifecycleTab] = useState<Loaded['lifecycle']>('all');
+  const currentYear = thaiFiscalYear(formatLocalDateInput()) || 0;
+  const [fiscalYear, setFiscalYear] = useState(isRep ? String(currentYear) : '');
+  const [payment, setPayment] = useState<Loaded['payment']>(isRep ? 'zero' : 'all');
   const [result, setResult] = useState<Snapshot | null>(null); const [page, setPage] = useState(1);
-  const [loaded, setLoaded] = useState({ start: '', end: '', action: '', match: '', search: '', fdhStatus: isRep ? 'unsent' : 'all', lifecycle: 'all' });
+  const [loaded, setLoaded] = useState<Loaded>({ start: '', end: '', fiscalYear: '', action: '', match: '', search: '', fdhStatus: 'all', lifecycle: 'all', payment: 'all' });
   const [loading, setLoading] = useState(false); const [error, setError] = useState('');
   const [selected, setSelected] = useState<Record<string, StmZeroRow>>({});
   const [detail, setDetail] = useState<StmZeroRow | null>(null);
@@ -57,12 +75,13 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
   const [syncingResolve, setSyncingResolve] = useState(false);
   const [resolvingBatch, setResolvingBatch] = useState(false);
   const [fixNotification, setFixNotification] = useState<{ type: 'success' | 'error'; message: string; details?: string[] } | null>(null);
-  const load = async (nextPage = 1, overrides: Partial<typeof loaded> = {}) => {
+  const load = async (nextPage = 1, overrides: Partial<Loaded> = {}) => {
     setLoading(true); setError(''); setResult(null); setSelected({}); setReviewed(false);
-    const filters = { ...(nextPage === 1 ? { start, end, action, match, search, fdhStatus, lifecycle: lifecycleTab } : loaded), ...overrides };
+    // REP ของปีงบใดเข้ามาได้ตั้งแต่ต้นปีงบนั้นจนถึงวันนี้ จึงอ่านทุกไฟล์ในช่วงนี้แล้วกรองตามวันรับบริการ
+    const period = fiscalYear ? { start: `${Number(fiscalYear) - 544}-10-01`, end: formatLocalDateInput() } : { start, end };
+    const filters: Loaded = { ...(nextPage === 1 ? { ...period, fiscalYear, action, match, search, fdhStatus, lifecycle: lifecycleTab, payment } : loaded), ...overrides };
     try {
-      const query = new URLSearchParams({ startDate: filters.start, endDate: filters.end, action: filters.action,
-        match: filters.match, search: filters.search, fdhStatus: filters.fdhStatus || '', lifecycle: filters.lifecycle || 'all', page: String(nextPage) });
+      const query = new URLSearchParams({ ...filterParams(filters), page: String(nextPage) });
       const response = await fetch(`${endpoint}?${query}`);
       const payload = await response.json();
       if (!response.ok || !payload.success) throw new Error(payload.error || 'โหลด audit ไม่สำเร็จ');
@@ -85,9 +104,11 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
   const exportExecutive = () => {
     if (!result) return;
     const s = result.summary;
-    writeWorkbook(`audit_${isRep ? 'REP_DataSheet0' : 'STM0'}_${loaded.start}_${loaded.end}`, [['สรุปผู้บริหาร', [
+    writeWorkbook(`audit_${isRep ? 'REP_DataSheet0' : 'STM0'}_${periodFile(loaded)}`, [['สรุปผู้บริหาร', [
       { หัวข้อ: 'แหล่งข้อมูล', ค่า: title },
-      { หัวข้อ: 'ช่วงวันที่นำเข้า', ค่า: `${loaded.start} ถึง ${loaded.end}` },
+      { หัวข้อ: 'ช่วงข้อมูล', ค่า: periodText(loaded) },
+      ...(isRep ? [{ หัวข้อ: 'ยอดจ่าย', ค่า: PAYMENT_LABELS[loaded.payment] }, { หัวข้อ: 'สถานะการจัดการ', ค่า: LIFECYCLE_LABELS[loaded.lifecycle] },
+        { หัวข้อ: 'แถวซ้ำจาก REP รอบก่อนที่ไม่นับ', ค่า: s.olderCopies || 0 }] : []),
       { หัวข้อ: 'เวลาประมวลผล', ค่า: result.snapshot },
       { หัวข้อ: 'ตัวกรอง', ค่า: `${ZERO_ACTION_LABELS[loaded.action as keyof typeof ZERO_ACTION_LABELS] || 'ทุกเหตุผล'} / ${loaded.match || 'ทุกสถานะจับคู่'} / ${loaded.search || 'ไม่มีคำค้น'}` },
       { หัวข้อ: 'แถวทั้งหมดตามตัวกรอง', ค่า: s.total }, { หัวข้อ: isRep ? 'ระบุยอดชดเชย 0 ใน REP' : 'ยืนยันยอดจ่าย 0 บาท', ค่า: s.confirmedZero },
@@ -103,20 +124,15 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
     if (!listToExport.length) {
       setLoading(true);
       try {
-        const query = new URLSearchParams({
-          startDate: loaded.start,
-          endDate: loaded.end,
-          action: loaded.action,
-          match: loaded.match,
-          search: loaded.search,
-          exportAll: 'true',
-          ...(isRep && loaded.fdhStatus ? { fdhStatus: loaded.fdhStatus } : {}),
-        });
+        const query = new URLSearchParams({ ...filterParams(loaded), exportAll: 'true' });
         const res = await fetch(`${endpoint}?${query}`);
         const json = await res.json();
-        listToExport = json.success && Array.isArray(json.data) ? json.data : (result?.data || []);
+        if (!res.ok || !json.success || !Array.isArray(json.data)) throw new Error(json.error);
+        listToExport = json.data;
       } catch {
-        listToExport = result?.data || [];
+        // ไม่ส่งออกเฉพาะหน้าที่เปิดอยู่แทน เพราะผู้ใช้จะเข้าใจว่าได้ครบทุกแถว
+        alert('โหลดรายการทั้งหมดไม่สำเร็จ ยังไม่ได้สร้างไฟล์ กรุณาลองใหม่');
+        return;
       } finally {
         setLoading(false);
       }
@@ -137,9 +153,14 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
       'HN': r.hn || '',
       'ชื่อ-สกุล': r.patient_name || '',
       'วันที่รับบริการ': r.service_date || '',
-      'สิทธิ/กองทุน': r.maininscl || '',
+      'สิทธิ/กองทุน': sheetZeroItem(r.raw_data).fund || r.maininscl || '',
+      'รหัสเบิก': sheetZeroItem(r.raw_data).code,
+      'จำนวนขอเบิก': sheetZeroItem(r.raw_data).requested,
+      'จำนวนจ่าย': sheetZeroItem(r.raw_data).paid,
       'ยอดเรียกเก็บ': r.amount ?? '',
-      'ยอดชดเชยใน REP': r.paid_amount ?? 0,
+      'ยอดชดเชยใน REP': r.paid_amount ?? 'ไม่ระบุ',
+      'เหตุผลใน REP': repSheetZeroReasons(r, catalog).original.map(item => item.text).join(' / '),
+      'สถานะการจัดการ': LIFECYCLE_LABELS[r.lifecycle_status || 'action_required'],
       'รหัสเหตุผล': `${r.errorcode || ''} ${r.verifycode || ''}`.trim(),
       'ขั้นตอน': ZERO_ACTION_LABELS[r.action] || r.action,
       'สถานะส่ง FDH': r.fdh_sent_today ? 'ส่งวันนี้แล้ว' : (r.last_fdh_sent_at ? `เคยส่งเมื่อ ${r.last_fdh_sent_at.slice(0, 10)}` : 'ยังไม่เคยส่ง'),
@@ -154,22 +175,14 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
     if (ipdRows.length) sheets.push(['IPD (ผู้ป่วยใน)', ipdRows.map(formatRow)]);
     if (!sheets.length) sheets.push(['รวมทั้งหมด', listToExport.map(formatRow)]);
 
-    writeWorkbook(`REP_DataSheet0_FDH_Target_${loaded.start}_${loaded.end}`, sheets);
+    writeWorkbook(`REP_DataSheet0_${periodFile(loaded)}`, sheets);
   };
 
   const handleSelectAllPages = async () => {
     if (!result) return;
     setLoading(true);
     try {
-      const query = new URLSearchParams({
-        startDate: loaded.start,
-        endDate: loaded.end,
-        action: loaded.action,
-        match: loaded.match,
-        search: loaded.search,
-        exportAll: 'true',
-        ...(isRep && loaded.fdhStatus ? { fdhStatus: loaded.fdhStatus } : {}),
-      });
+      const query = new URLSearchParams({ ...filterParams(loaded), exportAll: 'true' });
       const res = await fetch(`${endpoint}?${query}`);
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
@@ -295,7 +308,8 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
 
     if (fixAll) {
       const confirmRun = window.confirm(
-        `ยืนยันการดำเนินการแก้ไขอัตโนมัติ "ทุกรายการใน Data Sheet 0" (${result?.total?.toLocaleString('th-TH') || 0} รายการ)?\n\n` +
+        `ยืนยันแก้ไขข้อมูลใน HOSxP ทุกรายการตามตัวกรองปัจจุบัน (${result?.total?.toLocaleString('th-TH') || 0} รายการ)?\n` +
+        `${periodText(loaded)} · ${PAYMENT_LABELS[loaded.payment]} · ${LIFECYCLE_LABELS[loaded.lifecycle]}\n\n` +
         `ระบบจะตรวจและแก้ไขรหัส Claim/Authen Code, ลบรหัสหัตถการตัวเลขตกค้างใน ovstdiag, ตั้งรหัสโรคหลักจากรหัสที่มีอยู่ และตรวจสร้าง dtmain สำหรับทันตกรรมใน HOSxP ให้อัตโนมัติ (ไม่เพิ่มรหัสวินิจฉัยใหม่)`
       );
       if (!confirmRun) return;
@@ -309,12 +323,7 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
       const payload = fixAll
         ? {
             all: true,
-            startDate: loaded.start,
-            endDate: loaded.end,
-            action: loaded.action,
-            match: loaded.match,
-            search: loaded.search,
-            fdhStatus: loaded.fdhStatus,
+            ...filterParams(loaded),
           }
         : {
             items: eligible.map(r => ({ vn: r.vn, an: r.an })),
@@ -352,7 +361,7 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
       const res = await fetch('/api/reconciliation/rep-sheet-zero/auto-sync-resolve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ startDate: loaded.start, endDate: loaded.end }),
+        body: JSON.stringify({ startDate: loaded.start, endDate: loaded.end, fiscalYear: loaded.fiscalYear }),
       });
       const json = await res.json();
       if (json.success) {
@@ -508,11 +517,18 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
   const fixableCount = chosen.filter(r => r.vn || r.an).length;
   const opdCount = chosen.filter(r => !r.an && r.vn).length;
   const ipdCount = chosen.filter(r => r.an).length;
+  const itemText = (r: StmZeroRow) => {
+    const item = sheetZeroItem(r.raw_data);
+    return [item.fund, item.code && `รหัส ${item.code}`, item.requested && `ขอ ${Number(item.requested)} จ่าย ${Number(item.paid || 0)}`].filter(Boolean).join(' · ');
+  };
   const changeFdhStatus = (value: string) => { setFdhStatus(value); void load(1, { fdhStatus: value }); };
   const lifecyclePill = (r: StmZeroRow) => {
     if (r.is_resolved) return <><Pill tone="success">ตัดยอดแล้ว</Pill>{r.resolution_reason && <small>{r.resolution_reason}</small>}</>;
-    if (r.has_payment) return <Pill tone="success">ชดเชยใน STM แล้ว</Pill>;
+    if (r.has_payment) return zeroPaymentOf(r) === 'zero'
+      ? <><Pill tone="success">Visit มีเงินใน STM</Pill><small>รายการนี้ยังจ่าย 0</small></>
+      : <Pill tone="success">ชดเชยใน STM แล้ว</Pill>;
     if (r.fdh_passed) return <><Pill tone="success">FDH ผ่านแล้ว</Pill>{r.fdh_status_message && <small>{r.fdh_status_message}</small>}</>;
+    if (r.lifecycle_status === 'duplicate') return <><Pill tone="danger">ส่งซ้ำ ไม่ถูกรับ</Pill><small>FDH ตอบว่าข้อมูลซ้ำ ไม่มีผลรอบใหม่ให้รอ</small></>;
     if (r.lifecycle_status === 'pending') return <><Pill tone="warning">ส่งแล้ว รอผล</Pill>{r.last_fdh_sent_at && <small>ส่งเมื่อ {r.last_fdh_sent_at}{r.fdh_sent_today && ' (วันนี้)'}</small>}</>;
     return <Pill tone="danger">รอจัดการ</Pill>;
   };
@@ -531,12 +547,18 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
 
     <section className="wp-panel" aria-label={`ตัวกรอง ${title}`}>
       <form className="wp-toolbar" onSubmit={e => { e.preventDefault(); void load(); }}>
-        <div className="wp-dates rs-dates">
+        {isRep && (
+          <select aria-label="ช่วงข้อมูล" value={fiscalYear} onChange={e => { setFiscalYear(e.target.value); setResult(null); setSelected({}); }}>
+            {[0, 1, 2, 3].map(n => currentYear - n).map(year => <option key={year} value={year}>ปีงบ {year} (ตามวันรับบริการ)</option>)}
+            <option value="">กำหนดวันที่นำเข้าไฟล์เอง</option>
+          </select>
+        )}
+        {!fiscalYear && <div className="wp-dates rs-dates">
           <span>นำเข้าไฟล์ตั้งแต่</span>
           <input type="date" aria-label="นำเข้าตั้งแต่" value={start} onChange={e => setStart(e.target.value)} />
           ถึง
           <input type="date" aria-label="นำเข้าถึง" value={end} onChange={e => setEnd(e.target.value)} />
-        </div>
+        </div>}
         <input type="text" aria-label="ค้น HN / VN / AN / รหัส / ไฟล์" placeholder="ค้น HN / VN / AN / รหัส / ไฟล์" value={search} onChange={e => setSearch(e.target.value)} />
         <div className="wp-actions">
           <button type="submit" className="wp-button is-primary" disabled={loading}>{loading ? 'กำลังตรวจ...' : `ค้นหา ${title}`}</button>
@@ -552,7 +574,7 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
         {isRep && (
           <Field label="สถานะส่ง FDH">
             <select value={fdhStatus} onChange={e => changeFdhStatus(e.target.value)}>
-              <option value="unsent">ยังไม่เคยส่ง FDH (แนะนำ)</option>
+              <option value="unsent">ยังไม่เคยส่ง FDH</option>
               <option value="sent_previously">เคยส่ง FDH แล้ว (ทุกรอบ)</option>
               <option value="sent_today">ส่ง FDH แล้ววันนี้</option>
               <option value="all">ทั้งหมด (รวมที่เคยส่งแล้ว)</option>
@@ -567,6 +589,7 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
             items={[
               { key: 'all', label: 'ทั้งหมด', count: result?.summary?.lifecycle?.total ?? result?.total ?? 0 },
               { key: 'action_required', label: 'รอจัดการ', note: 'ยังไม่ส่งหรือยังไม่ผ่าน', count: result?.summary?.lifecycle?.actionRequired ?? 0, tone: 'danger' },
+              { key: 'duplicate', label: 'ส่งซ้ำ ไม่ถูกรับ', note: 'FDH ตอบว่าข้อมูลซ้ำ', count: result?.summary?.lifecycle?.duplicate ?? 0, tone: 'danger' },
               { key: 'pending', label: 'ส่งแล้ว รอผล', count: result?.summary?.lifecycle?.pending ?? 0, tone: 'warning' },
               { key: 'resolved', label: 'ตัดยอด / ผ่านแล้ว', count: result?.summary?.lifecycle?.resolved ?? 0 },
             ]}
@@ -588,7 +611,7 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
     {!result && !loading && !error && (
       <div className="wp-panel">
         <div className="wp-empty rs-flat">
-          เลือกช่วงวันที่นำเข้าไฟล์ (ไม่ใช่วันที่บริการ) แล้วกด “ค้นหา {title}”<br />
+          {fiscalYear ? `กด “ค้นหา ${title}” เพื่อดูรายการที่รับบริการในปีงบ ${fiscalYear}` : `เลือกช่วงวันที่นำเข้าไฟล์ (ไม่ใช่วันที่บริการ) แล้วกด “ค้นหา ${title}”`}<br />
           {isRep ? 'ระบบเก็บ Data Sheet 0 ให้อัตโนมัติตอนนำเข้า REP ถ้าเคยนำเข้าเฉพาะชีตหลัก ให้นำเข้าไฟล์เดิมอีกครั้งเพื่อเพิ่มชีตนี้' : 'ถ้ายังไม่มีข้อมูล ให้นำเข้า STM จากเมนูนำเข้า REP / STM ก่อน'}
         </div>
       </div>
@@ -596,10 +619,12 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
 
     {result && <>
       <Metrics>
-        <Metric label={isRep ? 'รายการ Data Sheet 0' : 'ยืนยันจ่าย 0 บาท'} value={(isRep ? result.summary.total : result.summary.confirmedZero).toLocaleString('th-TH')} unit="แถว" note={isRep ? 'ทุกแถวตามตัวกรอง' : 'ไฟล์ระบุยอดจ่ายเป็น 0 ชัดเจน'} />
+        {isRep
+          ? <Metric label="จ่าย 0 จริง" value={(result.summary.payment?.zero ?? 0).toLocaleString('th-TH')} unit="รายการ" note="REP ระบุเงินที่จ่ายเป็น 0" />
+          : <Metric label="ยืนยันจ่าย 0 บาท" value={result.summary.confirmedZero.toLocaleString('th-TH')} unit="แถว" note="ไฟล์ระบุยอดจ่ายเป็น 0 ชัดเจน" />}
         <Metric label="ยังจับคู่ HIS ไม่ได้" value={result.summary.unmatched.toLocaleString('th-TH')} unit="แถว" note="ต้องตรวจ VN / AN และ HN" tone={result.summary.unmatched > 0 ? 'warning' : 'neutral'} />
         {isRep
-          ? <Metric label="จับคู่ HIS แล้ว" value={result.summary.matched.toLocaleString('th-TH')} unit="แถว" note="เปิดเทียบข้อมูลต้นทางได้" />
+          ? <Metric label="มียอดจ่ายแล้ว" value={(result.summary.payment?.paid ?? 0).toLocaleString('th-TH')} unit="รายการ" note="อยู่ใน Sheet 0 แต่ได้เงิน ไม่ต้องแก้" />
           : <Metric label="ไม่ทราบยอดจ่าย" value={result.summary.unknownPayment.toLocaleString('th-TH')} unit="แถว" note="ไม่ถือเป็นรายการจ่าย 0" />}
         <Metric label="พบยอดจ่ายใน Visit เดียวกัน" value={result.summary.paidElsewhere.toLocaleString('th-TH')} unit="แถว" note="ตรวจระดับรายการก่อนส่งซ้ำ" />
       </Metrics>
@@ -608,7 +633,7 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
         <div className="ar-panel-head">
           <div>
             <h2>รายการตรวจสอบ {result.total.toLocaleString('th-TH')} แถว</h2>
-            <p>นับเป็นแถว ไม่ใช่จำนวน Visit · นำเข้า {loaded.start} ถึง {loaded.end} · ประมวลผล {new Date(result.snapshot).toLocaleString('th-TH')}{!isRep && ' · แถว 0 อาจเป็นเพียงบางรายการของ Visit ที่ได้รับเงินแล้ว จึงไม่ใช่ยอดเสียหาย'}</p>
+            <p>{isRep ? 'หนึ่งแถวคือหนึ่งรายการยา/บริการ ไม่ใช่หนึ่ง Visit' : 'นับเป็นแถว ไม่ใช่จำนวน Visit'} · {periodText(loaded)}{isRep && ` · ตัดแถวซ้ำจาก REP รอบก่อนแล้ว ${(result.summary.olderCopies ?? 0).toLocaleString('th-TH')} แถว`} · ประมวลผล {new Date(result.snapshot).toLocaleString('th-TH')}{!isRep && ' · แถว 0 อาจเป็นเพียงบางรายการของ Visit ที่ได้รับเงินแล้ว จึงไม่ใช่ยอดเสียหาย'}</p>
           </div>
           {isRep && (
             <div className="wp-actions">
@@ -622,6 +647,13 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
           )}
         </div>
 
+        {isRep && result.summary.payment && (
+          <div className="ar-chips" role="group" aria-label="กรองยอดจ่าย">
+            {(['zero', 'paid', 'unknown', 'all'] as const).filter(key => key !== 'unknown' || result.summary.payment!.unknown > 0).map(key => (
+              <button key={key} type="button" disabled={loading} aria-pressed={loaded.payment === key} onClick={() => { setPayment(key); void load(1, { payment: key }); }}>{PAYMENT_LABELS[key]} <strong>{result.summary.payment![key === 'all' ? 'total' : key].toLocaleString('th-TH')}</strong></button>
+            ))}
+          </div>
+        )}
         <div className="ar-chips" role="group" aria-label="กรองขั้นตอน">
           <button type="button" disabled={loading} aria-pressed={loaded.action === ''} onClick={() => { setAction(''); void load(1, { action: '' }); }}>ทุกขั้นตอน</button>
           {result.summary.groups.filter(g => g.count).map(g => <button type="button" disabled={loading} aria-pressed={loaded.action === g.action} key={g.action} onClick={() => { setAction(g.action); void load(1, { action: g.action }); }}>{g.label} <strong>{g.count.toLocaleString('th-TH')}</strong></button>)}
@@ -638,7 +670,12 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
             ))}
           </div>
         )}
-        {isRep && (loaded.fdhStatus === 'all' || loaded.fdhStatus === 'sent_previously') && result.summary.fdh && result.summary.fdh.sentAny > 0 && (
+        {isRep && loaded.lifecycle === 'duplicate' && (
+          <div className="rs-body">
+            <Notice tone="warning" title="รายการกลุ่มนี้ FDH ไม่รับข้อมูลที่ส่งซ้ำ" detail="ส่งจาก FDH อีกครั้งจะถูกตอบว่าซ้ำเหมือนเดิม ให้ตรวจเหตุผลใน REP แล้วขอเปิดแก้ไขหรือทักท้วงทาง eClaim / OSR ตามสิทธิของกองทุน" />
+          </div>
+        )}
+        {isRep && loaded.fdhStatus === 'sent_previously' && result.summary.fdh && result.summary.fdh.sentAny > 0 && (
           <div className="rs-body">
             <Notice
               tone="warning"
@@ -700,6 +737,7 @@ export function StmZeroAuditPanel({ mode = 'stm' }: { mode?: 'stm' | 'rep-sheet-
                       <span className="wp-code">{r.an ? `AN ${r.an}` : r.vn ? `VN ${r.vn}` : 'รอจับคู่ HIS'}</span>
                       <small>{r.an ? 'IPD' : r.vn ? 'OPD' : r.encounter_type === 'OP' ? 'OPD' : r.encounter_type === 'IP' ? 'IPD' : 'ไม่ทราบประเภท'} · HN {r.hn || 'ไม่พบ'}</small>
                       <small>{r.service_date || 'ไม่ระบุวันที่'}{r.tran_id && ` · TRAN_ID ${r.tran_id}`}</small>
+                      {isRep && itemText(r) && <small>{itemText(r)}</small>}
                     </td>
                     <td data-label="ไฟล์ต้นทาง" className="is-wide"><span className="rs-path">{r.source_filename}</span><small>{r.sheet_name || 'STM'} · {r.statement_no || r.tran_id || r.id}</small></td>
                     <td data-label={isRep ? 'ชดเชยใน REP' : 'ยอดจ่าย'} className="is-right">{money(r.paid_amount)}</td>

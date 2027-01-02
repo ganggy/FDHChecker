@@ -8,7 +8,7 @@ import { readHospitalIdentity, parseSiteWalkinSettings, parseVillageScope } from
 import { isLgoRight, isOfcLgoRight, isPpServiceRight, isWaitingOfcApprove } from '../src/utils/ofcApproveCode.js';
 import { findThaiMedSameDayConflict, suggestCombinedThaiMedCode, THAI_MED_CATALOG } from '../src/utils/thaiTraditionalMedicineRules.js';
 import { readStmZeroRows, readStmZeroSource, resolveRepSheetZeroItems, unresolveRepSheetZeroItems, autoSyncResolveRepSheetZero } from './repositories/stmZero.repository.js';
-import { canPrepareZeroResend, ZERO_ACTION_LABELS } from '../src/utils/stmZeroAudit.js';
+import { canPrepareZeroResend, filterZeroRows, zeroPaymentOf, ZERO_ACTION_LABELS, type ZeroAuditFilters } from '../src/utils/stmZeroAudit.js';
 import { detectRepSheetZeroFix, applyRepSheetZeroFix, batchApplyRepSheetZeroFix } from './repSheetZeroAutoFix.js';
 import { getHerbalPreSubmitIssue } from '../src/utils/herbalMedicationRules.js';
 import {
@@ -5306,6 +5306,15 @@ app.get('/api/fdh/claim-detail/rows', async (req, res) => {
   }
 });
 
+const zeroAuditFilters = (input: Record<string, unknown>): ZeroAuditFilters => Object.fromEntries(
+  (['action', 'match', 'search', 'fdhStatus', 'lifecycle', 'payment'] as const).map(key => [key, String(input[key] ?? '')]),
+);
+/** undefined = ไม่กรองปีงบ, null = ค่าที่ส่งมาไม่ถูกต้อง */
+const parseFiscalYear = (value: unknown): number | null | undefined => {
+  if (value === undefined || value === null || value === '') return undefined;
+  return /^25\d{2}$/.test(String(value)) ? Number(value) : null;
+};
+
 app.get(['/api/reconciliation/stm-zero', '/api/reconciliation/rep-sheet-zero'], async (req, res) => {
   const repSheetZero = req.path.endsWith('/rep-sheet-zero');
   const startDate = String(req.query.startDate || '');
@@ -5313,13 +5322,15 @@ app.get(['/api/reconciliation/stm-zero', '/api/reconciliation/rep-sheet-zero'], 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) {
     return res.status(400).json({ success: false, error: 'กรุณาระบุช่วงวันที่นำเข้าให้ถูกต้อง' });
   }
+  const fiscalYear = parseFiscalYear(req.query.fiscalYear);
+  if (fiscalYear === null) return res.status(400).json({ success: false, error: 'กรุณาระบุปีงบประมาณ พ.ศ. 4 หลัก' });
   try {
     const selectedIds = req.query.sourceId ? [String(req.query.sourceId)]
       : req.query.checkIds ? String(req.query.checkIds).split(',').filter(Boolean) : undefined;
     if (selectedIds && (selectedIds.length > 200 || selectedIds.some(id => !/^(stm|raw)-[1-9]\d*$/.test(id)))) {
       return res.status(400).json({ success: false, error: 'ระบุรหัสแถวให้ถูกต้อง ครั้งละไม่เกิน 200 แถว' });
     }
-    const rows = await readStmZeroRows(startDate, endDate, repSheetZero ? 'rep-sheet-zero' : 'stm', selectedIds);
+    const rows = await readStmZeroRows(startDate, endDate, repSheetZero ? 'rep-sheet-zero' : 'stm', selectedIds, selectedIds ? undefined : fiscalYear);
     if (req.query.checkIds) {
       const ids = String(req.query.checkIds).split(',').filter(Boolean);
       if (ids.length > 200) return res.status(400).json({ success: false, error: 'ตรวจได้ครั้งละไม่เกิน 200 แถว' });
@@ -5333,17 +5344,14 @@ app.get(['/api/reconciliation/stm-zero', '/api/reconciliation/rep-sheet-zero'], 
       if (!row) return res.status(404).json({ success: false, error: 'ไม่พบแถวในช่วงวันที่นำเข้า' });
       return res.json({ success: true, data: await readStmZeroSource(row) });
     }
-    const search = String(req.query.search || '').trim().toLowerCase();
-    const fdhStatus = String(req.query.fdhStatus || '').trim().toLowerCase();
-    const lifecycle = String(req.query.lifecycle || 'all').trim().toLowerCase();
-    const filtered = rows.filter(r => (!req.query.action || r.action === req.query.action)
-      && (!search || [r.hn, r.vn, r.an, r.tran_id, r.errorcode, r.verifycode, r.source_filename, r.statement_no, ...Object.values(r.raw_data).filter(v => typeof v === 'string') as string[]].some(v => v.toLowerCase().includes(search)))
-      && (req.query.match !== 'unmatched' || !r.matched) && (req.query.match !== 'matched' || r.matched)
-      && (!fdhStatus || fdhStatus === 'all'
-        || (fdhStatus === 'unsent' && !r.last_fdh_sent_at)
-        || (fdhStatus === 'sent_today' && Boolean(r.fdh_sent_today))
-        || ((fdhStatus === 'sent_previously' || fdhStatus === 'sent_any') && Boolean(r.last_fdh_sent_at)))
-      && (!lifecycle || lifecycle === 'all' || r.lifecycle_status === lifecycle));
+    const filters = zeroAuditFilters(req.query);
+    const filtered = filterZeroRows(rows, filters);
+    // ตัวเลขบนแท็บใช้ตัวกรองอื่นทั้งหมด ยกเว้นตัวกรองของแท็บนั้นเอง
+    const forLifecycle = filterZeroRows(rows, { ...filters, lifecycle: '' });
+    const forFdh = filterZeroRows(rows, { ...filters, fdhStatus: '' });
+    const forPayment = filterZeroRows(rows, { ...filters, payment: '' });
+    const countLifecycle = (status: string) => forLifecycle.filter(r => r.lifecycle_status === status).length;
+    const countPayment = (payment: string) => forPayment.filter(r => zeroPaymentOf(r) === payment).length;
     const exportAll = req.query.exportAll === 'true' || req.query.all === 'true';
     const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
     const pageSize = exportAll ? filtered.length : Math.min(200, Math.max(10, Math.floor(Number(req.query.pageSize) || 50)));
@@ -5355,17 +5363,20 @@ app.get(['/api/reconciliation/stm-zero', '/api/reconciliation/rep-sheet-zero'], 
         paidElsewhere: filtered.filter(r => r.has_payment).length,
         prepareCandidates: repSheetZero ? filtered.filter(r => r.matched && Boolean(r.vn || r.an)).length : filtered.filter(canPrepareZeroResend).length,
         requestedAmount: filtered.reduce((sum, r) => sum + (r.amount || 0), 0), groups,
+        olderCopies: filtered.reduce((sum, r) => sum + (r.older_copies || 0), 0),
+        payment: { zero: countPayment('zero'), paid: countPayment('paid'), unknown: countPayment('unknown'), total: forPayment.length },
         fdh: {
-          unsent: rows.filter(r => !r.last_fdh_sent_at).length,
-          sentToday: rows.filter(r => r.fdh_sent_today).length,
-          sentAny: rows.filter(r => Boolean(r.last_fdh_sent_at)).length,
-          total: rows.length,
+          unsent: forFdh.filter(r => !r.last_fdh_sent_at).length,
+          sentToday: forFdh.filter(r => r.fdh_sent_today).length,
+          sentAny: forFdh.filter(r => Boolean(r.last_fdh_sent_at)).length,
+          total: forFdh.length,
         },
         lifecycle: {
-          actionRequired: rows.filter(r => r.lifecycle_status === 'action_required').length,
-          pending: rows.filter(r => r.lifecycle_status === 'pending').length,
-          resolved: rows.filter(r => r.lifecycle_status === 'resolved').length,
-          total: rows.length,
+          actionRequired: countLifecycle('action_required'),
+          duplicate: countLifecycle('duplicate'),
+          pending: countLifecycle('pending'),
+          resolved: countLifecycle('resolved'),
+          total: forLifecycle.length,
         } },
       snapshot: new Date().toISOString(), page, pageSize });
   } catch (error) {
@@ -5400,19 +5411,14 @@ app.post('/api/reconciliation/rep-sheet-zero/apply-fix', async (req, res) => {
 
 app.post('/api/reconciliation/rep-sheet-zero/batch-fix', async (req, res) => {
   try {
-    const { items, all, startDate, endDate, fdhStatus, lifecycle, action, match, search } = req.body || {};
+    const { items, all, startDate, endDate } = req.body || {};
     const actorName = (req as any).authUser?.display_name || (req as any).authUser?.username || 'admin';
     let targetItems: Array<{ vn: string; an?: string; hn?: string }> = items || [];
     if (all) {
-      const rows = await readStmZeroRows(startDate, endDate, 'rep-sheet-zero');
-      const filtered = rows.filter(r => (!action || r.action === action)
-        && (!search || [r.hn, r.vn, r.an, r.tran_id, r.errorcode, r.verifycode, r.source_filename, r.statement_no, ...Object.values(r.raw_data).filter(v => typeof v === 'string') as string[]].some(v => v.toLowerCase().includes(String(search).toLowerCase())))
-        && (match !== 'unmatched' || !r.matched) && (match !== 'matched' || r.matched)
-        && (!fdhStatus || fdhStatus === 'all'
-          || (fdhStatus === 'unsent' && !r.last_fdh_sent_at)
-          || (fdhStatus === 'sent_today' && Boolean(r.fdh_sent_today))
-          || ((fdhStatus === 'sent_previously' || fdhStatus === 'sent_any') && Boolean(r.last_fdh_sent_at)))
-        && (!lifecycle || lifecycle === 'all' || r.lifecycle_status === lifecycle));
+      const fiscalYear = parseFiscalYear(req.body.fiscalYear);
+      if (fiscalYear === null) return res.status(400).json({ success: false, error: 'กรุณาระบุปีงบประมาณ พ.ศ. 4 หลัก' });
+      const rows = await readStmZeroRows(startDate, endDate, 'rep-sheet-zero', undefined, fiscalYear);
+      const filtered = filterZeroRows(rows, zeroAuditFilters(req.body));
       targetItems = filtered
         .filter(r => Boolean(r.vn || r.an))
         .map(r => ({ vn: r.vn, an: r.an, hn: r.hn }));
@@ -5582,7 +5588,9 @@ app.post('/api/reconciliation/rep-sheet-zero/auto-sync-resolve', async (req, res
     if (!startDate || !endDate) {
       return res.status(400).json({ success: false, error: 'กรุณาระบุช่วงวันที่' });
     }
-    const result = await autoSyncResolveRepSheetZero(String(startDate), String(endDate));
+    const fiscalYear = parseFiscalYear(req.body.fiscalYear);
+    if (fiscalYear === null) return res.status(400).json({ success: false, error: 'กรุณาระบุปีงบประมาณ พ.ศ. 4 หลัก' });
+    const result = await autoSyncResolveRepSheetZero(String(startDate), String(endDate), fiscalYear);
     return res.json({ success: true, data: result });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'ซิงค์ตัดยอดอัตโนมัติไม่สำเร็จ';

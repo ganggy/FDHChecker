@@ -8,7 +8,7 @@ import { readZeroAuditSourceRows } from './repositories/stmZero.repository.js';
 import { PGlite } from '@electric-sql/pglite';
 import { compilePostgresQuery } from './postgresSql.js';
 import type { PoolConnection } from 'mysql2/promise';
-import { isExplicitZero, originalPaidAmount, classifyZeroAction, canPrepareZeroResend, resolveUniqueRepVisit, isFdhStatusPassed, computeZeroLifecycle, type StmZeroRow } from '../src/utils/stmZeroAudit.js';
+import { isExplicitZero, originalPaidAmount, classifyZeroAction, canPrepareZeroResend, resolveUniqueRepVisit, isFdhStatusPassed, computeZeroLifecycle, filterZeroRows, latestSheetZeroRows, sheetZeroItem, thaiFiscalYear, zeroPaymentOf, type StmZeroRow } from '../src/utils/stmZeroAudit.js';
 const row = { matched: true, has_payment: false, paid_amount: 0, action: 'review', errorcode: '', verifycode: '', maininscl: '', raw_data: {} } as StmZeroRow;
 test('REP Data Sheet 0 is always archived as a supplement without including unrelated sheets', () => {
   for (const name of ['Data Sheet 0', 'data_sheet_0', ' Data sheet 0 ', 'Sheet0']) {
@@ -132,4 +132,44 @@ test('rejected FDH statuses are never treated as passed or settled', () => {
   }
   assert.equal(isFdhStatusPassed(null), false);
   assert.equal(computeZeroLifecycle({ has_payment: true, fdh_status_message: 'ไม่ผ่าน' }), 'resolved');
+});
+test('a duplicate answer from FDH is not waiting for a result', () => {
+  const sent = { last_fdh_sent_at: '2026-01-02 09:00:00', fdh_sent_today: false };
+  assert.equal(computeZeroLifecycle({ ...sent, fdh_status_message: 'Duplicate data visit already exists' }), 'duplicate');
+  assert.equal(computeZeroLifecycle({ ...sent, fdh_status_message: 'Duplicate data visit already exists', has_payment: true }), 'resolved');
+  assert.equal(computeZeroLifecycle({ ...sent, fdh_status_message: 'forbidden api' }), 'action_required');
+  assert.equal(computeZeroLifecycle({ ...sent, fdh_status_message: 'ยังไม่พบข้อมูลใน FDH' }), 'action_required');
+  assert.equal(computeZeroLifecycle({ ...sent, fdh_sent_today: true, fdh_status_message: 'ยังไม่พบข้อมูลใน FDH' }), 'pending');
+  assert.equal(computeZeroLifecycle({ ...sent, fdh_status_message: 'ตัดรอบการเบิกจ่าย' }), 'pending');
+});
+test('Thai fiscal year starts on 1 October', () => {
+  assert.equal(thaiFiscalYear('2026-09-30'), 2569);
+  assert.equal(thaiFiscalYear('2026-10-01'), 2570);
+  assert.equal(thaiFiscalYear(''), null);
+});
+test('the same claimed item in several REP files is counted once, from the newest file', () => {
+  const item = (id: number, batch_id: number, tran_id: string, code: string) => ({ id: `raw-${id}`, batch_id, tran_id, raw_data: { ' รหัสเบิก ': code } });
+  const rows = latestSheetZeroRows([item(1, 1, 'T1', 'A'), item(2, 2, 'T1', 'A'), item(3, 2, 'T1', 'B'), item(4, 2, 'T2', 'C'), item(5, 2, 'T2', 'C'),
+    item(6, 1, '', 'A'), item(7, 2, '', 'A'), item(8, 1, 'T3', ''), item(9, 2, 'T3', '')]);
+  assert.deepEqual(rows.map(r => r.id), ['raw-9', 'raw-8', 'raw-7', 'raw-6', 'raw-5', 'raw-4', 'raw-3', 'raw-2']);
+  assert.deepEqual(rows.find(r => r.id === 'raw-2')?.older_ids, ['raw-1']);
+});
+test('one filter decides what is listed, exported and fixed in bulk', () => {
+  const make = (id: string, change: Partial<StmZeroRow>) => ({ ...row, id, hn: '', vn: id, an: '', tran_id: '', source_filename: '', statement_no: '', ...change }) as StmZeroRow;
+  const rows = [
+    make('a', { lifecycle_status: 'action_required', raw_data: { กองทุน: 'WALKIN_TEST' } }),
+    make('b', { lifecycle_status: 'duplicate', last_fdh_sent_at: '2026-01-02' }),
+    make('c', { lifecycle_status: 'resolved', paid_amount: 70, last_fdh_sent_at: '2026-01-02' }),
+    make('d', { lifecycle_status: 'action_required', paid_amount: null, matched: false }),
+  ];
+  const ids = (filters: Parameters<typeof filterZeroRows>[1]) => filterZeroRows(rows, filters).map(r => r.id).join('');
+  assert.equal(ids({}), 'abcd');
+  assert.equal(ids({ payment: 'zero' }), 'ab');
+  assert.equal(ids({ payment: 'zero', lifecycle: 'action_required' }), 'a');
+  assert.equal(ids({ payment: 'all', lifecycle: 'all', fdhStatus: 'all' }), 'abcd');
+  assert.equal(ids({ fdhStatus: 'unsent' }), 'ad');
+  assert.equal(ids({ match: 'unmatched' }), 'd');
+  assert.equal(ids({ search: 'walkin' }), 'a');
+  assert.deepEqual(rows.map(zeroPaymentOf), ['zero', 'zero', 'paid', 'unknown']);
+  assert.equal(sheetZeroItem(rows[0].raw_data).fund, 'WALKIN_TEST');
 });

@@ -1249,7 +1249,8 @@ app.post('/api/admin/groups', requireAdmin, async (req, res) => {
       groupName: String(req.body?.groupName || ''),
       isAdmin: Boolean(req.body?.isAdmin),
       menuPermissions: Array.isArray(req.body?.menuPermissions) ? req.body.menuPermissions : [],
-      hcode: req.body?.hcode ?? null,
+      // ไม่ส่งรหัสหน่วยบริการมา แปลว่าไม่ได้แก้ ห้ามล้างค่าเดิมของกลุ่ม
+      hcode: Object.prototype.hasOwnProperty.call(req.body || {}, 'hcode') ? req.body.hcode : undefined,
     });
     if (!result.success) {
       return res.status(result.status || 400).json({ success: false, error: result.error });

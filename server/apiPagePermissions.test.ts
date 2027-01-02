@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { canAccessApiPage } from './apiPagePermissions.js';
+import { adminOnlyPages, allMenuPages } from '../src/config/menuDefinitions.js';
+import { filterMembers, memberMenuSections, missingCompanions } from '../src/utils/memberAdmin.js';
+import type { MemberUser } from '../src/services/authService.js';
 
 test('HTTP permissions separate reading from imports and match settlement menu', async () => {
   const app = express();
@@ -98,3 +101,25 @@ test('HTTP permissions separate reading from imports and match settlement menu',
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
+test('the group editor lists every grantable menu exactly once', () => {
+  const pages = memberMenuSections.flatMap(section => section.items.map(item => item.page));
+  assert.equal(new Set(pages).size, pages.length);
+  assert.deepEqual([...pages].sort(), allMenuPages.filter(page => !adminOnlyPages.includes(page)).sort());
+});
+test('the group editor names menus whose buttons need another menu', () => {
+  assert.deepEqual(missingCompanions(['staff', 'guide']), []);
+  assert.deepEqual(missingCompanions(['ipdExport', 'repDeny', 'reconciliation']), [
+    { page: 'ipd', neededBy: ['ipdExport'] }, { page: 'fdh', neededBy: ['ipdExport', 'repDeny'] },
+  ]);
+});
+test('members can be found by name, group and status', () => {
+  const make = (id: number, change: Partial<MemberUser>) => ({ id, username: `user${id}`, display_name: null, group_id: 2, approved: true, is_active: true, is_admin: false, ...change }) as MemberUser;
+  const users = [make(1, { is_admin: true }), make(2, { approved: false, group_id: null }), make(3, { is_active: false }), make(4, { display_name: 'ทดสอบ', group_is_admin: 1 })];
+  const ids = (filters: Partial<Parameters<typeof filterMembers>[1]>) => filterMembers(users, { search: '', groupId: '', view: 'all', ...filters }).map(user => user.id);
+  assert.deepEqual(ids({}), [1, 2, 3, 4]);
+  assert.deepEqual(ids({ view: 'admin' }), [1, 4]);
+  assert.deepEqual(ids({ view: 'pending' }), [2]);
+  assert.deepEqual(ids({ view: 'inactive' }), [3]);
+  assert.deepEqual(ids({ groupId: 'none' }), [2]);
+  assert.deepEqual(ids({ search: 'ทดสอบ' }), [4]);
+});

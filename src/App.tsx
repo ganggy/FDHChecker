@@ -83,7 +83,7 @@ const MophVaccineClaimPage = lazyNamed(() => import('./pages/MophVaccineClaimPag
 const GuidePage = lazyNamed(() => import('./pages/GuidePage'), 'GuidePage');
 const Icd9LookupPage = lazyNamed(() => import('./pages/Icd9LookupPage'), 'Icd9LookupPage');
 const SettingsPage = lazyNamed(() => import('./pages/SettingsPage'), 'SettingsPage');
-const MemberAdminPage = lazyNamed(() => import('./pages/MemberAdminPage'), 'MemberAdminPage');
+const MemberAdminPage = lazy(async () => ({ default: (await import('./pages/MemberAdminPage')).MemberAdminPage }));
 const AnnualHealthCheckupReportPage = lazyNamed(() => import('./pages/AnnualHealthCheckupReportPage'), 'AnnualHealthCheckupReportPage');
 const SsjRawServReportPage = lazyNamed(() => import('./pages/SsjRawServReportPage'), 'SsjRawServReportPage');
 const OfficialReceivablePage = lazyNamed(() => import('./pages/OfficialReceivablePage'), 'OfficialReceivablePage');
@@ -889,7 +889,7 @@ function App() {
         {currentPage === 'guide' && <GuidePage />}
         {currentPage === 'icd9Lookup' && <Icd9LookupPage />}
         {currentPage === 'settings' && <SettingsPage />}
-        {currentPage === 'memberAdmin' && <MemberAdminPage />}
+        {currentPage === 'memberAdmin' && <MemberAdminPage currentUserId={authSession.user.id} />}
         </Suspense>
         </ErrorBoundary>
       </main>

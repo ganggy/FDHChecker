@@ -780,9 +780,9 @@ export const saveMemberGroup = async (input: {
     if (input.id) {
       await connection.query(
         `UPDATE app_user_group
-         SET group_name = ?, is_admin = ?, hcode = ?, menu_permissions = ?, updated_at = CURRENT_TIMESTAMP
+         SET group_name = ?, is_admin = ?, hcode = IF(?, ?, hcode), menu_permissions = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
-        [groupName, input.isAdmin ? 1 : 0, normalizedHcode, JSON.stringify(permissions), input.id]
+        [groupName, input.isAdmin ? 1 : 0, input.hcode === undefined ? 0 : 1, normalizedHcode, JSON.stringify(permissions), input.id]
       );
     } else {
       const groupKey = `group_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;

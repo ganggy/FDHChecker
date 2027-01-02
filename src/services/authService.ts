@@ -17,6 +17,7 @@ export type AuthUser = {
   hcode?: string | null;
   user_hcode?: string | null;
   group_hcode?: string | null;
+  group_is_admin?: boolean | number;
   facility_db_configured?: boolean;
   last_login_at: string | null;
 };
